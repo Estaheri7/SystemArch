@@ -21,6 +21,9 @@ type StructuralCommand = {
 export function componentBlockers(document: ArchitectureDocument, id: string) {
   const { components, scopes } = document.semantic;
   return [
+    ...Object.values(document.semantic.interfaces??{}).filter(port=>port.mapping&&
+      document.semantic.interfaces?.[port.mapping.interfaceId]?.ownerComponentId===id && port.ownerComponentId!==id)
+      .map(port=>`Public port “${port.name}” (${port.id}) maps to this component`),
     ...Object.values(document.semantic.relationships ?? {})
       .filter(({ source, target }) => source.componentId === id || target.componentId === id)
       .map((edge) => `Relationship “${edge.label || edge.kind}” (${edge.id})`),

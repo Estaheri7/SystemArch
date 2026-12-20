@@ -1,3 +1,4 @@
+import { mappingIssue, mappingParents, resolveRelationshipPaths } from "./boundaries.js";
 import { z } from "zod";
 import { entityIdSchema } from "./identity.js";
 import { portFields, relationshipFields, vocabularyFields } from "./link-schema.js";
@@ -7,6 +8,7 @@ import type { ArchitectureDocument } from "./schema.js";
 export const linkPayloads = {
   "interface.create": portFields.extend({ id: entityIdSchema, ownerComponentId: entityIdSchema }),
   "interface.update": portFields.extend({ id: entityIdSchema }),
+  "interface.map": z.strictObject({ id: entityIdSchema, targetInterfaceId: entityIdSchema.nullable() }),
   "interface.delete": z.strictObject({ id: entityIdSchema, removeRelationshipIds: z.array(entityIdSchema).max(10_000).optional() }),
   "relationship.create": relationshipFields.extend({ id: entityIdSchema }),
   "relationship.update": relationshipFields.extend({ id: entityIdSchema }),
@@ -49,12 +51,14 @@ export function relationshipNotices(document: ArchitectureDocument, relationship
     reads: ["data-access"], writes: ["data-access"], "routes-to": ["sync-request", "stream"],
   } as Partial<Record<Relationship["kind"], string[]>>;
   const interactions = expected[relationship.kind];
-  if (!interactions) return [];
+  const paths=resolveRelationshipPaths(document,relationship);
+  const boundaryNotices=[paths.source,paths.target].flatMap((p,i)=>p.status==="unresolved"?[`${i===0?"Source":"Target"}: ${p.reason}`]:[]);
+  if (!interactions) return boundaryNotices;
   const { source, target } = relationship;
   const ports = document.semantic.interfaces;
   const from = source.interfaceId && ports?.[source.interfaceId];
   const to = target.interfaceId && ports?.[target.interfaceId];
-  const notices: string[] = [];
+  const notices: string[] = [...boundaryNotices];
   if (!from || !to) notices.push("A communication endpoint has no port selected.");
   if (from && from.direction === "in") notices.push("The source port accepts input only.");
   if (to && to.direction === "out") notices.push("The target port provides output only.");
@@ -92,11 +96,22 @@ export function reduceLink(document: ArchitectureDocument, command: LinkCommand)
       const current = interfaces[id];
       if (!current) return fail("interface_not_found", "This port no longer exists.");
       const port = { ...command.payload, ownerComponentId: current.ownerComponentId,
-        ...(current.templateKey === undefined ? {} : { templateKey: current.templateKey }) };
+        ...(current.templateKey === undefined ? {} : { templateKey: current.templateKey }),
+        ...(current.mapping && {mapping:current.mapping}) };
       return success({ interfaces: { ...interfaces, [id]: port } }, "Update port");
+    }
+    case "interface.map": {
+      const current=interfaces[id];
+      if(!current)return fail("interface_not_found","This port no longer exists.");
+      const {mapping:previous,...base}=current;
+      const port={...base,...(command.payload.targetInterfaceId&&{mapping:{interfaceId:command.payload.targetInterfaceId}})};
+      const issue=mappingIssue(semantic,port);
+      if(issue)return fail("invalid_mapping",issue);
+      return success({interfaces:{...interfaces,[id]:port}},"Update public port mapping");
     }
     case "interface.delete": {
       if (!interfaces[id]) return fail("interface_not_found", "This port no longer exists.");
+      if(mappingParents(document,id).length)return fail("interface_mapped","Clear public mappings to this port before deleting it.");
       const affected = portRelationships(document, id);
       const approved = new Set(command.payload.removeRelationshipIds ?? []);
       if (affected.length !== approved.size || affected.some((edge) => !approved.has(edge.id)) ||

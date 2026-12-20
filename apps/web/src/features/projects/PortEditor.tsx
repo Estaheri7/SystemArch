@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { errorMessage } from "./api.js";
 import type { useBranchCommands } from "./useBranchCommands.js";
+import { PublicPortMapping } from "./BoundaryEditor.js";
 import styles from "./projects.module.css";
 
 type Commands = ReturnType<typeof useBranchCommands>;
@@ -100,6 +101,7 @@ function PortForm({ port, componentId, commands, blocked, close }: {
           </button>}
         </div>
       </form>
+      {port&&<PublicPortMapping key={port.id+JSON.stringify(port.mapping)} port={port} commands={commands} blocked={blocked} />}
       {error && <p role="alert">{error}</p>}
       {preview && !currentPreview && <p role="status">The saved branch changed. Open the delete preview again.</p>}
       {port && currentPreview && <section aria-label="Port delete preview">
@@ -109,7 +111,8 @@ function PortForm({ port, componentId, commands, blocked, close }: {
             {edge.label || edge.kind} · <code>{edge.id}</code>
           </li>)}</ul>
         </> : <p>No relationships use this port.</p>}
-        <button type="button" disabled={blocked} onClick={async () => {
+        {currentPreview.mappingParents.length>0&&<><p>Clear these public mappings before deleting this port:</p><ul>{currentPreview.mappingParents.map(p=><li key={p.id}>{p.name} · <code>{p.id}</code></li>)}</ul></>}
+        <button type="button" disabled={blocked||currentPreview.mappingParents.length>0} onClick={async () => {
           const result = await commands.dispatch({ kind: "interface.delete", payload: {
             id: port.id, removeRelationshipIds: currentPreview.relationships.map(({ id }) => id),
           } });

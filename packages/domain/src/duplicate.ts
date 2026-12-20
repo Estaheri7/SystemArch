@@ -74,7 +74,8 @@ export function duplicateDocument(
         })) }),
       ...(semantic.interfaces && { interfaces: Object.fromEntries(Object.values(semantic.interfaces).map((entry) => {
         const id = replaced(entry.id);
-        return [id, { ...entry, id, ownerComponentId: replaced(entry.ownerComponentId) }];
+        return [id, { ...entry, id, ownerComponentId: replaced(entry.ownerComponentId),
+          ...(entry.mapping&&{mapping:{interfaceId:replaced(entry.mapping.interfaceId)}}) }];
       })) }),
     },
     presentation: presentation.views ? { views: Object.fromEntries(Object.values(presentation.views).map((view) => {

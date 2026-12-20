@@ -34,6 +34,7 @@ export const branchCommandSchema = z.discriminatedUnion("kind", [
   z.strictObject({ ...envelope, kind: z.literal("component.delete"), payload: structuralPayloads["component.delete"] }),
   z.strictObject({ ...envelope, kind: z.literal("interface.create"), payload: linkPayloads["interface.create"] }),
   z.strictObject({ ...envelope, kind: z.literal("interface.update"), payload: linkPayloads["interface.update"] }),
+  z.strictObject({ ...envelope, kind: z.literal("interface.map"), payload: linkPayloads["interface.map"] }),
   z.strictObject({ ...envelope, kind: z.literal("interface.delete"), payload: linkPayloads["interface.delete"] }),
   z.strictObject({ ...envelope, kind: z.literal("relationship.create"), payload: linkPayloads["relationship.create"] }),
   z.strictObject({ ...envelope, kind: z.literal("relationship.update"), payload: linkPayloads["relationship.update"] }),
@@ -96,6 +97,7 @@ export function reduceEdit(document: ArchitectureDocument, command: EditCommand,
       return reduceScope(document, command);
     case "interface.create":
     case "interface.update":
+    case "interface.map":
     case "interface.delete":
     case "relationship.create":
     case "relationship.update":

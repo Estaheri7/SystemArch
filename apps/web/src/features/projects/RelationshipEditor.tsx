@@ -1,4 +1,4 @@
-import { relationshipKinds, relationshipNotices } from "@systemarch/domain";
+import { relationshipKinds, relationshipNotices, resolveRelationshipPaths } from "@systemarch/domain";
 import type { ArchitectureDocument, Component, Endpoint, Relationship } from "@systemarch/domain";
 import { useState } from "react";
 import type { FormEvent } from "react";
@@ -79,6 +79,7 @@ function RelationshipForm({ edge, context, components, selectedId, commands, blo
   const vocabulary = context.semantic.relationshipKinds ?? {};
   const builtIn = relationshipKinds.find((entry) => entry === kind && entry !== "custom");
   const fields = { source, target, label, kind: builtIn ?? "custom" as const, ...(builtIn ? {} : { vocabularyId: kind }) };
+  const paths=edge?resolveRelationshipPaths(context,edge):undefined;
   const notices = source.componentId && target.componentId
     ? relationshipNotices(context, { id: edge?.id ?? "", ...fields }) : [];
 
@@ -93,6 +94,11 @@ function RelationshipForm({ edge, context, components, selectedId, commands, blo
     <>
       {edge && <div>
         <p>Relationship ID <code>{edge.id}</code></p>
+        {paths&&(["source","target"] as const).map(side=><p key={side}>{side==="source"?"Source":"Target"} path: {paths[side].path.map(ref=>{
+          const name=context.semantic.components[ref.componentId]?.name??"Unknown";
+          const port=ref.interfaceId&&context.semantic.interfaces?.[ref.interfaceId]?.name;
+          return port?`${name}/${port}`:name;
+        }).join(" → ")}{paths[side].status==="unresolved"&&` · Unresolved: ${paths[side].reason}`}</p>)}
         {([["Source", edge.source], ["Target", edge.target]] as const).map(([title, ref]) => {
           return <div key={title}>
             <button type="button" onClick={() => selectComponent(ref.componentId)}>

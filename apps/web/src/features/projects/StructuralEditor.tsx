@@ -14,6 +14,7 @@ import type { useBranchCommands } from "./useBranchCommands.js";
 import styles from "./projects.module.css";
 
 type Commands = ReturnType<typeof useBranchCommands>;
+import { InteriorBoundary } from "./BoundaryEditor.js";
 import { WorldPositionEditor, RouteEditor } from "./world/WorldTools.js";
 import type { WorldLink } from "./world/routes.js";
 import type { DefinitionRef, WorldPosition } from "@systemarch/domain";
@@ -68,6 +69,8 @@ export function StructuralEditor({ commands, mode, setMode }: { commands: Comman
     setTrail(scopePath(document, id).map((entry) => entry.id));
   }
 
+  function enterComponent(id:string){ const child=Object.values(scopes).find(s=>s.ownerComponentId===id);if(child)enter(child.id); }
+
   function select(id: string) {
     setSelection((previous) => ({ ...previous, [scopeId]: id }));
   }
@@ -87,6 +90,7 @@ export function StructuralEditor({ commands, mode, setMode }: { commands: Comman
         </div>
         {mode==="explore"&&<p role="status">Explore mode: architecture editing is disabled.</p>}
         <ScopeBreadcrumb document={document} scopeId={scopeId} enter={enter} />
+        <InteriorBoundary document={document} scopeId={scopeId} select={select}/>
         <ViewManager key={scopeId} scope={scope} views={scopedViews} active={view} commands={commands} blocked={blocked}
           choose={(id) => {setPlacement(undefined);setViewChoices((previous) => ({ ...previous, [scopeId]: id }));}} />
         {view && <>
@@ -96,14 +100,14 @@ export function StructuralEditor({ commands, mode, setMode }: { commands: Comman
               onClick={() => { void dispatch({ kind: "view.reveal", payload: { id: view.id } }); }}>Place unplaced components</button>
           </div>}
           {view.kind === "world" ? <WorldCanvas key={view.id} view={view} components={components} document={document}
-            selectedId={selectedId} select={select} build={!blocked} placement={activePlacement}
+            selectedId={selectedId} select={select} enter={enterComponent} build={!blocked} placement={activePlacement}
             place={placeWorld} move={moveWorld} cancel={()=>setPlacement(undefined)} links={worldLinks} selectedEdge={openedEdge} fallback={<StructuralCanvas view={{ ...view, kind: "structural",
               layoutByEntityId: Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id, p]) => [id, { x: p.x * 115, y: p.y * 65 }])) }}
               components={components} selectedId={selectedId} select={select} document={document} openedEdge={openedEdge}
-              selectEdge={selectEdge} blocked move={async () => undefined} />} /> :
+              selectEdge={selectEdge} enter={enterComponent} blocked move={async () => undefined} />} /> :
           <StructuralCanvas key={view.id} view={view} components={components} selectedId={selectedId} select={select}
             document={document} openedEdge={openedEdge} selectEdge={selectEdge}
-            blocked={blocked} move={(id, position) => dispatch({
+            enter={enterComponent} blocked={blocked} move={(id, position) => dispatch({
               kind: "component.move", payload: { id, viewId: view.id, position },
             })} />}
         </>}
@@ -181,9 +185,10 @@ function OffsetEdge({ id, sourceX, sourceY, targetX, targetY, data, label, style
 
 const edgeTypes = { offset: OffsetEdge };
 
-function StructuralCanvas({ view, components, selectedId, select, blocked, move, document, openedEdge, selectEdge }: {
+function StructuralCanvas({ view, components, selectedId, select, blocked, move, document, openedEdge, selectEdge, enter }: {
   view: StructuralView; components: Component[]; selectedId: string; select: (id: string) => void; blocked: boolean;
   document: ArchitectureDocument; openedEdge: string; selectEdge: (id: string) => void;
+  enter: (id:string)=>void;
   move: (id: string, position: XYPosition) => ReturnType<Commands["dispatch"]>;
 }) {
   const [drag, setDrag] = useState<{ id: string; position: XYPosition }>();
@@ -232,6 +237,7 @@ function StructuralCanvas({ view, components, selectedId, select, blocked, move,
           deleteKeyCode={null} multiSelectionKeyCode={null} disableKeyboardA11y
           onEdgeClick={(_event, edge) => selectEdge(edge.id)}
           onNodeClick={(_event, node) => select(node.id)}
+          onNodeDoubleClick={(_event,node)=>enter(node.id)}
           onNodeDragStart={(_event, node) => select(node.id)}
           onNodeDrag={(_event, node) => setDrag({ id: node.id, position: node.position })}
           onNodeDragStop={async (_event, node) => {

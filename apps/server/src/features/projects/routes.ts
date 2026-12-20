@@ -1,4 +1,4 @@
-import { branchCommandSchema, portRelationships } from "@systemarch/domain";
+import { branchCommandSchema, portRelationships, mappingParents } from "@systemarch/domain";
 import {
   branchParamsSchema,
   createProjectSchema,
@@ -90,7 +90,7 @@ export function registerProjects(app: FastifyInstance, repository: ProjectReposi
       const { id } = parse(portDeletePreviewInput, request.body);
       const { state, workingVersion } = store().readState(pid, bid);
       if (!state.semantic.interfaces?.[id]) throw new ProjectProblem(404, "interface_not_found", "This port no longer exists.");
-      return { workingVersion, relationships: portRelationships(state, id) };
+      return { workingVersion, relationships: portRelationships(state, id), mappingParents: mappingParents(state,id).map(({id,name,ownerComponentId})=>({id,name,ownerComponentId})) };
     });
     routes.post(`${one}/branches/:bid/commands`, async (request) => {
       const { pid, bid } = parse(branchParamsSchema, request.params);

@@ -18,6 +18,7 @@ export const interfaceSchema = portFields.extend({
   id: entityIdSchema,
   ownerComponentId: entityIdSchema,
   templateKey: z.string().max(80).optional(),
+  mapping: z.strictObject({ interfaceId: entityIdSchema }).optional(),
   // Keep the accepted form of legacy interface records unchanged on read.
   name: z.string().min(1).max(256).refine((value) => value.trim().length > 0),
   protocol: z.string().max(80).optional(),

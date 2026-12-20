@@ -24,3 +24,6 @@ export { portRelationships, relationshipNotices } from "./links.js";
 export { interiorBlocker, previewScopeDelete, scopePath } from "./scopes.js";
 export { nextStructuralPosition, nextWorldPosition } from "./views.js";
 export type { StructuralView, WorldView, View, WorldPosition, Route } from "./schema.js";
+
+export { childScopeOf, isComposite, mappingIssue, mappingParents, mappingImpact, mappingNotices, resolveEndpointPath, resolveRelationshipPaths } from "./boundaries.js";
+export type { EndpointPath } from "./boundaries.js";

@@ -62,6 +62,7 @@ export const portDeletePreviewInput = z.strictObject({ id: entityIdSchema });
 export const portDeletePreviewSchema = z.strictObject({
   workingVersion: version,
   relationships: z.array(relationshipSchema).max(10_000),
+  mappingParents: z.array(z.strictObject({id:entityIdSchema,name:z.string().max(256),ownerComponentId:entityIdSchema})).max(128_000),
 });
 
 

@@ -1,3 +1,4 @@
+import { mappingIssue } from "./boundaries.js";
 import { relationshipIssue } from "./links.js";
 import { definitionKey, propertyMatches, propertyReferences } from "./definitions.js";
 import { documentSchema, entityIdSchema, maxNestedScopes } from "./schema.js";
@@ -122,6 +123,8 @@ export function validateDocument(input: unknown): DocumentValidation {
     if (id !== entry.id) report("id_mismatch", ["interfaces", id], "Interface ID must match its map key.");
     if (allIds.has(id)) report("duplicate_id", ["interfaces", id], "Interface ID is already in use.");
     allIds.add(id);
+    const invalidMapping=mappingIssue(document.semantic, entry);
+    if(invalidMapping)report("missing_reference",["interfaces",id,"mapping"],invalidMapping);
     if (!componentById.has(entry.ownerComponentId)) {
       report("missing_reference", ["interfaces", id], "Interface owner must exist.");
     }

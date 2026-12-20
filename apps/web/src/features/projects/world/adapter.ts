@@ -6,11 +6,11 @@ import { drawLink } from "./routes.js";
 import type { WorldLink } from "./routes.js";
 import type { WorldPosition } from "@systemarch/domain";
 import type { Camera, Point } from "./geometry.js";
-export type WorldObject = { id: string; name: string; category: string; position: WorldPosition };
+export type WorldObject = { id: string; name: string; category: string; position: WorldPosition; interior:boolean; publicPorts:number; unmapped:number };
 export type Scene = { objects: WorldObject[]; selectedId: string; links:WorldLink[]; selectedEdge:string;
   build:boolean; snap:boolean; placement?:{name:string;category:string}; };
 export type Interaction = { select:(id:string)=>void; move:(id:string,position:WorldPosition)=>void;
-  place:(position:Point)=>void; cancel:()=>void; };
+  place:(position:Point)=>void; cancel:()=>void; enter:(id:string)=>void; };
 
 export class WorldAdapter {
   private app = new Application();
@@ -44,6 +44,7 @@ export class WorldAdapter {
       this.world.addChild(this.grid, this.routes, this.objects, this.ghost);
       const canvas = this.app.canvas;
       canvas.addEventListener("pointerdown", this.down);
+      canvas.addEventListener("dblclick", this.double);
       canvas.addEventListener("pointermove", this.move);
       canvas.addEventListener("pointerup", this.up);
       canvas.addEventListener("pointercancel", this.cancel);
@@ -58,7 +59,7 @@ export class WorldAdapter {
     } catch { if (!this.disposed) this.fail(); this.destroy(); }
   }
   update(scene: Scene) {
-    if(!scene.build){this.preview=undefined;this.drag=undefined;}
+    if(!scene.build&&this.scene.build){this.preview=undefined;if(!this.drag?.pan)this.drag=undefined;}
     if(!scene.placement)this.ghostPoint=undefined;
     this.scene = scene; if (this.ready && !this.disposed) this.sync(); }
   private resize() {
@@ -74,7 +75,7 @@ export class WorldAdapter {
     const ids = new Set(this.scene.objects.map(o => o.id));
     for (const [id,node] of this.nodes) if (!ids.has(id)) { node.container.destroy({children:true}); this.nodes.delete(id); }
     for (const o of this.sorted()) {
-      const key = JSON.stringify([o.name,o.category,o.position.rotation??0]);
+      const key = JSON.stringify([o.name,o.category,o.position.rotation??0,o.interior,o.publicPorts,o.unmapped]);
       let node = this.nodes.get(o.id);
       if (node?.key !== key) {
         node?.container.destroy({children:true});
@@ -84,6 +85,10 @@ export class WorldAdapter {
           style:{fontFamily:"Arial, sans-serif",fontSize:12,fill:0xffffff,stroke:{color:0x08121e,width:3}}});
         label.anchor.set(.5,0); label.position.set(0,27);
         container.addChild(outline, building(o.category,o.position.rotation), label);
+        if(o.interior){
+          const marker=new Text({text:`↳ ${o.publicPorts} public${o.unmapped?" · "+o.unmapped+" unmapped":""}`,style:{fontSize:10,fill:0xffe6a1,stroke:{color:0x08121e,width:3}}});
+          marker.anchor.set(.5,0);marker.position.set(0,42);container.addChild(marker);
+        }
         node = {container,outline,key}; this.nodes.set(o.id,node);
       }
       node.outline.visible = o.id === this.scene.selectedId;
@@ -143,7 +148,8 @@ export class WorldAdapter {
     }
     this.app.render();
   }
-  private point = (e: PointerEvent | WheelEvent) => {const r=this.app.canvas.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};};
+  private double = (e:MouseEvent)=>{if(this.scene.placement)return; const o=this.hit(this.point(e));if(o?.interior)this.actions.enter(o.id);};
+  private point = (e: MouseEvent | WheelEvent) => {const r=this.app.canvas.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};};
   private down = (e: PointerEvent) => {
     if(e.button!==0 && e.button!==1) return;
     e.preventDefault(); this.host.focus({preventScroll:true});
@@ -177,6 +183,7 @@ export class WorldAdapter {
   private cancel = () => {this.drag=undefined;this.preview=undefined;this.sync();};
   private wheel = (e: WheelEvent) => {e.preventDefault();this.zoom(Math.exp(-e.deltaY*.0015),this.point(e));};
   private keyDown = (e: KeyboardEvent) => {
+    if(e.key==="Enter"&&!this.scene.placement){const o=this.scene.objects.find(o=>o.id===this.scene.selectedId);if(o?.interior)this.actions.enter(o.id);e.preventDefault();}
     if(e.key==="Escape"){this.cancel();this.actions.cancel();e.preventDefault();}
     if(e.key===" "){this.space=true;e.preventDefault();}
     if(e.key==="ArrowLeft") {this.pan(48,0);e.preventDefault();}
@@ -194,7 +201,7 @@ export class WorldAdapter {
     if(this.frame)cancelAnimationFrame(this.frame);this.observer?.disconnect();
     this.host.removeEventListener("keydown",this.keyDown);this.host.removeEventListener("keyup",this.keyUp);this.host.removeEventListener("blur",this.blur);
     const canvas=this.app.canvas;
-    canvas.removeEventListener("pointerdown",this.down);canvas.removeEventListener("pointermove",this.move);canvas.removeEventListener("pointerup",this.up);
+    canvas.removeEventListener("pointerdown",this.down);canvas.removeEventListener("dblclick",this.double);canvas.removeEventListener("pointermove",this.move);canvas.removeEventListener("pointerup",this.up);
     canvas.removeEventListener("pointercancel",this.cancel);canvas.removeEventListener("wheel",this.wheel);canvas.removeEventListener("webglcontextlost",this.contextLost);
     this.app.destroy({removeView:true},{children:true});this.nodes.clear();this.ready=false;
   }

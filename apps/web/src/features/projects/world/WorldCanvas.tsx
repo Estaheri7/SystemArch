@@ -8,19 +8,21 @@ import type { WorldLink } from "./routes.js";
 import { routeLegend } from "./routes.js";
 import styles from "../projects.module.css";
 
-export function WorldCanvas({view,components,document,selectedId,select,fallback,build,placement,place,move,cancel,links,selectedEdge}:{
-  view:WorldView;components:Component[];document:ArchitectureDocument;selectedId:string;select:(id:string)=>void;fallback:ReactNode;
+export function WorldCanvas({view,components,document,selectedId,select,enter,fallback,build,placement,place,move,cancel,links,selectedEdge}:{
+  view:WorldView;components:Component[];document:ArchitectureDocument;selectedId:string;select:(id:string)=>void;enter:(id:string)=>void;fallback:ReactNode;
   build:boolean;placement?:{name:string;category:string};place:(position:Point)=>void;move:(id:string,position:WorldPosition)=>void;
   cancel:()=>void;links:WorldLink[];selectedEdge:string;
 }) {
   const host=useRef<HTMLDivElement>(null), adapter=useRef<WorldAdapter>(null);
-  const actions=useRef<Interaction>({select,move,place,cancel});actions.current={select,move,place,cancel};
+  const actions=useRef<Interaction>({select,move,place,cancel,enter});actions.current={select,move,place,cancel,enter};
   const [status,setStatus]=useState<"loading"|"ready"|"failed">("loading");
   const [snap,setSnap]=useState(true);
   const pins=new Map(document.semantic.definitions?.map(({definition})=>[`${definition.id}@${definition.version}`,definition]));
   const scene:Scene={selectedId,links,selectedEdge,build,placement:build?placement:undefined,snap,objects:components.flatMap(c=>{
     const position=view.layoutByEntityId[c.id]; if(!position)return [];
-    return [{id:c.id,name:c.name,category:pins.get(`${c.definitionRef.definitionId}@${c.definitionRef.version}`)?.category??"Structure",position}];
+    const interior=Object.values(document.semantic.scopes).some(scope=>scope.ownerComponentId===c.id);
+    const publicPorts=interior?Object.values(document.semantic.interfaces??{}).filter(port=>port.ownerComponentId===c.id):[];
+    return [{id:c.id,name:c.name,interior,publicPorts:publicPorts.length,unmapped:publicPorts.filter(p=>!p.mapping).length,category:pins.get(`${c.definitionRef.definitionId}@${c.definitionRef.version}`)?.category??"Structure",position}];
   })};
   const latest=useRef(scene);latest.current=scene;
   useEffect(()=>{
@@ -28,7 +30,7 @@ export function WorldCanvas({view,components,document,selectedId,select,fallback
     void import("./adapter.js").then(async ({WorldAdapter})=>{
       if(cancelled||!host.current)return;
       instance=new WorldAdapter(host.current,{select:id=>actions.current.select(id),move:(id,p)=>actions.current.move(id,p),
-        place:p=>actions.current.place(p),cancel:()=>actions.current.cancel()},()=>{if(!cancelled)setStatus("failed");});
+        place:p=>actions.current.place(p),enter:id=>actions.current.enter(id),cancel:()=>actions.current.cancel()},()=>{if(!cancelled)setStatus("failed");});
       adapter.current=instance;instance.update(latest.current);await instance.mount();
       if(!cancelled)setStatus(s=>s==="failed"?s:"ready");
     }).catch(()=>{if(!cancelled)setStatus("failed");});
@@ -51,7 +53,7 @@ export function WorldCanvas({view,components,document,selectedId,select,fallback
       <button type="button" onClick={cancel}>Cancel placement</button></div>}
     <ul className={styles.edgeLegend} aria-label="World route legend">{routeLegend.map(entry=><li key={entry.label}>
       <span style={{color:`#${entry.color.toString(16)}`}} aria-hidden="true">{entry.pattern==="solid"?"━━▶":entry.pattern==="dot"?"···▶":"─ ─▶"}</span>{entry.label}</li>)}</ul>
-    <p className={styles.worldHint}>Wheel to zoom · Middle mouse or Space + drag to pan · {build?"Drag a building to move it":"Select buildings to inspect"} · Escape cancels placement.</p>
+    <p className={styles.worldHint}>Wheel to zoom · Middle mouse or Space + drag to pan · {build?"Drag a building to move it":"Select buildings to inspect"} · Double-click a composite or press Enter to enter its interior · Escape cancels placement.</p>
     {status==="loading"&&<p role="status">Preparing world renderer…</p>}
     {status==="failed"&&<><p role="alert">WebGL world renderer unavailable. Technical fallback uses this view’s saved positions; use the inspector's tile placement controls in Build mode.</p>{fallback}</>}
     <div ref={host} hidden={status==="failed"} className={styles.worldCanvas} tabIndex={0} role="region" aria-label="World canvas; use arrow keys to pan and plus or minus to zoom" />
