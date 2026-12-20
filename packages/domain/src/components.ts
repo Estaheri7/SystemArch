@@ -8,7 +8,7 @@ import { completeViewLayout } from "./views.js";
 export const structuralPayloads = {
   "component.create": z.strictObject({
     id: entityIdSchema, scopeId: entityIdSchema, viewId: entityIdSchema,
-    definitionRef: definitionRefSchema, position: pointSchema,
+    definitionRef: definitionRefSchema, position: pointSchema, values:propertyValuesSchema.optional(),
   }),
   "component.update": z.strictObject({ id: entityIdSchema, name: nameSchema, values: propertyValuesSchema }),
   "component.move": z.strictObject({ id: entityIdSchema, viewId: entityIdSchema, position: pointSchema }),
@@ -67,6 +67,13 @@ export function reduceStructural(
     for (const property of definition.properties) {
       if (property.default !== undefined) values[property.key] = property.default;
     }
+    for(const [key,value] of Object.entries(command.payload.values??{})){
+      const property=definition.properties.find(p=>p.key===key);
+      if(!property||!propertyMatches(property,value))return failure("invalid_property","Invalid initial value for "+key);
+      values[key]=value;
+    }
+    for(const property of definition.properties)if(property.required&&!Object.hasOwn(values,property.key))
+      return failure("invalid_property","Supply required property: "+property.label);
     const interfaces = { ...semantic.interfaces };
     for (const template of definition.defaultInterfaces) {
       const interfaceId = newId();
@@ -74,6 +81,7 @@ export function reduceStructural(
       interfaces[interfaceId] = {
         id: interfaceId, ownerComponentId: id, templateKey: template.key,
         name: template.label, direction: template.direction, protocol: template.protocol,
+        ...(template.interaction&&{interaction:template.interaction}),
       };
     }
     const nextDocument: ArchitectureDocument = {

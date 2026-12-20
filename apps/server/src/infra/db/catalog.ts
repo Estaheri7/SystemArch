@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { catalogSchema, definitionSchema } from "@systemarch/catalog";
 import { starters } from "@systemarch/catalog/starters";
 import { canonicalJson } from "@systemarch/domain";
+import { ProjectProblem } from "./project-problem.js";
 import type Database from "better-sqlite3";
 
 interface Row {
@@ -47,7 +48,23 @@ export function catalogRepository(db: Database.Database) {
     return { definition, hash: row.hash };
   }
 
+  const save = db.transaction((input: unknown)=>{
+    const parsed=definitionSchema.safeParse(input);
+    if(!parsed.success)throw new ProjectProblem(422,"invalid_definition",parsed.error.issues[0]?.message??"Invalid definition.");
+    const definition=parsed.data;
+    if(!/^systemarch\.custom\/[0-9a-f-]{36}$/.test(definition.id)||definition.version!=="1.0.0"||definition.provenance.source!=="custom"||definition.kind==="composite")
+      throw new ProjectProblem(422,"invalid_definition","New definitions must use a custom UUID, version 1.0.0 and a non-composite kind.");
+    const bytes=canonicalJson(definition),digest=hash(bytes),existing=get.get(definition.id,definition.version);
+    if(existing){
+      if(existing.hash!==digest||existing.definition_json!==bytes)throw new ProjectProblem(409,"definition_conflict","This immutable version already has different content.");
+      return verify(existing);
+    }
+    if(readAll.all().length>=1000)throw new ProjectProblem(422,"catalog_limit","The catalog is full.");
+    insert.run(definition.id,definition.version,digest,bytes);
+    return {definition,hash:digest};
+  }).immediate;
   return {
+    save,
     resolve(ref: { definitionId: string; version: string }) {
       const row = get.get(ref.definitionId, ref.version);
       return row && verify(row);

@@ -1,5 +1,8 @@
 import type { Catalog, Property } from "@systemarch/catalog";
 import { useEffect, useState } from "react";
+import { propertyValuesSchema,propertyMatches } from "@systemarch/domain";
+import type { PropertyValues } from "@systemarch/domain";
+import { DefinitionStudio } from "./DefinitionStudio.js";
 import { errorMessage, readCatalog } from "./api.js";
 import styles from "./projects.module.css";
 
@@ -12,12 +15,13 @@ function defaultValue(property: Property) {
   return typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
-export function CatalogBrowser({ onAdd, placementMode=false }: { onAdd?: (entry: Catalog[number]) => void;placementMode?:boolean }) {
+export function CatalogBrowser({ onAdd, placementMode=false }: { onAdd?: (entry: Catalog[number],values?:PropertyValues) => void;placementMode?:boolean }) {
   const [catalog, setCatalog] = useState<Catalog>();
   const [failure, setFailure] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("");
+  const [studio,setStudio]=useState(false);
   const normalized = query.trim().toLowerCase();
   const groups = new Map<string, Catalog>();
   let details: Catalog[number] | undefined;
@@ -45,6 +49,8 @@ export function CatalogBrowser({ onAdd, placementMode=false }: { onAdd?: (entry:
   return (
     <section className={styles.catalogShelf} aria-labelledby="component-catalog">
       <h2 id="component-catalog">Component catalog</h2>
+      {onAdd&&<button className={styles.studioOpen} type="button" onClick={()=>setStudio(true)}>+ New definition</button>}
+      {studio&&onAdd&&<DefinitionStudio close={()=>setStudio(false)} saved={entry=>{setCatalog(prev=>[...(prev??[]).filter(e=>e.definition.id!==entry.definition.id||e.definition.version!==entry.definition.version),entry]);setSelected(entry.definition.id+"@"+entry.definition.version);setQuery("");setStudio(false);}}/>}
       {failure ? (
         <><p role="alert">{failure}</p><button type="button" onClick={()=>{setFailure("");setAttempt(attempt+1);}}>Retry catalog</button></>
       ) : !catalog ? <p role="status">Loading catalog…</p> : (
@@ -62,7 +68,7 @@ export function CatalogBrowser({ onAdd, placementMode=false }: { onAdd?: (entry:
                     <span className={styles.catalogCopy}><strong>{definition.name}</strong><small>{definition.kind==="composite"?"Composite system":definition.description}</small></span>
                   </button>
                   {active&&<div className={styles.catalogExpanded}>
-                    {onAdd&&<button type="button" className={styles.primaryAction} onClick={()=>onAdd(entry)}>{placementMode?"Place":"Add"} {definition.name}</button>}
+                    {onAdd&&<AddDefinition key={key} entry={entry} onAdd={onAdd} placementMode={placementMode}/>}
                     <details><summary>Definition details</summary>{details&&<DefinitionDetails entry={details}/>}</details>
                   </div>}
                 </div>;
@@ -103,4 +109,17 @@ function DefinitionDetails({ entry: { definition } }: { entry: Catalog[number] }
       </fieldset>
     </section>
   );
+}
+
+function AddDefinition({entry,onAdd,placementMode}:{entry:Catalog[number];onAdd:(entry:Catalog[number],values?:PropertyValues)=>void;placementMode:boolean}){
+  const [text,setText]=useState("{}"),[error,setError]=useState("");
+  const needs=entry.definition.properties.filter(p=>p.required&&p.default===undefined);
+  return <form className={styles.scopeForm} onSubmit={e=>{e.preventDefault();try{
+    const values=propertyValuesSchema.parse(needs.length?JSON.parse(text):{});
+    for(const p of needs)if(!Object.hasOwn(values,p.key)||!propertyMatches(p,values[p.key]!))throw Error("Supply valid "+p.key);
+    setError("");onAdd(entry,values);
+  }catch(e){setError(errorMessage(e));}}}>
+    {needs.length>0&&<label>Required initial values (JSON): {needs.map(p=>p.key).join(", ")}<textarea value={text} onChange={e=>setText(e.target.value)}/></label>}
+    <button className={styles.primaryAction} type="submit">{placementMode?"Place":"Add"} {entry.definition.name}</button>{error&&<p role="alert">{error}</p>}
+  </form>;
 }

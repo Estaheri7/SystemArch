@@ -13,6 +13,7 @@ import Fastify from "fastify";
 import { registerProjects } from "../features/projects/routes.js";
 import { openStorage } from "../infra/db/storage.js";
 import { registerLocalBoundary } from "../infra/http/local-boundary.js";
+import { ProjectProblem } from "../infra/db/project-problem.js";
 import { sendError } from "../infra/http/response.js";
 
 interface ServerOptions {
@@ -84,6 +85,11 @@ export async function createServer({ host, origin, version, webDist, workspaceRo
   app.get(catalogPath, (_request, reply) => {
     if (!storage) return sendError(reply, 503, "storage_unavailable", "Local catalog storage is unavailable.");
     return storage.catalog.list();
+  });
+  app.post(catalogPath,(request,reply)=>{
+    if(!storage)return sendError(reply,503,"storage_unavailable","Local catalog storage is unavailable.");
+    try{return reply.code(201).send(storage.catalog.save(request.body));}
+    catch(error){if(error instanceof ProjectProblem)return sendError(reply,error.status,error.code,error.message);throw error;}
   });
   return app;
 }

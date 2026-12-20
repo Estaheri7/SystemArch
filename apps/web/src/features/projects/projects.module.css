@@ -515,3 +515,7 @@
 .projectTile small { color:#b5cfd4; font-size:.74rem; }
 .landingProjects .form input { border-color:#50707d; }
 .landingProjects .form button { background:#28605a; color:#e2fff7; border-color:#69aba1; font-weight:600; }
+.studioOpen { width:100%; margin-bottom:10px; }
+.studioPanel { position:fixed; z-index:30; top:60px; bottom:0; right:0; width:min(540px,95vw); overflow:auto; background:#20343e; border-left:1px solid #5b7c87; padding:16px; box-shadow:-8px 0 25px #0e202999; }
+.studioPanel textarea { font-family:ui-monospace,monospace!important; font-size:.78rem!important; resize:vertical; }
+.studioPreview { display:flex; align-items:center; gap:12px; padding:12px; background:#2b4853; border:1px solid #4d6e7a; border-radius:8px; margin-bottom:12px; }

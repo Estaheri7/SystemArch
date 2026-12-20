@@ -16,7 +16,7 @@ export {
   tagsSchema,
 } from "./schema.js";
 export type { ArchitectureDocument, Component, DefinitionRef, EntityId, EntityRef, Scope } from "./schema.js";
-export { definitionKey, definitionSchema, pinSchema, propertyMatches, propertySchema, propertyValueSchema } from "./definitions.js";
+export { definitionKey, definitionSchema, pinSchema, propertyMatches, propertySchema, propertyValueSchema, propertyValuesSchema } from "./definitions.js";
 export type { Definition, DefinitionPin, Property, PropertyValue, PropertyValues } from "./definitions.js";
 export { componentBlockers } from "./components.js";
 export { interfaceDirections, interfaceInteractions, relationshipKinds, relationshipSchema } from "./link-schema.js";

@@ -1,4 +1,4 @@
-import { catalogPath, catalogSchema } from "@systemarch/catalog";
+import { catalogPath, catalogSchema, catalogEntrySchema } from "@systemarch/catalog";
 import { validateDocument } from "@systemarch/domain";
 import type { BranchCommand } from "@systemarch/domain";
 import {
@@ -152,4 +152,8 @@ export function previewScopeDelete(projectId: string, branchId: string, id: stri
   return request(`${branchPath(projectId, branchId)}/scope-delete-preview`, scopeDeletePreviewSchema, signal, {
     method: "POST", body: { id },
   });
+}
+
+export function saveDefinition(definition:object){
+  return request(catalogPath,catalogEntrySchema,undefined,{method:"POST",body:definition});
 }

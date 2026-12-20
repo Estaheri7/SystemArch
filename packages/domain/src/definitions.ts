@@ -6,7 +6,12 @@ export const propertyKeySchema = z.string().max(80).regex(/^[a-z][a-z0-9]*(?:-[a
 const key = propertyKeySchema;
 const label = z.string().trim().min(1).max(256);
 const description = z.string().trim().min(1).max(4096);
-const base = { key, label, description, required: z.boolean() };
+const constraintsSchema=z.strictObject({
+  min:z.number().optional(),max:z.number().optional(),minLength:z.int().min(0).max(4096).optional(),
+  maxLength:z.int().min(0).max(4096).optional(),referenceKind:z.enum(["scope","component"]).optional(),
+  itemType:z.enum(["string","number","boolean","reference"]).optional(),
+});
+const base = { key, label, description, required: z.boolean(), constraints:constraintsSchema.optional() };
 const quantityUnit = z.enum(["ms", "s", "bytes", "MiB", "GiB"]);
 const scalar = z.union([z.string().max(4096), z.number(), z.boolean(), entityRefSchema]);
 
@@ -23,6 +28,23 @@ export const propertySchema = z.discriminatedUnion("type", [
   z.strictObject({ ...base, type: z.literal("reference"), default: entityRefSchema.optional() }),
   z.strictObject({ ...base, type: z.literal("list"), default: z.array(scalar).max(256).optional() }),
 ]).superRefine((property, ctx) => {
+  const c=property.constraints;
+  if(c){
+    const numeric=["integer","number","quantity"].includes(property.type), length=["string","list"].includes(property.type);
+    if((!numeric&&(c.min!==undefined||c.max!==undefined))||(!length&&(c.minLength!==undefined||c.maxLength!==undefined))||
+      (c.referenceKind!==undefined&&!["reference","list"].includes(property.type))||
+      (c.itemType!==undefined&&property.type!=="list")||(c.min!==undefined&&c.max!==undefined&&c.min>c.max)||
+      (c.minLength!==undefined&&c.maxLength!==undefined&&c.minLength>c.maxLength)||
+      (property.type==="list"&&((c.minLength??0)>256||(c.maxLength??0)>256))){
+      ctx.addIssue({code:"custom",path:["constraints"],message:"Constraints do not match the property type or allowed bounds."});
+    }
+  }
+  if(property.default!==undefined&&!propertyMatches(property,property.default)){
+    ctx.addIssue({code:"custom",path:["default"],message:"Default does not satisfy the declared type and constraints."});
+  }
+  if(property.default!==undefined&&propertyReferences(property.default).length){
+    ctx.addIssue({code:"custom",path:["default"],message:"Reusable defaults cannot contain project-specific entity references."});
+  }
   if (property.type === "enum") {
     if (new Set(property.options).size !== property.options.length) {
       ctx.addIssue({ code: "custom", path: ["options"], message: "Enum options must be unique." });
@@ -47,6 +69,7 @@ export const definitionSchema = z.strictObject({
   capabilities: z.array(key).max(64),
   defaultInterfaces: z.array(z.strictObject({
     key, label, direction: z.enum(["in", "out", "bidirectional"]), protocol: key,
+    interaction:z.enum(["sync-request","async-message","stream","data-access","generic"]).optional(),
   })).max(64),
   visualRef: z.strictObject({ id: definitionRefSchema.unwrap().shape.definitionId, version: definitionRefSchema.unwrap().shape.version }),
   provenance: z.strictObject({ source: z.enum(["builtin", "custom"]) }),
@@ -81,6 +104,15 @@ export function definitionKey(definitionId: string, version: string) {
 }
 
 export function propertyMatches(property: Property, value: PropertyValue): boolean {
+  const c=property.constraints;
+  const number=typeof value==="number"?value:typeof value==="object"&&!Array.isArray(value)&&"unit" in value?value.value:undefined;
+  const length=typeof value==="string"||Array.isArray(value)?value.length:undefined;
+  if(c){
+    if(c.min!==undefined&&(number===undefined||number<c.min)||c.max!==undefined&&(number===undefined||number>c.max))return false;
+    if(c.minLength!==undefined&&(length===undefined||length<c.minLength)||c.maxLength!==undefined&&(length===undefined||length>c.maxLength))return false;
+    if(c.itemType&&Array.isArray(value)&&!value.every(item=>c.itemType==="reference"?entityRefSchema.safeParse(item).success:typeof item===c.itemType))return false;
+    if(c.referenceKind&&propertyReferences(value).some(ref=>ref.kind!==c.referenceKind))return false;
+  }
   switch (property.type) {
     case "string": return typeof value === "string";
     case "boolean": return typeof value === "boolean";

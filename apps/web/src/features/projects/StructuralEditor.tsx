@@ -27,7 +27,7 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
   const { working, status, dispatch } = commands;
   const document = working.state;
   const { scopes, rootScopeId } = document.semantic;
-  const [placement,setPlacement] = useState<{viewId:string;name:string;category:string;definitionRef:DefinitionRef}>();
+  const [placement,setPlacement] = useState<{viewId:string;name:string;category:string;definitionRef:DefinitionRef;values?:PropertyValues}>();
   const [leftPanel,setLeftPanel]=useState<"catalog"|"navigator">("catalog");
   const [rightPanel,setRightPanel]=useState<"component"|"links"|"groups">("component");
   const [viewMenu,setViewMenu]=useState(false);
@@ -82,7 +82,7 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
   const placeWorld=async(position:{x:number;y:number})=>{
     if(blocked||view?.kind!=="world"||!activePlacement)return;
     const id=crypto.randomUUID();
-    const result=await dispatch({kind:"component.create",payload:{id,scopeId,viewId:view.id,definitionRef:activePlacement.definitionRef,position}});
+    const result=await dispatch({kind:"component.create",payload:{id,scopeId,viewId:view.id,definitionRef:activePlacement.definitionRef,position,values:activePlacement.values}});
     if(result?.state.semantic.components[id]){select(id);setPlacement(undefined);}
   };
   const moveWorld=(id:string,position:WorldPosition)=>{
@@ -134,10 +134,10 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
         </div>
         <div className={styles.railScroll}>
           <div hidden={leftPanel!=="catalog"}>
-            <CatalogBrowser placementMode={view?.kind==="world"} onAdd={view&&!blocked ? async ({definition:entry})=>{
-              if(view.kind==="world"){setPlacement({viewId:view.id,name:entry.name,category:entry.category,definitionRef:{definitionId:entry.id,version:entry.version}});return;}
+            <CatalogBrowser placementMode={view?.kind==="world"} onAdd={view&&!blocked ? async ({definition:entry},values)=>{
+              if(view.kind==="world"){setPlacement({viewId:view.id,name:entry.name,category:entry.category,definitionRef:{definitionId:entry.id,version:entry.version},values});return;}
               const id=crypto.randomUUID();
-              const result=await dispatch({kind:"component.create",payload:{id,scopeId:view.scopeId,viewId:view.id,position:nextStructuralPosition(view.layoutByEntityId),definitionRef:{definitionId:entry.id,version:entry.version}}});
+              const result=await dispatch({kind:"component.create",payload:{id,scopeId:view.scopeId,viewId:view.id,position:nextStructuralPosition(view.layoutByEntityId),definitionRef:{definitionId:entry.id,version:entry.version},values}});
               if(result?.state.semantic.components[id])select(id);
             }:undefined}/>
             {!view&&<p className={styles.railNote}>Create a World or Diagram view to add components.</p>}
