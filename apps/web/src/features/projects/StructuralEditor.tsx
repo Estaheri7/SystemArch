@@ -1,3 +1,4 @@
+import { UpgradeEditor } from "./UpgradeEditor.js";
 import { Background, BackgroundVariant, BaseEdge, Handle, MarkerType, MiniMap, Position, ReactFlow } from "@xyflow/react";
 import type { Edge, EdgeProps, Node, XYPosition, NodeProps, ReactFlowInstance } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -446,6 +447,7 @@ function ComponentInspector({ component, definition, view, commands, blocked, en
         <dt>Component ID</dt><dd><code>{component.id}</code></dd>
         <dt>Definition</dt><dd><code>{component.definitionRef.definitionId}@{component.definitionRef.version}</code></dd>
       </dl>
+      <UpgradeEditor component={component} commands={commands} blocked={blocked}/>
       <TagsEditor key={JSON.stringify(component.tags??[])} component={component} commands={commands} blocked={blocked}/>
       <InteriorAction component={component} commands={commands} blocked={blocked} enter={enter} />
       <PortEditor componentId={component.id} commands={commands} blocked={blocked} />

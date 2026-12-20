@@ -1,0 +1,33 @@
+import type { Catalog } from "@systemarch/catalog";
+import { previewUpgrade,propertyValuesSchema } from "@systemarch/domain";
+import type { Component } from "@systemarch/domain";
+import { useEffect,useState } from "react";
+import { readCatalog,errorMessage } from "./api.js";
+import type { useBranchCommands } from "./useBranchCommands.js";
+import styles from "./projects.module.css";
+export function UpgradeEditor({component,commands,blocked}:{component:Component;commands:ReturnType<typeof useBranchCommands>;blocked:boolean}){
+  const [open,setOpen]=useState(false),[catalog,setCatalog]=useState<Catalog>([]),[target,setTarget]=useState(""),[error,setError]=useState("");
+  const [preview,setPreview]=useState<{version:number;key:string}>();
+  const [values,setValues]=useState("{}"),[confirm,setConfirm]=useState(false);
+  useEffect(()=>{if(!open)return;const controller=new AbortController();void readCatalog(controller.signal).then(setCatalog).catch(e=>{if(!controller.signal.aborted)setError(errorMessage(e));});return()=>controller.abort();},[open]);
+  const candidate=catalog.find(p=>p.definition.id+"@"+p.definition.version===target);
+  const plan=candidate&&preview?.key===target&&preview.version===commands.working.workingVersion?previewUpgrade(commands.working.state,component.id,candidate):undefined;
+  const current=component.definitionRef.definitionId+"@"+component.definitionRef.version;
+  return <section className={styles.managementPanel}><h3>Definition version</h3><small>{current}</small>
+    <button type="button" onClick={()=>setOpen(!open)}>{open?"Close":"Compare / upgrade"}</button>
+    {open&&<><label>Target version<select value={target} onChange={e=>{setTarget(e.target.value);setPreview(undefined);setConfirm(false);}}><option value="">Select a definition</option>{catalog.filter(p=>p.definition.id+"@"+p.definition.version!==current).map(p=><option key={p.definition.id+"@"+p.definition.version} value={p.definition.id+"@"+p.definition.version}>{p.definition.name} · {p.definition.version}</option>)}</select></label>
+    <button type="button" disabled={!candidate} onClick={()=>{if(!candidate)return;const p=previewUpgrade(commands.working.state,component.id,candidate);if(p){setPreview({version:commands.working.workingVersion,key:target});setValues(JSON.stringify(p.values,null,2));setConfirm(false);}}}>Preview upgrade</button>
+    {plan&&candidate&&<form className={styles.scopeForm} onSubmit={async e=>{e.preventDefault();try{const initial=propertyValuesSchema.parse(JSON.parse(values));
+      if(await commands.dispatch({kind:"component.upgrade",payload:{id:component.id,target:{definitionId:candidate.definition.id,version:candidate.definition.version},previewVersion:preview!.version,values:initial,removeRelationshipIds:plan.removedEdges.map(e=>e.id),confirm:true}})){setOpen(false);setPreview(undefined);}
+    }catch(e){setError(errorMessage(e));}}}>
+      <p>Removed or incompatible values: {JSON.stringify(plan.removed)}</p><p>Required inputs: {plan.missing.join(", ")||"None"}</p>
+      <p>Removed ports: {plan.removedPorts.map(p=>p.name).join(", ")||"None"}</p><p>New ports: {plan.added.map(p=>p.label).join(", ")||"None"}</p>
+      <p>Relationships to remove: {plan.removedEdges.map(e=>(e.label||e.kind)+" ("+e.id+")").join(", ")||"None"}</p>
+      {plan.mappings.length>0&&<p role="alert">Clear affected public mappings first.</p>}
+      <label>Target configuration (JSON)<textarea rows={7} value={values} onChange={e=>setValues(e.target.value)}/></label>
+      <label className={styles.checkbox}><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)}/>I approve the listed removals and target configuration.</label>
+      <button disabled={blocked||!confirm||plan.mappings.length>0||candidate.definition.kind==="composite"}>Apply to this instance</button>
+      </form>}
+      {preview&&!plan&&<p>Preview expired. Compare again.</p>}{error&&<p role="alert">{error}</p>}</>}
+  </section>;
+}

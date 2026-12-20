@@ -1,4 +1,4 @@
-import type { Catalog, Property } from "@systemarch/catalog";
+import type { Catalog, Property, Definition } from "@systemarch/catalog";
 import { useEffect, useState } from "react";
 import { propertyValuesSchema,propertyMatches } from "@systemarch/domain";
 import type { PropertyValues } from "@systemarch/domain";
@@ -21,7 +21,7 @@ export function CatalogBrowser({ onAdd, placementMode=false }: { onAdd?: (entry:
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("");
-  const [studio,setStudio]=useState(false);
+  const [studio,setStudio]=useState<{initial?:Definition;versioning?:boolean}>();
   const normalized = query.trim().toLowerCase();
   const groups = new Map<string, Catalog>();
   let details: Catalog[number] | undefined;
@@ -49,8 +49,8 @@ export function CatalogBrowser({ onAdd, placementMode=false }: { onAdd?: (entry:
   return (
     <section className={styles.catalogShelf} aria-labelledby="component-catalog">
       <h2 id="component-catalog">Component catalog</h2>
-      {onAdd&&<button className={styles.studioOpen} type="button" onClick={()=>setStudio(true)}>+ New definition</button>}
-      {studio&&onAdd&&<DefinitionStudio close={()=>setStudio(false)} saved={entry=>{setCatalog(prev=>[...(prev??[]).filter(e=>e.definition.id!==entry.definition.id||e.definition.version!==entry.definition.version),entry]);setSelected(entry.definition.id+"@"+entry.definition.version);setQuery("");setStudio(false);}}/>}
+      {onAdd&&<button className={styles.studioOpen} type="button" onClick={()=>setStudio({})}>+ New definition</button>}
+      {studio&&onAdd&&<DefinitionStudio initial={studio.initial} versioning={studio.versioning} close={()=>setStudio(undefined)} saved={entry=>{setCatalog(prev=>[...(prev??[]).filter(e=>e.definition.id!==entry.definition.id||e.definition.version!==entry.definition.version),entry]);setSelected(entry.definition.id+"@"+entry.definition.version);setQuery("");setStudio(undefined);}}/>}
       {failure ? (
         <><p role="alert">{failure}</p><button type="button" onClick={()=>{setFailure("");setAttempt(attempt+1);}}>Retry catalog</button></>
       ) : !catalog ? <p role="status">Loading catalog…</p> : (
@@ -69,7 +69,8 @@ export function CatalogBrowser({ onAdd, placementMode=false }: { onAdd?: (entry:
                   </button>
                   {active&&<div className={styles.catalogExpanded}>
                     {onAdd&&<AddDefinition key={key} entry={entry} onAdd={onAdd} placementMode={placementMode}/>}
-                    <details><summary>Definition details</summary>{details&&<DefinitionDetails entry={details}/>}</details>
+                    {onAdd&&definition.kind!=="composite"&&<div className={styles.editorActions}><button type="button" onClick={()=>setStudio({initial:definition})}>Fork</button>{definition.provenance.source==="custom"&&<button type="button" onClick={()=>setStudio({initial:definition,versioning:true})}>New version</button>}</div>}
+                    <small>{definition.version}</small><details><summary>Definition details</summary>{details&&<DefinitionDetails entry={details}/>}</details>
                   </div>}
                 </div>;
               })}

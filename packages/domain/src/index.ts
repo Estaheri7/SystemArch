@@ -28,3 +28,5 @@ export type { StructuralView, WorldView, View, WorldPosition, Route, Group } fro
 
 export { childScopeOf, isComposite, mappingIssue, mappingParents, mappingImpact, mappingNotices, resolveEndpointPath, resolveRelationshipPaths } from "./boundaries.js";
 export type { EndpointPath } from "./boundaries.js";
+
+export { previewUpgrade } from "./upgrade.js";

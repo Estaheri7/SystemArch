@@ -52,13 +52,22 @@ export function catalogRepository(db: Database.Database) {
     const parsed=definitionSchema.safeParse(input);
     if(!parsed.success)throw new ProjectProblem(422,"invalid_definition",parsed.error.issues[0]?.message??"Invalid definition.");
     const definition=parsed.data;
-    if(!/^systemarch\.custom\/[0-9a-f-]{36}$/.test(definition.id)||definition.version!=="1.0.0"||definition.provenance.source!=="custom"||definition.kind==="composite")
-      throw new ProjectProblem(422,"invalid_definition","New definitions must use a custom UUID, version 1.0.0 and a non-composite kind.");
+    if(!/^systemarch\.custom\/[0-9a-f-]{36}$/.test(definition.id)||definition.provenance.source!=="custom"||definition.kind==="composite")
+      throw new ProjectProblem(422,"invalid_definition","Use a custom UUID and a non-composite kind.");
     const bytes=canonicalJson(definition),digest=hash(bytes),existing=get.get(definition.id,definition.version);
     if(existing){
       if(existing.hash!==digest||existing.definition_json!==bytes)throw new ProjectProblem(409,"definition_conflict","This immutable version already has different content.");
       return verify(existing);
     }
+    const parent=definition.provenance.derivedFrom;
+    const versions=readAll.all().filter(row=>row.id===definition.id);
+    if(parent){
+      const source=get.get(parent.definitionId,parent.version);
+      if(!source)throw new ProjectProblem(422,"definition_source_missing","The source version is unavailable.");
+      verify(source);
+      if(versions.length?parent.definitionId!==definition.id:definition.version!=="1.0.0")
+        throw new ProjectProblem(422,"invalid_version","Fork into a new ID at 1.0.0 or version an existing custom ID.");
+    }else if(versions.length||definition.version!=="1.0.0")throw new ProjectProblem(422,"invalid_version","New or versioned definitions require correct provenance.");
     if(readAll.all().length>=1000)throw new ProjectProblem(422,"catalog_limit","The catalog is full.");
     insert.run(definition.id,definition.version,digest,bytes);
     return {definition,hash:digest};

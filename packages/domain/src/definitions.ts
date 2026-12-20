@@ -72,7 +72,7 @@ export const definitionSchema = z.strictObject({
     interaction:z.enum(["sync-request","async-message","stream","data-access","generic"]).optional(),
   })).max(64),
   visualRef: z.strictObject({ id: definitionRefSchema.unwrap().shape.definitionId, version: definitionRefSchema.unwrap().shape.version }),
-  provenance: z.strictObject({ source: z.enum(["builtin", "custom"]) }),
+  provenance: z.strictObject({ source: z.enum(["builtin", "custom"]), derivedFrom:definitionRefSchema.optional(), license:z.string().max(256).optional() }),
 }).refine((definition) =>
   new Set(definition.properties.map((item) => item.key)).size === definition.properties.length &&
   new Set(definition.defaultInterfaces.map((item) => item.key)).size === definition.defaultInterfaces.length &&

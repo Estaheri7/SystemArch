@@ -1,3 +1,4 @@
+import { upgradePayload,reduceUpgrade } from "./upgrade.js";
 import { groupPayloads, reduceGroup } from "./groups.js";
 import { reduceView, viewPayloads } from "./views.js";
 import { previewScopeDelete, reduceScope, scopePayloads } from "./scopes.js";
@@ -29,6 +30,7 @@ export const branchCommandSchema = z.discriminatedUnion("kind", [
   z.strictObject({ ...envelope, kind: z.literal("view.reveal"), payload: viewPayloads["view.reveal"] }),
   z.strictObject({ ...envelope, kind: z.literal("scope.createInterior"), payload: scopePayloads["scope.createInterior"] }),
   z.strictObject({ ...envelope, kind: z.literal("scope.delete"), payload: scopePayloads["scope.delete"] }),
+  z.strictObject({ ...envelope, kind: z.literal("component.upgrade"), payload:upgradePayload }),
   z.strictObject({ ...envelope, kind: z.literal("component.create"), payload: structuralPayloads["component.create"] }),
   z.strictObject({ ...envelope, kind: z.literal("component.update"), payload: structuralPayloads["component.update"] }),
   z.strictObject({ ...envelope, kind: z.literal("component.move"), payload: structuralPayloads["component.move"] }),
@@ -88,6 +90,7 @@ export function reduceEdit(document: ArchitectureDocument, command: EditCommand,
   resolve: Parameters<typeof reduceStructural>[2], newId: () => string,
 ): EditResult {
   switch (command.kind) {
+    case "component.upgrade": return command.payload.previewVersion===command.expectedWorkingVersion?reduceUpgrade(document,command.payload,resolve,newId):{ok:false,code:"upgrade_preview_changed",message:"Preview the current branch again."};
     case "group.create":
     case "group.update":
     case "group.delete":

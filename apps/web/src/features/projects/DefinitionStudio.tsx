@@ -6,8 +6,9 @@ import styles from "./projects.module.css";
 
 export const visualCategories=["Clients","Compute","Routing","Data","Messaging","Storage","Structure","Platform","Observability"];
 // The JSON fields directly edit the bounded declarative schema; no scripts are evaluated.
-export function DefinitionStudio({close,saved,initial}:{close:()=>void;saved:(entry:Catalog[number])=>void;initial?:Definition}){
-  const [id]=useState(()=>initial?.id??"systemarch.custom/"+crypto.randomUUID());
+export function DefinitionStudio({close,saved,initial,versioning=false}:{close:()=>void;saved:(entry:Catalog[number])=>void;initial?:Definition;versioning?:boolean}){
+  const [id]=useState(()=>versioning&&initial?initial.id:"systemarch.custom/"+crypto.randomUUID());
+  const [version,setVersion]=useState(versioning?"2.0.0":"1.0.0");
   const [name,setName]=useState(initial?.name??"");
   const [description,setDescription]=useState(initial?.description??"");
   const [category,setCategory]=useState(initial?.category??"Compute");
@@ -23,13 +24,14 @@ export function DefinitionStudio({close,saved,initial}:{close:()=>void;saved:(en
     <form className={styles.scopeForm} onSubmit={async e=>{
       e.preventDefault();if(busy)return;setError("");setBusy(true);
       try{
-        const candidate=definitionSchema.safeParse({id,version:initial?.version??"1.0.0",name,description,category,kind,
+        const candidate=definitionSchema.safeParse({id,version,name,description,category,kind,
           properties:JSON.parse(properties),defaultInterfaces:JSON.parse(ports),capabilities:capabilities.split(",").map(s=>s.trim()).filter(Boolean),
-          visualRef:{id:"systemarch.visual/"+category.toLowerCase(),version:"1.0.0"},provenance:{source:"custom"}});
+          visualRef:{id:"systemarch.visual/"+category.toLowerCase(),version:"1.0.0"},provenance:{source:"custom",...(initial&&{derivedFrom:{definitionId:initial.id,version:initial.version}})}});
         if(!candidate.success)throw Error(candidate.error.issues.map(i=>i.path.join(".")+": "+i.message).join("; "));
         saved(await saveDefinition(candidate.data));
       }catch(e){setError(errorMessage(e));}finally{setBusy(false);}
     }}>
+      <label>Version<input required disabled={!versioning} value={version} onChange={e=>setVersion(e.target.value)}/></label>
       <label>Name<input required maxLength={256} value={name} onChange={e=>setName(e.target.value)}/></label>
       <label>Description<textarea required maxLength={4096} value={description} onChange={e=>setDescription(e.target.value)}/></label>
       <label>Category / visual<select value={category} onChange={e=>setCategory(e.target.value)}>{visualCategories.map(c=><option key={c}>{c}</option>)}</select></label>
