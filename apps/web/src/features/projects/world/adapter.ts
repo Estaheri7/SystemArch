@@ -2,26 +2,37 @@ import "pixi.js/unsafe-eval";
 import { Application, Container, Graphics, Text } from "pixi.js";
 import { building } from "./art.js";
 import { clampZoom, inverse, project, toScene, toTile } from "./geometry.js";
+import { drawLink } from "./routes.js";
+import type { WorldLink } from "./routes.js";
+import type { WorldPosition } from "@systemarch/domain";
 import type { Camera, Point } from "./geometry.js";
-export type WorldObject = { id: string; name: string; category: string; position: Point };
-export type Scene = { objects: WorldObject[]; selectedId: string };
+export type WorldObject = { id: string; name: string; category: string; position: WorldPosition };
+export type Scene = { objects: WorldObject[]; selectedId: string; links:WorldLink[]; selectedEdge:string;
+  build:boolean; snap:boolean; placement?:{name:string;category:string}; };
+export type Interaction = { select:(id:string)=>void; move:(id:string,position:WorldPosition)=>void;
+  place:(position:Point)=>void; cancel:()=>void; };
+
 export class WorldAdapter {
   private app = new Application();
   private world = new Container();
   private grid = new Graphics();
   private objects = new Container();
+  private routes = new Container();
+  private ghost = new Container();
+  private preview?: {id:string;position:WorldPosition};
+  private ghostPoint?:Point;
   private nodes = new Map<string, { container: Container; outline: Graphics; key: string }>();
-  private scene: Scene = { objects: [], selectedId: "" };
+  private scene: Scene = { objects: [], selectedId: "", links:[], selectedEdge:"",build:false,snap:true };
   private camera: Camera = { x: 0, y: 0, zoom: 1 };
   private width = 1;
   private height = 1;
   private ready = false;
   private disposed = false;
   private observer?: ResizeObserver;
-  private drag?: { start: Point; camera: Camera; pan: boolean; id: number };
+  private drag?: { start: Point; camera: Camera; pan: boolean; id: number; object?:WorldObject; moved?:boolean };
   private space = false;
   private frame = 0;
-  constructor(private host: HTMLElement, private select: (id: string) => void, private fail: () => void) {}
+  constructor(private host: HTMLElement, private actions: Interaction, private fail: () => void) {}
   async mount() {
     try {
       await this.app.init({ preference: ["webgl"], width: 1, height: 1, background: 0x0b1626,
@@ -30,7 +41,7 @@ export class WorldAdapter {
       if (this.disposed) { this.cleanup(); return; }
       this.host.appendChild(this.app.canvas);
       this.app.stage.addChild(this.world);
-      this.world.addChild(this.grid, this.objects);
+      this.world.addChild(this.grid, this.routes, this.objects, this.ghost);
       const canvas = this.app.canvas;
       canvas.addEventListener("pointerdown", this.down);
       canvas.addEventListener("pointermove", this.move);
@@ -46,7 +57,10 @@ export class WorldAdapter {
       this.resize(); this.sync(); this.fit();
     } catch { if (!this.disposed) this.fail(); this.destroy(); }
   }
-  update(scene: Scene) { this.scene = scene; if (this.ready && !this.disposed) this.sync(); }
+  update(scene: Scene) {
+    if(!scene.build){this.preview=undefined;this.drag=undefined;}
+    if(!scene.placement)this.ghostPoint=undefined;
+    this.scene = scene; if (this.ready && !this.disposed) this.sync(); }
   private resize() {
     if (!this.ready || this.disposed) return;
     const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight);
@@ -54,13 +68,13 @@ export class WorldAdapter {
     this.width = w; this.height = h; this.app.renderer.resize(w,h); this.invalidate();
   }
   private sorted() {
-    return [...this.scene.objects].sort((a,b) => a.position.x+a.position.y-b.position.x-b.position.y || a.id.localeCompare(b.id));
+    return this.scene.objects.map(o=>this.preview?.id===o.id?{...o,position:this.preview.position}:o).sort((a,b) => a.position.x+a.position.y-b.position.x-b.position.y || a.id.localeCompare(b.id));
   }
   private sync() {
     const ids = new Set(this.scene.objects.map(o => o.id));
     for (const [id,node] of this.nodes) if (!ids.has(id)) { node.container.destroy({children:true}); this.nodes.delete(id); }
     for (const o of this.sorted()) {
-      const key = JSON.stringify([o.name,o.category]);
+      const key = JSON.stringify([o.name,o.category,o.position.rotation??0]);
       let node = this.nodes.get(o.id);
       if (node?.key !== key) {
         node?.container.destroy({children:true});
@@ -69,15 +83,31 @@ export class WorldAdapter {
         const label = new Text({text:o.name.length > 23 ? o.name.slice(0,22)+"…" : o.name,
           style:{fontFamily:"Arial, sans-serif",fontSize:12,fill:0xffffff,stroke:{color:0x08121e,width:3}}});
         label.anchor.set(.5,0); label.position.set(0,27);
-        container.addChild(outline, building(o.category), label);
+        container.addChild(outline, building(o.category,o.position.rotation), label);
         node = {container,outline,key}; this.nodes.set(o.id,node);
       }
       node.outline.visible = o.id === this.scene.selectedId;
       const p = project(o.position); node.container.position.set(p.x,p.y);
       this.objects.addChild(node.container);
     }
-    this.invalidate();
+    this.syncRoutes(); this.syncGhost(); this.invalidate();
   }
+  private syncRoutes(){
+    for(const child of this.routes.removeChildren())child.destroy({children:true});
+    const positions=new Map(this.sorted().map(o=>[o.id,o.position]));
+    for(const edge of this.scene.links){
+      const a=positions.get(edge.source),b=positions.get(edge.target);
+      if(a&&b)drawLink(this.routes,edge,a,b,edge.id===this.scene.selectedEdge);
+    }
+  }
+  private syncGhost(){
+    for(const child of this.ghost.removeChildren())child.destroy({children:true});
+    if(!this.scene.placement||!this.ghostPoint)return;
+    const g=building(this.scene.placement.category);g.alpha=.48;const p=project(this.ghostPoint);
+    g.position.set(p.x,p.y);this.ghost.addChild(g);
+  }
+  private hit(p:Point){const s=toScene(p,this.camera);return this.sorted().reverse().find(o=>{const q=project(o.position);return Math.abs(s.x-q.x)<=48&&s.y>=q.y-75&&s.y<=q.y+25;});}
+  private tile(p:Point):Point{const t=toTile(p,this.camera);return this.scene.snap?{x:Math.round(t.x),y:Math.round(t.y)}:t;}
   fit(ids?: string[]) {
     const points = this.scene.objects.filter(o => !ids || ids.includes(o.id)).map(o => project(o.position));
     if (!points.length) { this.camera = {x:this.width/2,y:this.height/2,zoom:1}; this.invalidate(); return; }
@@ -117,23 +147,37 @@ export class WorldAdapter {
   private down = (e: PointerEvent) => {
     if(e.button!==0 && e.button!==1) return;
     e.preventDefault(); this.host.focus({preventScroll:true});
-    this.drag={start:this.point(e),camera:{...this.camera},pan:e.button===1||this.space,id:e.pointerId};
+    const start=this.point(e),pan=e.button===1||this.space;
+    const object=!pan&&!this.scene.placement?this.hit(start):undefined;
+    this.drag={start,camera:{...this.camera},pan,id:e.pointerId,object};
+    if(object)this.actions.select(object.id);
     this.app.canvas.setPointerCapture(e.pointerId);
   };
   private move = (e: PointerEvent) => {
-    if(!this.drag||e.pointerId!==this.drag.id||!this.drag.pan) return;
-    const p=this.point(e); this.camera.x=this.drag.camera.x+p.x-this.drag.start.x;this.camera.y=this.drag.camera.y+p.y-this.drag.start.y;this.invalidate();
+    const p=this.point(e), d=this.drag;
+    if(this.scene.placement&&!d?.pan){this.ghostPoint=this.tile(p);this.syncGhost();this.invalidate();}
+    if(!d||e.pointerId!==d.id)return;
+    if(d.pan){this.camera.x=d.camera.x+p.x-d.start.x;this.camera.y=d.camera.y+p.y-d.start.y;this.invalidate();return;}
+    if(!this.scene.build||!d.object)return;
+    if(Math.hypot(p.x-d.start.x,p.y-d.start.y)<4&&!d.moved)return;
+    d.moved=true;
+    const delta=inverse({x:(p.x-d.start.x)/this.camera.zoom,y:(p.y-d.start.y)/this.camera.zoom});
+    const pos={x:d.object.position.x+delta.x,y:d.object.position.y+delta.y};
+    this.preview={id:d.object.id,position:{...d.object.position,x:this.scene.snap?Math.round(pos.x):pos.x,y:this.scene.snap?Math.round(pos.y):pos.y}};
+    this.sync();
   };
   private up = (e: PointerEvent) => {
     const d=this.drag;this.drag=undefined;
     if(!d||d.id!==e.pointerId||d.pan) return;
-    const p=toScene(this.point(e),this.camera);
-    const o=this.sorted().reverse().find(o=>{const q=project(o.position);return Math.abs(p.x-q.x)<=48&&p.y>=q.y-75&&p.y<=q.y+25;});
-    if(o)this.select(o.id);
+    if(this.scene.build&&this.scene.placement){this.actions.place(this.tile(this.point(e)));return;}
+    const preview=this.preview;this.preview=undefined;
+    if(preview&&d.moved){this.sync();this.actions.move(preview.id,preview.position);return;}
+    const o=this.hit(this.point(e));if(o)this.actions.select(o.id);
   };
-  private cancel = () => {this.drag=undefined;};
+  private cancel = () => {this.drag=undefined;this.preview=undefined;this.sync();};
   private wheel = (e: WheelEvent) => {e.preventDefault();this.zoom(Math.exp(-e.deltaY*.0015),this.point(e));};
   private keyDown = (e: KeyboardEvent) => {
+    if(e.key==="Escape"){this.cancel();this.actions.cancel();e.preventDefault();}
     if(e.key===" "){this.space=true;e.preventDefault();}
     if(e.key==="ArrowLeft") {this.pan(48,0);e.preventDefault();}
     if(e.key==="ArrowRight") {this.pan(-48,0);e.preventDefault();}

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { entityIdSchema, maxViews, nameSchema } from "./schema.js";
+import { entityIdSchema, maxViews, nameSchema, maxComponents, worldPositionSchema, routeSchema } from "./schema.js";
 import type { ArchitectureDocument, StructuralView, View } from "./schema.js";
 import { editFailure, editSuccess } from "./edit-result.js";
 
@@ -11,6 +11,10 @@ export const viewPayloads = {
   "view.rename": z.strictObject({ id: entityIdSchema, name: nameSchema }),
   "view.duplicate": z.strictObject({ id: entityIdSchema, newId: entityIdSchema, name: nameSchema }),
   "view.delete": z.strictObject({ id: entityIdSchema }),
+  "view.layout": z.strictObject({ id: entityIdSchema, placements: z.array(z.strictObject({
+    componentId: entityIdSchema, position: worldPositionSchema,
+  })).min(1).max(maxComponents).refine(items => new Set(items.map(item => item.componentId)).size === items.length, "Duplicate placement IDs.") }),
+  "view.route": z.strictObject({ id: entityIdSchema, relationshipId: entityIdSchema, route: routeSchema.nullable() }),
   "view.reveal": z.strictObject({ id: entityIdSchema }),
 };
 
@@ -111,6 +115,27 @@ export function reduceView(document: ArchitectureDocument, command: ViewCommand)
     case "view.delete":
       delete views[id];
       return save("Remove view");
+    case "view.layout": {
+      if (view.kind !== "world") return editFailure("invalid_view", "Tile layout belongs to a world view.");
+      const layout = { ...view.layoutByEntityId };
+      for (const { componentId, position } of command.payload.placements) {
+        if (document.semantic.components[componentId]?.scopeId !== view.scopeId)
+          return editFailure("invalid_placement", "Placement must reference a component in this scope.");
+        layout[componentId] = { ...layout[componentId], ...position };
+      }
+      views[id] = { ...view, layoutByEntityId: layout };
+      return save("Update world placement");
+    }
+    case "view.route": {
+      const { relationshipId, route } = command.payload;
+      const edge = document.semantic.relationships?.[relationshipId];
+      if (view.kind !== "world" || !edge || document.semantic.components[edge.source.componentId]?.scopeId !== view.scopeId)
+        return editFailure("invalid_route", "Route must reference a relationship in this world scope.");
+      const routes = { ...view.routeByRelationshipId };
+      if (route) routes[relationshipId] = route; else delete routes[relationshipId];
+      views[id] = { ...view, routeByRelationshipId: routes };
+      return save("Update world route");
+    }
     case "view.reveal":
       views[id] = revealComponents(document, view);
       return save("Place unplaced components");

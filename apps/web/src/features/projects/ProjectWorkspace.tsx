@@ -84,7 +84,12 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
   }
 
   const { branch } = opened;
-  const commands = useBranchCommands(project.id, branch.id, opened.working);
+  const [mode,setMode]=useState<"build"|"explore">("build");
+  const branchCommands = useBranchCommands(project.id, branch.id, opened.working);
+  const commands = { ...branchCommands,
+    dispatch: (intent:Parameters<typeof branchCommands.dispatch>[0]) => mode==="build"?branchCommands.dispatch(intent):undefined,
+    retry: () => mode==="build"?branchCommands.retry():undefined,
+  };
   const { working } = commands;
   return (
     <>
@@ -136,8 +141,8 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
           }, "Project settings reloaded.");
         }}>Reload project settings</button>}
       </section>
-      <ScopeEditor commands={commands} />
-      <StructuralEditor commands={commands} />
+      <ScopeEditor commands={commands} readOnly={mode==="explore"} />
+      <StructuralEditor commands={commands} mode={mode} setMode={setMode} />
       <section className={styles.surface} aria-labelledby="working-model">
         <h2 id="working-model">Saved working model</h2>
         <div className={styles.modelGrid}>

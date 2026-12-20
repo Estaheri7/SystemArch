@@ -49,8 +49,8 @@ export function reduceStructural(
   if (command.kind === "component.create") {
     const { id, scopeId, viewId, definitionRef, position } = command.payload;
     const view = views[viewId];
-    if (!view || view.kind !== "structural" || view.scopeId !== scopeId || !semantic.scopes[scopeId]) {
-      return failure("view_not_found", "Open the saved structural view before adding a component.");
+    if (!view || view.scopeId !== scopeId || !semantic.scopes[scopeId]) {
+      return failure("view_not_found", "Open the saved view before adding a component.");
     }
     if (components[id]) return failure("duplicate_component", "A component already uses this ID.");
     const definitions = semantic.definitions ?? [];

@@ -23,6 +23,8 @@ export const branchCommandSchema = z.discriminatedUnion("kind", [
   z.strictObject({ ...envelope, kind: z.literal("view.rename"), payload: viewPayloads["view.rename"] }),
   z.strictObject({ ...envelope, kind: z.literal("view.duplicate"), payload: viewPayloads["view.duplicate"] }),
   z.strictObject({ ...envelope, kind: z.literal("view.delete"), payload: viewPayloads["view.delete"] }),
+  z.strictObject({ ...envelope, kind: z.literal("view.layout"), payload: viewPayloads["view.layout"] }),
+  z.strictObject({ ...envelope, kind: z.literal("view.route"), payload: viewPayloads["view.route"] }),
   z.strictObject({ ...envelope, kind: z.literal("view.reveal"), payload: viewPayloads["view.reveal"] }),
   z.strictObject({ ...envelope, kind: z.literal("scope.createInterior"), payload: scopePayloads["scope.createInterior"] }),
   z.strictObject({ ...envelope, kind: z.literal("scope.delete"), payload: scopePayloads["scope.delete"] }),
@@ -85,6 +87,8 @@ export function reduceEdit(document: ArchitectureDocument, command: EditCommand,
     case "view.rename":
     case "view.duplicate":
     case "view.delete":
+    case "view.layout":
+    case "view.route":
     case "view.reveal":
       return reduceView(document, command);
     case "scope.createInterior":

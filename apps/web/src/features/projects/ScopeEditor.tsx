@@ -10,7 +10,7 @@ function fields(working: BranchState) {
   return { id: root.id, name: root.name, description: root.description ?? "" };
 }
 
-export function ScopeEditor({ commands }: { commands: ReturnType<typeof useBranchCommands> }) {
+export function ScopeEditor({ commands, readOnly=false }: { commands: ReturnType<typeof useBranchCommands>; readOnly?:boolean }) {
   const { working, status, dispatch, retry, refresh } = commands;
   const saved = fields(working);
   const [edited, setDraft] = useState<ReturnType<typeof fields>>();
@@ -21,7 +21,7 @@ export function ScopeEditor({ commands }: { commands: ReturnType<typeof useBranc
   const busy = status.kind === "saving" || status.kind === "loading";
   const retryable = status.kind === "error" && status.retryable;
   const conflicted = status.kind === "conflict";
-  const blocked = busy || retryable || conflicted;
+  const blocked = readOnly || busy || retryable || conflicted;
   const descriptionTooLarge = new TextEncoder().encode(draft.description).length > 65_536;
 
   useEffect(() => {
@@ -72,12 +72,12 @@ export function ScopeEditor({ commands }: { commands: ReturnType<typeof useBranc
       <form className={styles.scopeForm} onSubmit={apply}>
         <label>
           Scope name
-          <input required maxLength={256} value={draft.name} disabled={busy || retryable}
+          <input required maxLength={256} value={draft.name} disabled={readOnly || busy || retryable}
             onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
         </label>
         <label>
           Description
-          <textarea rows={4} maxLength={65_536} value={draft.description} disabled={busy || retryable}
+          <textarea rows={4} maxLength={65_536} value={draft.description} disabled={readOnly || busy || retryable}
             aria-invalid={descriptionTooLarge}
             aria-describedby={descriptionTooLarge ? "scope-description-error" : undefined}
             onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
@@ -99,7 +99,7 @@ export function ScopeEditor({ commands }: { commands: ReturnType<typeof useBranc
       )}
       {(conflicted || retryable) && (
         <div className={styles.editorActions}>
-          {retryable && <button type="button" onClick={() => { void retryEdit(); }}>Retry same command</button>}
+          {retryable && <button type="button" disabled={readOnly} onClick={() => { void retryEdit(); }}>Retry same command</button>}
           {dirty && <button type="button" onClick={() => { void loadLatest(true); }}>Load latest and keep draft</button>}
           <button type="button" onClick={() => { void loadLatest(false); }}>
             {dirty ? "Load latest and discard draft" : "Load latest"}

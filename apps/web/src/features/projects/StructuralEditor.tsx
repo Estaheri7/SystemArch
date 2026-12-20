@@ -14,12 +14,16 @@ import type { useBranchCommands } from "./useBranchCommands.js";
 import styles from "./projects.module.css";
 
 type Commands = ReturnType<typeof useBranchCommands>;
+import { WorldPositionEditor, RouteEditor } from "./world/WorldTools.js";
+import type { WorldLink } from "./world/routes.js";
+import type { DefinitionRef, WorldPosition } from "@systemarch/domain";
 import { WorldCanvas } from "./world/WorldCanvas.js";
 
-export function StructuralEditor({ commands }: { commands: Commands }) {
+export function StructuralEditor({ commands, mode, setMode }: { commands: Commands; mode:"build"|"explore";setMode:(mode:"build"|"explore")=>void }) {
   const { working, status, dispatch } = commands;
   const document = working.state;
   const { scopes, rootScopeId } = document.semantic;
+  const [placement,setPlacement] = useState<{viewId:string;name:string;category:string;definitionRef:DefinitionRef}>();
   const [trail, setTrail] = useState<string[]>([]);
   const [viewChoices, setViewChoices] = useState<Record<string, string | null>>({});
   const [selection, setSelection] = useState<Record<string, string>>({});
@@ -33,7 +37,7 @@ export function StructuralEditor({ commands }: { commands: Commands }) {
   const view = preferred === null ? undefined : scopedViews.find(({ id }) => id === preferred) ?? scopedViews[0];
   const selectedId = selection[scopeId] ?? "";
   const openedEdge = edgeSelection[scopeId] ?? "";
-  const blocked = status.kind === "saving" || status.kind === "loading" || status.kind === "conflict" ||
+  const blocked = mode === "explore" || status.kind === "saving" || status.kind === "loading" || status.kind === "conflict" ||
     (status.kind === "error" && status.retryable);
   const components = Object.values(document.semantic.components).filter((entry) => entry.scopeId === scopeId);
   const selected = components.find(({ id }) => id === selectedId);
@@ -41,6 +45,20 @@ export function StructuralEditor({ commands }: { commands: Commands }) {
     entry.id === selected?.definitionRef.definitionId && entry.version === selected?.definitionRef.version)?.definition;
   const unplaced = view ? components.filter(({ id }) => !view.layoutByEntityId[id]).length : 0;
 
+  const worldLinks: WorldLink[] = view?.kind==="world" ? Object.values(document.semantic.relationships??{})
+    .filter(edge=>document.semantic.components[edge.source.componentId]?.scopeId===scopeId)
+    .map(edge=>({id:edge.id,source:edge.source.componentId,target:edge.target.componentId,kind:edge.kind,
+      label:edge.label||relationshipName(document,edge),route:view.routeByRelationshipId?.[edge.id]})) : [];
+  const activePlacement=placement?.viewId===view?.id?placement:undefined;
+  const placeWorld=async(position:{x:number;y:number})=>{
+    if(blocked||view?.kind!=="world"||!activePlacement)return;
+    const id=crypto.randomUUID();
+    const result=await dispatch({kind:"component.create",payload:{id,scopeId,viewId:view.id,definitionRef:activePlacement.definitionRef,position}});
+    if(result?.state.semantic.components[id]){select(id);setPlacement(undefined);}
+  };
+  const moveWorld=(id:string,position:WorldPosition)=>{
+    if(!blocked&&view?.kind==="world")void dispatch({kind:"view.layout",payload:{id:view.id,placements:[{componentId:id,position}]}});
+  };
   function enter(id: string) {
     // Entering a just-created scope may precede the next render with its saved state.
     if (!scopes[id]) {
@@ -63,9 +81,14 @@ export function StructuralEditor({ commands }: { commands: Commands }) {
     <>
       <section className={styles.surface} aria-labelledby="structural-heading">
         <h2 id="structural-heading">Structure &amp; world</h2>
+        <div className={styles.editorActions} role="group" aria-label="Architecture mode">
+          <button type="button" aria-pressed={mode==="build"} onClick={()=>setMode("build")}>Build</button>
+          <button type="button" aria-pressed={mode==="explore"} onClick={()=>{setMode("explore");setPlacement(undefined);}}>Explore</button>
+        </div>
+        {mode==="explore"&&<p role="status">Explore mode: architecture editing is disabled.</p>}
         <ScopeBreadcrumb document={document} scopeId={scopeId} enter={enter} />
         <ViewManager key={scopeId} scope={scope} views={scopedViews} active={view} commands={commands} blocked={blocked}
-          choose={(id) => setViewChoices((previous) => ({ ...previous, [scopeId]: id }))} />
+          choose={(id) => {setPlacement(undefined);setViewChoices((previous) => ({ ...previous, [scopeId]: id }));}} />
         {view && <>
           {unplaced > 0 && <div className={styles.editorActions}>
             <p role="status">{unplaced} {unplaced === 1 ? "component has" : "components have"} no placement in this view.</p>
@@ -73,7 +96,8 @@ export function StructuralEditor({ commands }: { commands: Commands }) {
               onClick={() => { void dispatch({ kind: "view.reveal", payload: { id: view.id } }); }}>Place unplaced components</button>
           </div>}
           {view.kind === "world" ? <WorldCanvas key={view.id} view={view} components={components} document={document}
-            selectedId={selectedId} select={select} fallback={<StructuralCanvas view={{ ...view, kind: "structural",
+            selectedId={selectedId} select={select} build={!blocked} placement={activePlacement}
+            place={placeWorld} move={moveWorld} cancel={()=>setPlacement(undefined)} links={worldLinks} selectedEdge={openedEdge} fallback={<StructuralCanvas view={{ ...view, kind: "structural",
               layoutByEntityId: Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id, p]) => [id, { x: p.x * 115, y: p.y * 65 }])) }}
               components={components} selectedId={selectedId} select={select} document={document} openedEdge={openedEdge}
               selectEdge={selectEdge} blocked move={async () => undefined} />} /> :
@@ -95,12 +119,13 @@ export function StructuralEditor({ commands }: { commands: Commands }) {
           {selected && <ComponentInspector key={selected.id} component={selected} definition={definition}
             view={view} commands={commands} blocked={blocked} enter={enter} />}
         </div>
+        {view?.kind==="world"&&<RouteEditor view={view} links={worldLinks} selected={openedEdge} choose={selectEdge} commands={commands} blocked={blocked}/> }
         <RelationshipEditor key={scopeId} scopeId={scopeId} commands={commands} components={components}
           selectedId={selectedId} openedEdge={openedEdge} setOpenedEdge={selectEdge} selectComponent={select} blocked={blocked} />
         {status.kind === "saving" && <p role="status">Saving…</p>}
         {status.kind === "saved" && <p role="status">{status.message}</p>}
         {(status.kind === "error" || status.kind === "conflict") && <p role="alert">{status.message}</p>}
-        {status.kind === "error" && status.retryable && <button type="button" onClick={() => { void commands.retry(); }}>
+        {status.kind === "error" && status.retryable && <button type="button" disabled={mode==="explore"} onClick={() => { void commands.retry(); }}>
           Retry same command
         </button>}
         {(status.kind === "conflict" || (status.kind === "error" && status.retryable)) &&
@@ -112,7 +137,9 @@ export function StructuralEditor({ commands }: { commands: Commands }) {
             onClick={() => { void dispatch({ kind: "redo", payload: {} }); }}>Redo</button>
         </div>
       </section>
-      <CatalogBrowser onAdd={view?.kind === "structural" && !blocked ? async ({ definition: entry }) => {
+      <CatalogBrowser onAdd={view && !blocked ? async ({ definition: entry }) => {
+        if(view.kind==="world"){setPlacement({viewId:view.id,name:entry.name,category:entry.category,
+          definitionRef:{definitionId:entry.id,version:entry.version}});return;}
         const id = crypto.randomUUID();
         const result = await dispatch({ kind: "component.create", payload: {
           id, scopeId: view.scopeId, viewId: view.id, position: nextStructuralPosition(view.layoutByEntityId),
@@ -317,6 +344,7 @@ function ComponentInspector({ component, definition, view, commands, blocked, en
           }}>Reset fields</button>
         </div>
       </form>
+      {view?.kind==="world"&&<WorldPositionEditor key={view.id} view={view} id={component.id} commands={commands} blocked={blocked}/>}
       {view?.kind === "structural" && <PositionEditor key={view.id} componentId={component.id} view={view} commands={commands} blocked={blocked} />}
       <button type="button" disabled={blocked} onClick={() => setPreview(!preview)}>
         {preview ? "Cancel delete" : "Preview delete"}

@@ -11,6 +11,8 @@ export {
   entityIdSchema,
   entityRefSchema,
   scopeSchema,
+  routeSchema,
+  worldPositionSchema,
 } from "./schema.js";
 export type { ArchitectureDocument, Component, DefinitionRef, EntityId, EntityRef, Scope } from "./schema.js";
 export { definitionKey, definitionSchema, pinSchema, propertyMatches, propertySchema, propertyValueSchema } from "./definitions.js";
@@ -21,4 +23,4 @@ export type { Endpoint, Port, Relationship, RelationshipVocabulary } from "./lin
 export { portRelationships, relationshipNotices } from "./links.js";
 export { interiorBlocker, previewScopeDelete, scopePath } from "./scopes.js";
 export { nextStructuralPosition, nextWorldPosition } from "./views.js";
-export type { StructuralView, WorldView, View } from "./schema.js";
+export type { StructuralView, WorldView, View, WorldPosition, Route } from "./schema.js";

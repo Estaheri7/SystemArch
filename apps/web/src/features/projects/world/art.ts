@@ -23,7 +23,7 @@ function block(g: Graphics, cx: number, cy: number, w: number, d: number, h: num
   polygon(g, [b.x,b.y,c.x,c.y,c.x,c.y-h,b.x,b.y-h], p.right);
   polygon(g, [a.x,a.y-h,b.x,b.y-h,c.x,c.y-h,e.x,e.y-h], p.top);
 }
-export function building(category: string) {
+export function building(category: string, rotation = 0) {
   const g = new Graphics();
   const p = palette(category);
   g.ellipse(0, 5, 43, 20).fill({ color: 0x020812, alpha: .6 });
@@ -53,6 +53,10 @@ export function building(category: string) {
       block(g,-.05,-.05,.17,.17,p.height+9,p);
       for (let i=0;i<3;i++) g.moveTo(-25,-14-i*10).lineTo(-7,-5-i*10).stroke({ color:p.accent,width:2,alpha:.7 });
   }
-  g.circle(33,7,3).fill(p.accent);
+  // Direction notch follows the logical quarter-turn, not a screen rotation of vertical walls.
+  const radians = rotation * Math.PI / 180;
+  const notch = project({ x: Math.cos(radians)*.86, y: Math.sin(radians)*.86 });
+  g.circle(notch.x,notch.y,4).fill(p.accent).stroke({color:0x0b1626,width:1});
+  g.moveTo(notch.x*.65,notch.y*.65).lineTo(notch.x,notch.y).stroke({color:p.accent,width:2});
   return g;
 }
