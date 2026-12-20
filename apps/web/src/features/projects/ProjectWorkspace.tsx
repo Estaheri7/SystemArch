@@ -31,10 +31,10 @@ export function ProjectWorkspace({ id }: { id: string }) {
   }, [id, attempt]);
 
   return (
-    <main className={styles.workspace}>
-      <nav aria-label="Project navigation"><a href="/">All projects</a></nav>
+    <main className={styles.workbenchPage}>
       {opened ? <ProjectDetails opened={opened} /> : (
-        <section className={styles.surface}>
+        <section className={styles.openingPanel}>
+          <nav aria-label="Project navigation"><a href="/">All projects</a></nav>
           <h1>Project workspace</h1>
           {failure ? (
             <>
@@ -53,6 +53,7 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
   const [name, setName] = useState(project.name);
   const [copyName, setCopyName] = useState(project.name.length <= 249 ? `${project.name} (copy)` : "");
   const [busy, setBusy] = useState(false);
+  const [drawer,setDrawer]=useState<"settings"|"model">();
   const [feedback, setFeedback] = useState<{ kind: "updated" | "error"; message: string }>();
 
   async function change(action: () => Promise<Project>, message: string) {
@@ -93,19 +94,26 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
   const { working } = commands;
   return (
     <>
-      <header className={styles.surface}>
-        <h1>{project.name}</h1>
-        {project.archived && <p>Archived</p>}
-        {project.description && <p>{project.description}</p>}
-        <dl className={styles.identity}>
-          <dt>Project ID</dt><dd><code>{project.id}</code></dd>
-          <dt>Branch</dt><dd>{branch.name}</dd>
-          <dt>Root scope ID</dt><dd><code>{working.state.semantic.rootScopeId}</code></dd>
-          <dt>Working version</dt><dd>{working.workingVersion}</dd>
-          <dt>Metadata version</dt><dd>{project.metaVersion}</dd>
-        </dl>
+      <header className={styles.workbenchHeader}>
+        <div className={styles.projectBrand}>
+          <a className={styles.brandLink} href="/" aria-label="SystemArch — all projects"><span className={styles.brandMark} aria-hidden="true">◈</span> SystemArch</a>
+          <span className={styles.headerDivider} aria-hidden="true" />
+          <div className={styles.projectName}><strong>{project.name}</strong><small>{branch.name}{project.archived?" · archived":""}</small></div>
+        </div>
+        <div className={styles.modeSwitch} role="group" aria-label="Architecture mode">
+          <button type="button" aria-pressed={mode==="build"} onClick={()=>setMode("build")}>Build</button>
+          <button type="button" aria-pressed={mode==="explore"} onClick={()=>setMode("explore")}>Explore</button>
+        </div>
+        <div className={styles.headerActions}>
+          <span className={styles.saveIndicator} data-status={commands.status.kind} role="status">{commands.status.kind==="saving"?"Saving…":commands.status.kind==="loading"?"Loading…":commands.status.kind==="error"||commands.status.kind==="conflict"?"Review required":"Saved"} <span>v{working.workingVersion}</span></span>
+          <button type="button" aria-expanded={drawer==="settings"} aria-controls="project-settings-drawer" onClick={()=>setDrawer(drawer==="settings"?undefined:"settings")}>Settings</button>
+          <button type="button" aria-expanded={drawer==="model"} aria-controls="project-model-drawer" onClick={()=>setDrawer(drawer==="model"?undefined:"model")}>Model</button>
+        </div>
       </header>
-      <section className={styles.surface} aria-labelledby="project-actions">
+      <StructuralEditor commands={commands} mode={mode} />
+      <aside className={styles.workbenchDrawer} id="project-settings-drawer" hidden={drawer!=="settings"} aria-label="Project and scope settings" onKeyDown={e=>{if(e.key==="Escape")setDrawer(undefined);}}>
+        <div className={styles.drawerHeading}><h2>Settings</h2><button type="button" onClick={()=>setDrawer(undefined)}>Close</button></div>
+        <section className={styles.drawerSection} aria-labelledby="project-actions">
         <h2 id="project-actions">Project settings</h2>
         <form className={styles.form} onSubmit={(event) => {
           event.preventDefault();
@@ -140,16 +148,20 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
             return refreshed;
           }, "Project settings reloaded.");
         }}>Reload project settings</button>}
-      </section>
-      <ScopeEditor commands={commands} readOnly={mode==="explore"} />
-      <StructuralEditor commands={commands} mode={mode} setMode={setMode} />
-      <section className={styles.surface} aria-labelledby="working-model">
-        <h2 id="working-model">Saved working model</h2>
-        <div className={styles.modelGrid}>
-          <section><h3>Semantic model</h3><pre>{JSON.stringify(working.state.semantic, null, 2)}</pre></section>
-          <section><h3>Presentation</h3><pre>{JSON.stringify(working.state.presentation, null, 2)}</pre></section>
-        </div>
-      </section>
+        </section>
+        <ScopeEditor commands={commands} readOnly={mode==="explore"} />
+        <section className={styles.drawerSection}><h2>Identity</h2><dl className={styles.identity}>
+          <dt>Project ID</dt><dd><code>{project.id}</code></dd>
+          <dt>Root scope</dt><dd><code>{working.state.semantic.rootScopeId}</code></dd>
+          <dt>Working version</dt><dd>{working.workingVersion}</dd>
+          <dt>Metadata version</dt><dd>{project.metaVersion}</dd>
+        </dl></section>
+      </aside>
+      {drawer==="model"&&<aside className={styles.workbenchDrawer} id="project-model-drawer" aria-label="Saved working model" onKeyDown={e=>{if(e.key==="Escape")setDrawer(undefined);}}>
+        <div className={styles.drawerHeading}><h2>Saved working model</h2><button type="button" onClick={()=>setDrawer(undefined)}>Close</button></div>
+        <details open><summary>Semantic model</summary><pre>{JSON.stringify(working.state.semantic, null, 2)}</pre></details>
+        <details open><summary>Presentation</summary><pre>{JSON.stringify(working.state.presentation, null, 2)}</pre></details>
+      </aside>}
     </>
   );
 }

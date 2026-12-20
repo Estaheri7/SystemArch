@@ -12,7 +12,7 @@ function defaultValue(property: Property) {
   return typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
-export function CatalogBrowser({ onAdd }: { onAdd?: (entry: Catalog[number]) => void }) {
+export function CatalogBrowser({ onAdd, placementMode=false }: { onAdd?: (entry: Catalog[number]) => void;placementMode?:boolean }) {
   const [catalog, setCatalog] = useState<Catalog>();
   const [failure, setFailure] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -43,36 +43,31 @@ export function CatalogBrowser({ onAdd }: { onAdd?: (entry: Catalog[number]) => 
   }, [attempt]);
 
   return (
-    <section className={styles.surface} aria-labelledby="component-catalog">
+    <section className={styles.catalogShelf} aria-labelledby="component-catalog">
       <h2 id="component-catalog">Component catalog</h2>
       {failure ? (
-        <>
-          <p role="alert">{failure}</p>
-          <button type="button" onClick={() => { setFailure(""); setAttempt(attempt + 1); }}>Retry catalog</button>
-        </>
+        <><p role="alert">{failure}</p><button type="button" onClick={()=>{setFailure("");setAttempt(attempt+1);}}>Retry catalog</button></>
       ) : !catalog ? <p role="status">Loading catalog…</p> : (
         <>
-          <label>Search definitions <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-          {!groups.size && <p role="status">{catalog.length ? "No definitions match your search." : "The catalog is empty."}</p>}
-          <div className={styles.modelGrid}>
-            <div>
-              {[...groups.keys()].sort().map((category) => (
-                <section key={category}>
-                  <h3>{category}</h3>
-                  <ul>
-                    {groups.get(category)?.map(({ definition }) => {
-                      const key = `${definition.id}@${definition.version}`;
-                      return <li key={key}><button type="button" aria-pressed={selected === key}
-                        onClick={() => setSelected(key)}>{definition.name} · {definition.version}</button></li>;
-                    })}
-                  </ul>
-                </section>
-              ))}
-            </div>
-            {details && <div>
-              <DefinitionDetails entry={details} />
-              {onAdd && <button type="button" onClick={() => { if (details) onAdd(details); }}>Add {details.definition.name}</button>}
-            </div>}
+          <label className={styles.catalogSearch}>Search components<input type="search" placeholder="Service, gateway, database…" value={query} onChange={event=>setQuery(event.target.value)}/></label>
+          {!groups.size&&<p role="status">{catalog.length?"No definitions match your search.":"The catalog is empty."}</p>}
+          <div className={styles.catalogCards}>
+            {[...groups.keys()].sort().map(category=><section key={category} className={styles.catalogCategory}>
+              <h3>{category}</h3>
+              {groups.get(category)?.map(entry=>{
+                const {definition}=entry,key=`${definition.id}@${definition.version}`,active=selected===key;
+                return <div key={key} className={styles.catalogItem} data-selected={active}>
+                  <button className={styles.catalogCard} type="button" aria-pressed={active} onClick={()=>setSelected(active?"":key)}>
+                    <span className={styles.componentGlyph} data-category={definition.category} aria-hidden="true"><i/></span>
+                    <span className={styles.catalogCopy}><strong>{definition.name}</strong><small>{definition.kind==="composite"?"Composite system":definition.description}</small></span>
+                  </button>
+                  {active&&<div className={styles.catalogExpanded}>
+                    {onAdd&&<button type="button" className={styles.primaryAction} onClick={()=>onAdd(entry)}>{placementMode?"Place":"Add"} {definition.name}</button>}
+                    <details><summary>Definition details</summary>{details&&<DefinitionDetails entry={details}/>}</details>
+                  </div>}
+                </div>;
+              })}
+            </section>)}
           </div>
         </>
       )}

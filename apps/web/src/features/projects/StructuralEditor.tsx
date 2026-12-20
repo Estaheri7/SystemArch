@@ -23,11 +23,15 @@ import type { WorldLink } from "./world/routes.js";
 import type { DefinitionRef, WorldPosition } from "@systemarch/domain";
 import { WorldCanvas } from "./world/WorldCanvas.js";
 
-export function StructuralEditor({ commands, mode, setMode }: { commands: Commands; mode:"build"|"explore";setMode:(mode:"build"|"explore")=>void }) {
+export function StructuralEditor({ commands, mode }: { commands: Commands; mode:"build"|"explore" }) {
   const { working, status, dispatch } = commands;
   const document = working.state;
   const { scopes, rootScopeId } = document.semantic;
   const [placement,setPlacement] = useState<{viewId:string;name:string;category:string;definitionRef:DefinitionRef}>();
+  const [leftPanel,setLeftPanel]=useState<"catalog"|"navigator">("catalog");
+  const [rightPanel,setRightPanel]=useState<"component"|"links"|"groups">("component");
+  const [viewMenu,setViewMenu]=useState(false);
+  useEffect(()=>{if(mode==="explore")setPlacement(undefined);},[mode]);
   const [filterChoices,setFilterChoices]=useState<Record<string,Filters>>({});
   const [revealed,setRevealed]=useState<{viewId:string;id:string}>();
   const [focusRequest,setFocusRequest]=useState(0);
@@ -42,7 +46,7 @@ export function StructuralEditor({ commands, mode, setMode }: { commands: Comman
   const scopedViews = Object.values(document.presentation.views ?? {})
     .filter((view) => view.scopeId === scopeId).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   const preferred = viewChoices[scopeId];
-  const view = preferred === null ? undefined : scopedViews.find(({ id }) => id === preferred) ?? scopedViews[0];
+  const view = preferred === null ? undefined : scopedViews.find(({ id }) => id === preferred) ?? scopedViews.find(v=>v.kind==="world") ?? scopedViews[0];
   const selectedId = selection[scopeId] ?? "";
   const openedEdge = edgeSelection[scopeId] ?? "";
   const blocked = mode === "explore" || status.kind === "saving" || status.kind === "loading" || status.kind === "conflict" ||
@@ -63,7 +67,7 @@ export function StructuralEditor({ commands, mode, setMode }: { commands: Comman
     const candidates=Object.values(document.presentation.views??{}).filter(v=>v.scopeId===c.scopeId);
     const target=candidates.find(v=>v.kind===view?.kind&&v.layoutByEntityId[c.id])??candidates.find(v=>v.layoutByEntityId[c.id])??
       candidates.find(v=>v.kind===view?.kind)??candidates[0];
-    const key=target?.id??c.scopeId;enter(c.scopeId);setSelection(prev=>({...prev,[c.scopeId]:c.id}));
+    const key=target?.id??c.scopeId;enter(c.scopeId);setRightPanel("component");setSelection(prev=>({...prev,[c.scopeId]:c.id}));
     if(target)setViewChoices(prev=>({...prev,[c.scopeId]:target.id}));
     setFilterChoices(prev=>({...prev,[key]:emptyFilters}));localSet("systemarch.filters."+key,emptyFilters);
     setRevealed({viewId:key,id:c.id});setFocusRequest(n=>n+1);
@@ -85,6 +89,7 @@ export function StructuralEditor({ commands, mode, setMode }: { commands: Comman
     if(!blocked&&view?.kind==="world")void dispatch({kind:"view.layout",payload:{id:view.id,placements:[{componentId:id,position}]}});
   };
   function enter(id: string) {
+    setPlacement(undefined);setViewMenu(false);
     // Entering a just-created scope may precede the next render with its saved state.
     if (!scopes[id]) {
       setTrail([...scopePath(document, scopeId).map((entry) => entry.id), id]);
@@ -96,94 +101,137 @@ export function StructuralEditor({ commands, mode, setMode }: { commands: Comman
   function enterComponent(id:string){ const child=Object.values(scopes).find(s=>s.ownerComponentId===id);if(child)enter(child.id); }
 
   function select(id: string) {
+    setRightPanel("component");
     setSelection((previous) => ({ ...previous, [scopeId]: id }));
     if(revealedId&&revealedId!==id)setRevealed(undefined);
   }
 
   function selectEdge(id: string) {
+    setRightPanel("links");
     setEdgeSelection((previous) => ({ ...previous, [scopeId]: id }));
   }
 
   if (!scope) return null;
+  const chooseView=(id:string|null)=>{setPlacement(undefined);setViewChoices(previous=>({...previous,[scopeId]:id}));setViewMenu(false);};
+  const openKind=async(kind:View["kind"])=>{
+    const saved=view?.kind===kind?view:scopedViews.find(v=>v.kind===kind);
+    if(saved){chooseView(saved.id);return;}
+    if(blocked)return;
+    const id=crypto.randomUUID();
+    const result=await dispatch({kind:"view.create",payload:{id,scopeId,kind,name:kind==="world"?"World":"Structure"}});
+    if(result?.state.presentation.views?.[id])chooseView(id);
+  };
+  const connections=Object.values(document.semantic.relationships??{}).filter(edge=>document.semantic.components[edge.source.componentId]?.scopeId===scopeId).length;
+  const parentScope=scope.ownerComponentId?document.semantic.components[scope.ownerComponentId]?.scopeId:undefined;
+  const selectedInterior=selected&&Object.values(scopes).find(s=>s.ownerComponentId===selected.id);
   return (
-    <>
-      <section className={styles.surface} aria-labelledby="structural-heading">
-        <h2 id="structural-heading">Structure &amp; world</h2>
-        <div className={styles.editorActions} role="group" aria-label="Architecture mode">
-          <button type="button" aria-pressed={mode==="build"} onClick={()=>setMode("build")}>Build</button>
-          <button type="button" aria-pressed={mode==="explore"} onClick={()=>{setMode("explore");setPlacement(undefined);}}>Explore</button>
+    <div className={styles.workbenchGrid} aria-label="Architecture workbench">
+      <aside className={styles.leftRail} aria-label="Catalog and navigation">
+        <div className={styles.railHeading}><h2>Workspace</h2><small>{components.length} components</small></div>
+        <div className={styles.railTabs} role="group" aria-label="Left panel">
+          <button type="button" aria-pressed={leftPanel==="catalog"} onClick={()=>setLeftPanel("catalog")}>Catalog</button>
+          <button type="button" aria-pressed={leftPanel==="navigator"} onClick={()=>setLeftPanel("navigator")}>Navigator</button>
         </div>
-        {mode==="explore"&&<p role="status">Explore mode: architecture editing is disabled.</p>}
-        <ScopeBreadcrumb document={document} scopeId={scopeId} enter={enter} />
-        <InteriorBoundary document={document} scopeId={scopeId} select={select}/>
-        <ViewManager key={scopeId} scope={scope} views={scopedViews} active={view} commands={commands} blocked={blocked}
-          choose={(id) => {setPlacement(undefined);setViewChoices((previous) => ({ ...previous, [scopeId]: id }));}} />
-        <SearchAndFilters document={document} components={components} filters={filters} setFilters={changeFilters} reveal={revealSearch}/>
-        {visible.length!==components.length&&<p role="status">{components.length-visible.length} components hidden by filters or collapsed groups. Navigator still lists all.</p>}
-        {selected&&(!visible.some(c=>c.id===selected.id)||view&&!view.layoutByEntityId[selected.id])&&
-          <div className={styles.editorActions}><p role="status">Selected component is hidden or unplaced in this view.</p>
-            <button type="button" onClick={()=>revealSearch(selected)}>Reveal selected</button></div>}
-        {view && <>
-          {unplaced > 0 && <div className={styles.editorActions}>
-            <p role="status">{unplaced} {unplaced === 1 ? "component has" : "components have"} no placement in this view.</p>
-            <button type="button" disabled={blocked}
-              onClick={() => { void dispatch({ kind: "view.reveal", payload: { id: view.id } }); }}>Place unplaced components</button>
-          </div>}
-          {view.kind === "world" ? <WorldCanvas key={view.id} view={view} components={visible} document={document} groups={groups} multi={multi} focusRequest={focusRequest}
-            selectedId={selectedId} select={(id,additive)=>{select(id);if(additive)setMulti(multi.includes(id)?multi.filter(value=>value!==id):[...multi,id]);}} enter={enterComponent} build={!blocked} placement={activePlacement}
-            place={placeWorld} move={moveWorld} cancel={()=>setPlacement(undefined)} links={worldLinks} selectedEdge={openedEdge} fallback={<StructuralCanvas view={{ ...view, kind: "structural",
-              layoutByEntityId: Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id, p]) => [id, { x: p.x * 115, y: p.y * 65 }])) }}
-              components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId} select={select} document={document} openedEdge={openedEdge}
-              selectEdge={selectEdge} enter={enterComponent} blocked move={async () => undefined} />} /> :
-          <StructuralCanvas key={view.id} view={view} components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId} select={select}
-            document={document} openedEdge={openedEdge} selectEdge={selectEdge}
-            enter={enterComponent} blocked={blocked} move={(id, position) => dispatch({
-              kind: "component.move", payload: { id, viewId: view.id, position },
-            })} />}
-        </>}
-        <GroupManager key={scopeId} groups={groups} components={components} view={view} scopeId={scopeId} commands={commands} blocked={blocked} selectedIds={multi} selectIds={setMulti}/>
-        <BulkSelection key={scopeId} components={components} ids={multi} setIds={setMulti} view={view} commands={commands} blocked={blocked}/>
-        <div className={styles.modelGrid}>
-          <div>
-            <ScopeNavigator document={document} scopeId={scopeId} selectedId={selected?.id} enter={enter}
-              select={(component) => {
-                enter(component.scopeId);
-                setSelection((previous) => ({ ...previous, [component.scopeId]: component.id }));
-              }} />
-            {scopeId !== rootScopeId && <ScopeDeletion key={scopeId} scope={scope} commands={commands} blocked={blocked} />}
+        <div className={styles.railScroll}>
+          <div hidden={leftPanel!=="catalog"}>
+            <CatalogBrowser placementMode={view?.kind==="world"} onAdd={view&&!blocked ? async ({definition:entry})=>{
+              if(view.kind==="world"){setPlacement({viewId:view.id,name:entry.name,category:entry.category,definitionRef:{definitionId:entry.id,version:entry.version}});return;}
+              const id=crypto.randomUUID();
+              const result=await dispatch({kind:"component.create",payload:{id,scopeId:view.scopeId,viewId:view.id,position:nextStructuralPosition(view.layoutByEntityId),definitionRef:{definitionId:entry.id,version:entry.version}}});
+              if(result?.state.semantic.components[id])select(id);
+            }:undefined}/>
+            {!view&&<p className={styles.railNote}>Create a World or Diagram view to add components.</p>}
+            {mode==="explore"&&<p className={styles.railNote}>Switch to Build to place components.</p>}
           </div>
-          {selected && <ComponentInspector key={selected.id} component={selected} definition={definition}
-            view={view} commands={commands} blocked={blocked} enter={enter} />}
+          <div hidden={leftPanel!=="navigator"}>
+            <SearchAndFilters document={document} components={components} filters={filters} setFilters={changeFilters} reveal={revealSearch}/>
+            <ScopeNavigator document={document} scopeId={scopeId} selectedId={selected?.id} enter={enter}
+              select={component=>{enter(component.scopeId);setRightPanel("component");setSelection(previous=>({...previous,[component.scopeId]:component.id}));}}/>
+            {scopeId!==rootScopeId&&<ScopeDeletion key={scopeId} scope={scope} commands={commands} blocked={blocked}/>}
+          </div>
         </div>
-        {view?.kind==="world"&&<RouteEditor view={view} links={worldLinks} selected={openedEdge} choose={selectEdge} commands={commands} blocked={blocked}/> }
-        <RelationshipEditor key={scopeId} scopeId={scopeId} commands={commands} components={components}
-          selectedId={selectedId} openedEdge={openedEdge} setOpenedEdge={selectEdge} selectComponent={select} blocked={blocked} />
-        {status.kind === "saving" && <p role="status">Saving…</p>}
-        {status.kind === "saved" && <p role="status">{status.message}</p>}
-        {(status.kind === "error" || status.kind === "conflict") && <p role="alert">{status.message}</p>}
-        {status.kind === "error" && status.retryable && <button type="button" disabled={mode==="explore"} onClick={() => { void commands.retry(); }}>
-          Retry same command
-        </button>}
-        {(status.kind === "conflict" || (status.kind === "error" && status.retryable)) &&
-          <button type="button" onClick={() => { void commands.refresh(); }}>Load latest version</button>}
-        <div className={styles.editorActions}>
-          <button type="button" disabled={blocked || !working.history.canUndo}
-            onClick={() => { void dispatch({ kind: "undo", payload: {} }); }}>Undo</button>
-          <button type="button" disabled={blocked || !working.history.canRedo}
-            onClick={() => { void dispatch({ kind: "redo", payload: {} }); }}>Redo</button>
+        <div className={styles.railFooter}>{view?.kind==="world"?"Choose a component and place it on the grid.":"Select a catalog definition to inspect its details."}</div>
+      </aside>
+      <section className={styles.centerStage} aria-label="Architecture canvas">
+        <div className={styles.sceneHeader}>
+          <ScopeBreadcrumb document={document} scopeId={scopeId} enter={enter}/>
+          <div className={styles.sceneTabs} role="group" aria-label="Representation">
+            <button type="button" aria-pressed={view?.kind==="world"} disabled={blocked&&!scopedViews.some(v=>v.kind==="world")} onClick={()=>void openKind("world")}>◈ World</button>
+            <button type="button" aria-pressed={view?.kind==="structural"} disabled={blocked&&!scopedViews.some(v=>v.kind==="structural")} onClick={()=>void openKind("structural")}>▤ Diagram</button>
+            <button type="button" aria-expanded={viewMenu} onClick={()=>setViewMenu(!viewMenu)}>Views ▾</button>
+          </div>
         </div>
+        {viewMenu&&<div className={styles.viewsMenu}>
+          <ViewManager key={scopeId} scope={scope} views={scopedViews} active={view} commands={commands} blocked={blocked} choose={chooseView}/>
+          <button type="button" onClick={()=>setViewMenu(false)}>Done</button>
+        </div>}
+        {(visible.length!==components.length||selected&&(!visible.some(c=>c.id===selected.id)||view&&!view.layoutByEntityId[selected.id])||unplaced>0)&&<div className={styles.sceneNotice} role="status">
+          {visible.length!==components.length&&<span>{components.length-visible.length} hidden</span>}
+          {selected&&(!visible.some(c=>c.id===selected.id)||view&&!view.layoutByEntityId[selected.id])&&<button type="button" onClick={()=>revealSearch(selected)}>Reveal selected</button>}
+          {unplaced>0&&view&&<button type="button" disabled={blocked} onClick={()=>void dispatch({kind:"view.reveal",payload:{id:view.id}})}>Place {unplaced} unplaced components</button>}
+          <button type="button" onClick={()=>setLeftPanel("navigator")}>Navigator</button>
+        </div>}
+        <div className={styles.canvasArea}>
+          {view?.kind==="world" ? <WorldCanvas key={view.id} view={view} components={visible} document={document} groups={groups} multi={multi} focusRequest={focusRequest}
+            selectedId={selectedId} select={(id,additive)=>{select(id);if(additive)setMulti(multi.includes(id)?multi.filter(value=>value!==id):[...multi,id]);}}
+            enter={enterComponent} build={!blocked} placement={activePlacement} place={placeWorld} move={moveWorld} cancel={()=>setPlacement(undefined)} links={worldLinks} selectedEdge={openedEdge}
+            fallback={<StructuralCanvas view={{...view,kind:"structural",layoutByEntityId:Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id,p])=>[id,{x:p.x*115,y:p.y*65}]))}}
+              components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId} select={select} document={document} openedEdge={openedEdge}
+              selectEdge={selectEdge} enter={enterComponent} blocked={true} move={async()=>undefined}/>}
+            /> : view?.kind==="structural" ? <StructuralCanvas key={view.id} view={view} components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId}
+              select={select} document={document} openedEdge={openedEdge} selectEdge={selectEdge} enter={enterComponent} blocked={blocked}
+              move={(id,position)=>dispatch({kind:"component.move",payload:{id,viewId:view.id,position}})}/>
+            : <div className={styles.emptyStage}>
+                <div className={styles.emptyIsland} aria-hidden="true"/>
+                <h2>{scopedViews.length?"Open an architecture view":"Start building your architecture"}</h2>
+                <p>{scopedViews.length?"Choose a saved view or create an independent arrangement.":"Create a spatial view of this scope, then place components from the catalog."}</p>
+                <div className={styles.editorActions}>
+                  <button className={styles.primaryAction} type="button" disabled={blocked&&!scopedViews.some(v=>v.kind==="world")} onClick={()=>void openKind("world")}>{scopedViews.some(v=>v.kind==="world")?"Open World":"Create world"}</button>
+                  <button type="button" disabled={blocked&&!scopedViews.some(v=>v.kind==="structural")} onClick={()=>void openKind("structural")}>{scopedViews.some(v=>v.kind==="structural")?"Open Diagram":"Create diagram"}</button>
+                </div>
+                {mode==="explore"&&!scopedViews.length&&<p>Switch to Build to create a view.</p>}
+              </div>}
+        </div>
+        {(status.kind==="error"||status.kind==="conflict")&&<div className={styles.commandError} role="alert">
+          <span>{status.message}</span>
+          {status.kind==="error"&&status.retryable&&<button type="button" disabled={mode==="explore"} onClick={()=>void commands.retry()}>Retry</button>}
+          {(status.kind==="conflict"||(status.kind==="error"&&status.retryable))&&<button type="button" onClick={()=>void commands.refresh()}>Load latest</button>}
+        </div>}
+        <div className={styles.sceneFooter}>
+          <button type="button" onClick={()=>{setPlacement(undefined);setRightPanel("component");}}>↖ Select</button>
+          <button type="button" disabled={blocked||components.length===0} onClick={()=>{setPlacement(undefined);selectEdge("new");}}>⇢ Connect</button>
+          <button type="button" disabled={!selectedInterior} onClick={()=>selectedInterior&&enter(selectedInterior.id)}>↳ Enter component</button>
+          <button type="button" disabled={!parentScope} onClick={()=>parentScope&&enter(parentScope)}>↑ Parent</button>
+          <div className={styles.footerSpacer}/>
+          <button type="button" disabled={blocked||!working.history.canUndo} onClick={()=>void dispatch({kind:"undo",payload:{}})}>Undo</button>
+          <button type="button" disabled={blocked||!working.history.canRedo} onClick={()=>void dispatch({kind:"redo",payload:{}})}>Redo</button>
+        </div>
+        <div className={styles.statusBar}><span>{components.length} components · {connections} relationships</span><span>{view?.name??"No active view"} · {mode==="explore"?"Read-only":"Build"}</span><span>Working v{working.workingVersion}</span></div>
       </section>
-      <CatalogBrowser onAdd={view && !blocked ? async ({ definition: entry }) => {
-        if(view.kind==="world"){setPlacement({viewId:view.id,name:entry.name,category:entry.category,
-          definitionRef:{definitionId:entry.id,version:entry.version}});return;}
-        const id = crypto.randomUUID();
-        const result = await dispatch({ kind: "component.create", payload: {
-          id, scopeId: view.scopeId, viewId: view.id, position: nextStructuralPosition(view.layoutByEntityId),
-          definitionRef: { definitionId: entry.id, version: entry.version },
-        } });
-        if (result?.state.semantic.components[id]) select(id);
-      } : undefined} />
-    </>
+      <aside className={styles.rightRail} aria-label="Architecture inspector">
+        <div className={styles.railHeading}><h2>Inspector</h2><small>{selected?selected.name:"No selection"}</small></div>
+        <div className={styles.railTabs} role="group" aria-label="Inspector tab">
+          <button type="button" aria-pressed={rightPanel==="component"} onClick={()=>setRightPanel("component")}>Component</button>
+          <button type="button" aria-pressed={rightPanel==="links"} onClick={()=>setRightPanel("links")}>Connections</button>
+          <button type="button" aria-pressed={rightPanel==="groups"} onClick={()=>setRightPanel("groups")}>Groups</button>
+        </div>
+        <div className={styles.railScroll}>
+          <div hidden={rightPanel!=="component"}>
+            <InteriorBoundary document={document} scopeId={scopeId} select={select}/>
+            {selected ? <ComponentInspector key={selected.id} component={selected} definition={definition} view={view} commands={commands} blocked={blocked} enter={enter}/>
+              :<div className={styles.inspectorEmpty}><span aria-hidden="true">◈</span><h3>No component selected</h3><p>Select a building on the canvas or a component in Navigator to inspect its properties, ports and layout.</p></div>}
+          </div>
+          <div hidden={rightPanel!=="links"}>
+            <RelationshipEditor key={scopeId} scopeId={scopeId} commands={commands} components={components} selectedId={selectedId} openedEdge={openedEdge} setOpenedEdge={selectEdge} selectComponent={select} blocked={blocked}/>
+            {view?.kind==="world"&&<RouteEditor view={view} links={worldLinks} selected={openedEdge} choose={selectEdge} commands={commands} blocked={blocked}/>}
+          </div>
+          <div hidden={rightPanel!=="groups"}>
+            <GroupManager key={scopeId} groups={groups} components={components} view={view} scopeId={scopeId} commands={commands} blocked={blocked} selectedIds={multi} selectIds={setMulti}/>
+            <BulkSelection key={scopeId} components={components} ids={multi} setIds={setMulti} view={view} commands={commands} blocked={blocked}/>
+          </div>
+        </div>
+      </aside>
+    </div>
   );
 }
 
@@ -270,7 +318,7 @@ function StructuralCanvas({ view, components, selectedId, select, blocked, move,
     };
   }));
   return (
-    <>
+    <section className={styles.diagramPanel}>
       <ul className={styles.edgeLegend} aria-label="Relationship legend">
         {Object.values(edgeStyles).map((entry) => <li key={entry.label}>
           <svg width="26" height="10" aria-hidden="true">
@@ -302,7 +350,7 @@ function StructuralCanvas({ view, components, selectedId, select, blocked, move,
           <Controls showInteractive={false} />
         </ReactFlow>
       </div>
-    </>
+    </section>
   );
 }
 

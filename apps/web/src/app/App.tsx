@@ -51,13 +51,9 @@ export function App() {
     <main className={styles.landing}>
       <div className={styles.content}>
         <header className={styles.intro}>
-          <div className={styles.mark} aria-hidden="true">
-            <span />
-            <span />
-            <span />
-          </div>
-          <h1>SystemArch</h1>
-          <p>Local software architecture workbench</p>
+          <div className={styles.homeBrand}><span aria-hidden="true">◈</span> SystemArch</div>
+          <h1>Architecture workspace</h1>
+          <p>Open a local project to build and explore its architecture.</p>
         </header>
 
         <section className={styles.panel} aria-labelledby="server-heading">

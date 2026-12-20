@@ -89,8 +89,11 @@ export function ProjectList() {
             <ul className={styles.list}>
               {visible.map((project) => (
                 <li key={project.id}>
-                  <a href={projectPage(project.id)}>{project.name}</a>
-                  {project.archived && <span>Archived</span>}
+                  <a className={styles.projectTile} href={projectPage(project.id)}>
+                    <span className={styles.projectTileMark} aria-hidden="true">◈</span>
+                    <span><strong>{project.name}</strong><small>{project.archived?"Archived project":"Open workspace"}</small></span>
+                    <span aria-hidden="true">→</span>
+                  </a>
                 </li>
               ))}
             </ul>

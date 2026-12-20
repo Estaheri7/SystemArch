@@ -50,33 +50,37 @@ export function WorldCanvas({view,components,document,selectedId,select,enter,fa
   useEffect(()=>{if(focusRequest&&focusRequest!==fitted.current&&status==="ready"&&selectedId){
     fitted.current=focusRequest;adapter.current?.fit([selectedId]);
   }},[focusRequest,status,selectedId]);
-  useEffect(()=>{if(placement&&build)host.current?.scrollIntoView({block:"center",behavior:"smooth"});},[placement,build]);
+  useEffect(()=>{if(placement&&build)host.current?.focus({preventScroll:true});},[placement,build]);
   const fitIds=(multi.length?multi:[selectedId]).filter(id=>scene.objects.some(o=>o.id===id));
   const collisions=new Set<string>();
   let overlap=false;
   for(const object of scene.objects){const key=`${object.position.x},${object.position.y}`;if(collisions.has(key))overlap=true;collisions.add(key);}
-  return <section aria-label="Isometric world">
-    <div className={styles.editorActions} role="group" aria-label="World camera">
-      <button type="button" disabled={status!=="ready"} onClick={()=>adapter.current?.fit()}>Fit world</button>
-      <button type="button" disabled={status!=="ready"||!fitIds.length} onClick={()=>adapter.current?.fit(fitIds)}>Fit selection</button>
-      <button type="button" disabled={status!=="ready"} onClick={()=>adapter.current?.zoom(1.25)}>Zoom in</button>
-      <button type="button" disabled={status!=="ready"} onClick={()=>adapter.current?.zoom(.8)}>Zoom out</button>
-      <label className={styles.checkbox}><input type="checkbox" checked={snap} disabled={!build} onChange={e=>{setSnap(e.target.checked);localSet("systemarch.world.snap",e.target.checked);}}/>Snap to tiles</label>
-    </div>
-    {placement&&build&&<div className={styles.editorActions}><p role="status">Placing {placement.name}. Click a tile or use the next available position.</p>
-      <button type="button" onClick={()=>place(nextWorldPosition(view.layoutByEntityId))}>Place at next tile</button>
-      <button type="button" onClick={cancel}>Cancel placement</button></div>}
-    <ul className={styles.edgeLegend} aria-label="World route legend">{routeLegend.map(entry=><li key={entry.label}>
-      <span style={{color:`#${entry.color.toString(16)}`}} aria-hidden="true">{entry.pattern==="solid"?"━━▶":entry.pattern==="dot"?"···▶":"─ ─▶"}</span>{entry.label}</li>)}</ul>
-    <p className={styles.worldHint}>Wheel to zoom · Middle mouse or Space + drag to pan · {build?"Drag a building to move it":"Select buildings to inspect"} · Shift-click to toggle multi-selection · Double-click a composite or press Enter to enter its interior · Escape cancels placement.</p>
-    {status==="loading"&&<p role="status">Preparing world renderer…</p>}
-    {status==="failed"&&<><p role="alert">WebGL world renderer unavailable. Technical fallback uses this view’s saved positions; use the inspector's tile placement controls in Build mode.</p>{fallback}</>}
+  return <section className={styles.worldPanel} aria-label="Isometric world">
     <div className={styles.worldFrame} hidden={status==="failed"}>
       <div ref={host} className={styles.worldCanvas} tabIndex={0} role="region" aria-label="World canvas; use arrow keys to pan, plus or minus to zoom, Enter to enter a composite" />
+      {status==="ready"&&<div className={styles.worldSceneTitle}><strong>{view.name}</strong><small>{scene.objects.length} visible · {build?"Build":"Explore"}</small></div>}
+      {status==="loading"&&<div className={styles.worldSceneTitle} role="status">Preparing world renderer…</div>}
+      {status==="ready"&&scene.objects.length===0&&!placement&&<div className={styles.worldBlank} role="status">
+        <h3>No placed components</h3><p>{build?"Choose a component in the catalog and place it on the grid, or clear filters.":"Switch to Build to place components, or clear filters."}</p>
+      </div>}
+      <div className={styles.worldCamera} role="group" aria-label="World camera">
+        <button type="button" disabled={status!=="ready"} onClick={()=>adapter.current?.fit()}>Fit world</button>
+        <button type="button" disabled={status!=="ready"||!fitIds.length} onClick={()=>adapter.current?.fit(fitIds)}>Fit selection</button>
+        <button type="button" aria-label="Zoom out" disabled={status!=="ready"} onClick={()=>adapter.current?.zoom(.8)}>−</button>
+        <button type="button" aria-label="Zoom in" disabled={status!=="ready"} onClick={()=>adapter.current?.zoom(1.25)}>+</button>
+      </div>
       <div className={styles.minimap}><canvas ref={mini} width={176} height={112} aria-label="World overview and current viewport. Click to center; use camera buttons or keyboard as alternative."/><span>Overview</span></div>
     </div>
-    {scene.objects.length===0&&<p role="status">No visible placed components. Clear filters, expand groups, or place components in Build mode.</p>}
-    {overlap&&<p role="status">Buildings share a tile. This is a visual overlap, not a model error.</p>}
-    <p className={styles.worldHint}>{scene.objects.length} placed · {view.name} · tile coordinates</p>
+    {status==="failed"&&<div className={styles.worldFallback}><p role="alert">WebGL world renderer unavailable. Technical fallback uses this view’s saved positions; use tile placement controls in Build mode.</p>{fallback}</div>}
+    {placement&&build&&<div className={styles.worldPlacement} role="group" aria-label="Place component"><span role="status">Placing {placement.name} · Click a tile</span>
+      <button type="button" onClick={()=>place(nextWorldPosition(view.layoutByEntityId))}>Place at next tile</button>
+      <button type="button" onClick={cancel}>Cancel</button></div>}
+    <div className={styles.worldBottom}>
+      <ul className={styles.edgeLegend} aria-label="World route legend">{routeLegend.map(entry=><li key={entry.label}>
+        <span style={{color:`#${entry.color.toString(16).padStart(6,"0")}`}} aria-hidden="true">{entry.pattern==="solid"?"━━▶":entry.pattern==="dot"?"···▶":"─ ─▶"}</span>{entry.label}</li>)}</ul>
+      <label className={styles.checkbox}><input type="checkbox" checked={snap} disabled={!build} onChange={e=>{setSnap(e.target.checked);localSet("systemarch.world.snap",e.target.checked);}}/>Snap to tiles</label>
+    </div>
+    <div className={styles.worldInstructions}>Wheel: zoom · Space + drag: pan · {build?"Drag: move":"Click: inspect"} · Shift-click: select multiple · Double-click: enter interior · Esc: cancel</div>
+    {overlap&&<p className={styles.sceneNotice} role="status">Buildings share a tile. This is a visual overlap, not a model error.</p>}
   </section>;
 }

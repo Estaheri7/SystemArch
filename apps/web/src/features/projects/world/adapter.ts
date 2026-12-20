@@ -17,6 +17,8 @@ export class WorldAdapter {
   private app = new Application();
   private world = new Container();
   private grid = new Graphics();
+  private platform = new Graphics();
+  private tileGrid = new Graphics();
   private objects = new Container();
   private routes = new Container();
   private groupLayer = new Container();
@@ -26,7 +28,7 @@ export class WorldAdapter {
   private ghost = new Container();
   private preview?: {id:string;position:WorldPosition};
   private ghostPoint?:Point;
-  private nodes = new Map<string, { container: Container; outline: Graphics; label:Text; detail:Text; marker?:Text; key: string }>();
+  private nodes = new Map<string, { container: Container; outline: Graphics; label:Text; badge:Graphics; detail:Text; marker?:Text; key: string }>();
   private scene: Scene = { objects: [], selectedId: "",multi:[],groups:[], links:[], selectedEdge:"",build:false,snap:true };
   private camera: Camera = { x: 0, y: 0, zoom: 1 };
   private width = 1;
@@ -40,13 +42,13 @@ export class WorldAdapter {
   constructor(private host: HTMLElement,private mini:HTMLCanvasElement|null, private actions: Interaction, private fail: () => void) {}
   async mount() {
     try {
-      await this.app.init({ preference: ["webgl"], width: 1, height: 1, background: 0x0b1626,
+      await this.app.init({ preference: ["webgl"], width: 1, height: 1, background: 0x425d6a,
         antialias: true, resolution: Math.min(devicePixelRatio || 1, 2), autoDensity: true, autoStart: false });
       this.ready = true;
       if (this.disposed) { this.cleanup(); return; }
       this.host.appendChild(this.app.canvas);
       this.app.stage.addChild(this.world);
-      this.world.addChild(this.grid,this.groupLayer, this.routes, this.objects, this.ghost);
+      this.world.addChild(this.grid,this.platform,this.tileGrid,this.groupLayer, this.routes, this.objects, this.ghost);
       this.mini?.addEventListener("click", this.miniClick);
       const canvas = this.app.canvas;
       canvas.addEventListener("pointerdown", this.down);
@@ -90,15 +92,18 @@ export class WorldAdapter {
         const label = new Text({text:o.name.length > 23 ? o.name.slice(0,22)+"…" : o.name,
           style:{fontFamily:"Arial, sans-serif",fontSize:12,fill:0xffffff,stroke:{color:0x08121e,width:3}}});
         label.anchor.set(.5,0); label.position.set(0,27);
+        const labelWidth=Math.max(50,label.width+15);
+        const badge=new Graphics().roundRect(-labelWidth/2,24,labelWidth,21,5)
+          .fill({color:0x253e4a,alpha:.96}).stroke({color:0xabc8cd,width:.75});
         const detail=new Text({text:o.category,style:{fontSize:10,fill:0xc2dcf7,stroke:{color:0x08121e,width:3}}});
         detail.anchor.set(.5,0); detail.position.set(0,43);
-        container.addChild(outline, building(o.category,o.position.rotation), label,detail);
+        container.addChild(outline, building(o.category,o.position.rotation), badge,label,detail);
         let marker:Text|undefined;
         if(o.interior){
           marker=new Text({text:`↳ ${o.publicPorts} public${o.unmapped?" · "+o.unmapped+" unmapped":""}`,style:{fontSize:10,fill:0xffe6a1,stroke:{color:0x08121e,width:3}}});
           marker.anchor.set(.5,0);marker.position.set(0,56);container.addChild(marker);
         }
-        node = {container,outline,label,detail,marker,key}; this.nodes.set(o.id,node);
+        node = {container,outline,label,badge,detail,marker,key}; this.nodes.set(o.id,node);
       }
       node.outline.visible = o.id === this.scene.selectedId||this.scene.multi.includes(o.id);
       const p = project(o.position); node.container.position.set(p.x,p.y);
@@ -164,7 +169,7 @@ export class WorldAdapter {
     const g=building(this.scene.placement.category);g.alpha=.48;const p=project(this.ghostPoint);
     g.position.set(p.x,p.y);this.ghost.addChild(g);
   }
-  private hit(p:Point){const s=toScene(p,this.camera);return this.sorted().reverse().find(o=>{const q=project(o.position);return Math.abs(s.x-q.x)<=48&&s.y>=q.y-75&&s.y<=q.y+25;});}
+  private hit(p:Point){const s=toScene(p,this.camera);return this.sorted().reverse().find(o=>{const q=project(o.position);return Math.abs(s.x-q.x)<=48&&s.y>=q.y-95&&s.y<=q.y+25;});}
   private tile(p:Point):Point{const t=toTile(p,this.camera);return this.scene.snap?{x:Math.round(t.x),y:Math.round(t.y)}:t;}
   private bounds(ids?:string[]){
     let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
@@ -175,10 +180,49 @@ export class WorldAdapter {
     if(minX===Infinity)return {minX:0,maxX:0,minY:0,maxY:0,empty:true};
     return {minX,maxX,minY,maxY,empty:false};
   }
+  // The foundation follows real placed tiles; it is decorative, not a placement boundary.
+  private foundation(){
+    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+    const include=(p:Point)=>{minX=Math.min(minX,p.x);minY=Math.min(minY,p.y);maxX=Math.max(maxX,p.x);maxY=Math.max(maxY,p.y);};
+    for(const o of this.sorted())include(o.position);
+    for(const g of this.scene.groups)for(const p of g.positions)include(p);
+    for(const l of this.scene.links)for(const p of l.route?.waypoints??[])include(p);
+    if(minX===Infinity)return {a:-3.5,b:3.5,c:-3.5,d:3.5};
+    const cx=(minX+maxX)/2,cy=(minY+maxY)/2;
+    const rx=Math.max(2.5,(maxX-minX)/2+1.5),ry=Math.max(2.5,(maxY-minY)/2+1.5);
+    return {a:Math.floor(cx-rx)+.5,b:Math.ceil(cx+rx)-.5,c:Math.floor(cy-ry)+.5,d:Math.ceil(cy+ry)-.5};
+  }
+  private drawFoundation(a:number,b:number,c:number,d:number,zoom:number){
+    const bounds=this.foundation(), {a:x0,b:x1,c:y0,d:y1}=bounds;
+    const p=project({x:x0,y:y0}), q=project({x:x1,y:y0}),r=project({x:x1,y:y1}),s=project({x:x0,y:y1});
+    const thickness=14;
+    this.platform.clear();
+    this.platform.poly([p.x+8,p.y+18,q.x+8,q.y+18,r.x+8,r.y+28,s.x+8,s.y+28]).fill({color:0x172b36,alpha:.40});
+    this.platform.poly([s.x,s.y,r.x,r.y,r.x,r.y+thickness,s.x,s.y+thickness]).fill(0x4f6975).stroke({color:0x354f5b,width:1});
+    this.platform.poly([q.x,q.y,r.x,r.y,r.x,r.y+thickness,q.x,q.y+thickness]).fill(0x395663).stroke({color:0x304c58,width:1});
+    this.platform.poly([p.x,p.y,q.x,q.y,r.x,r.y,s.x,s.y]).fill(0x829ca5).stroke({color:0xc2d5da,width:1.5/zoom});
+    this.tileGrid.clear();
+    // Limit grid generation to the visible area, including at extreme zoom or spread.
+    for(let i=Math.max(x0,Math.floor(a)-.5);i<=Math.min(x1,b);i++){
+      const u=project({x:i,y:Math.max(y0,c)}),v=project({x:i,y:Math.min(y1,d)});
+      if(c<=y1&&d>=y0)this.tileGrid.moveTo(u.x,u.y).lineTo(v.x,v.y);
+    }
+    for(let i=Math.max(y0,Math.floor(c)-.5);i<=Math.min(y1,d);i++){
+      const u=project({x:Math.max(x0,a),y:i}),v=project({x:Math.min(x1,b),y:i});
+      if(a<=x1&&b>=x0)this.tileGrid.moveTo(u.x,u.y).lineTo(v.x,v.y);
+    }
+    this.tileGrid.stroke({width:.9/zoom,color:0xbbcfd4,alpha:.6});
+  }
   fit(ids?: string[]) {
     const bounds=this.bounds(ids);
-    if (bounds.empty) { if(!ids)this.camera = {x:this.width/2,y:this.height/2,zoom:1}; this.invalidate(); return; }
-    const minX=bounds.minX-62,maxX=bounds.maxX+62,minY=bounds.minY-100,maxY=bounds.maxY+65;
+    if(bounds.empty&&ids){this.invalidate();return;}
+    let minX=bounds.minX-62,maxX=bounds.maxX+62,minY=bounds.minY-100,maxY=bounds.maxY+65;
+    if(!ids){
+      const f=this.foundation();
+      const p=project({x:f.a,y:f.c}),q=project({x:f.b,y:f.c}),r=project({x:f.b,y:f.d}),s=project({x:f.a,y:f.d});
+      minX=Math.min(minX,s.x-18);maxX=Math.max(maxX,q.x+18);
+      minY=Math.min(minY,p.y-18);maxY=Math.max(maxY,r.y+28);
+    }
     const zoom = clampZoom(Math.min(1.25, (this.width-24)/(maxX-minX), (this.height-24)/(maxY-minY)));
     this.camera = {zoom,x:this.width/2-(minX+maxX)/2*zoom,y:this.height/2-(minY+maxY)/2*zoom};
     this.invalidate();
@@ -201,14 +245,15 @@ export class WorldAdapter {
     this.grid.clear();
     for(let i=a;i<=b;i++){ const p=project({x:i,y:c}), q=project({x:i,y:d}); this.grid.moveTo(p.x,p.y).lineTo(q.x,q.y); }
     for(let i=c;i<=d;i++){ const p=project({x:a,y:i}), q=project({x:b,y:i}); this.grid.moveTo(p.x,p.y).lineTo(q.x,q.y); }
-    this.grid.stroke({width:1/zoom,color:0x294059,alpha:.72});
+    this.grid.stroke({width:1/zoom,color:0x75909c,alpha:.21});
+    this.drawFoundation(a,b,c,d,zoom);
     for(const node of this.nodes.values()) {
       const p=node.container.position;
       node.container.visible=p.x*zoom+x > -140*zoom && p.x*zoom+x < this.width+140*zoom &&
         p.y*zoom+y > -60*zoom && p.y*zoom+y < this.height+110*zoom;
     }
     for(const node of this.nodes.values()){
-      node.label.visible=zoom>=.48||node.outline.visible;node.detail.visible=zoom>=1.35;
+      node.label.visible=zoom>=.48||node.outline.visible;node.badge.visible=node.label.visible;node.detail.visible=zoom>=1.35;
       if(node.marker)node.marker.visible=zoom>=.8||node.outline.visible;
     }
     this.routesInViewport();this.drawMinimap();this.app.render();
