@@ -1,3 +1,4 @@
+import { CompositeCapture } from "./CompositeCapture.js";
 import { UpgradeEditor } from "./UpgradeEditor.js";
 import { Background, BackgroundVariant, BaseEdge, Handle, MarkerType, MiniMap, Position, ReactFlow } from "@xyflow/react";
 import type { Edge, EdgeProps, Node, XYPosition, NodeProps, ReactFlowInstance } from "@xyflow/react";
@@ -29,6 +30,7 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
   const document = working.state;
   const { scopes, rootScopeId } = document.semantic;
   const [placement,setPlacement] = useState<{viewId:string;name:string;category:string;definitionRef:DefinitionRef;values?:PropertyValues}>();
+  const [catalogRevision,setCatalogRevision]=useState(0);
   const [leftPanel,setLeftPanel]=useState<"catalog"|"navigator">("catalog");
   const [rightPanel,setRightPanel]=useState<"component"|"links"|"groups">("component");
   const [viewMenu,setViewMenu]=useState(false);
@@ -135,7 +137,7 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
         </div>
         <div className={styles.railScroll}>
           <div hidden={leftPanel!=="catalog"}>
-            <CatalogBrowser placementMode={view?.kind==="world"} onAdd={view&&!blocked ? async ({definition:entry},values)=>{
+            <CatalogBrowser key={catalogRevision} placementMode={view?.kind==="world"} onAdd={view&&!blocked ? async ({definition:entry},values)=>{
               if(view.kind==="world"){setPlacement({viewId:view.id,name:entry.name,category:entry.category,definitionRef:{definitionId:entry.id,version:entry.version},values});return;}
               const id=crypto.randomUUID();
               const result=await dispatch({kind:"component.create",payload:{id,scopeId:view.scopeId,viewId:view.id,position:nextStructuralPosition(view.layoutByEntityId),definitionRef:{definitionId:entry.id,version:entry.version},values}});
@@ -219,7 +221,7 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
         <div className={styles.railScroll}>
           <div hidden={rightPanel!=="component"}>
             <InteriorBoundary document={document} scopeId={scopeId} select={select}/>
-            {selected ? <ComponentInspector key={selected.id} component={selected} definition={definition} view={view} commands={commands} blocked={blocked} enter={enter}/>
+            {selected ? <ComponentInspector key={selected.id} component={selected} definition={definition} view={view} commands={commands} blocked={blocked} enter={enter} onCatalogSaved={()=>{setCatalogRevision(n=>n+1);setLeftPanel("catalog");}}/>
               :<div className={styles.inspectorEmpty}><span aria-hidden="true">◈</span><h3>No component selected</h3><p>Select a building on the canvas or a component in Navigator to inspect its properties, ports and layout.</p></div>}
           </div>
           <div hidden={rightPanel!=="links"}>
@@ -419,9 +421,9 @@ function parseValue(property: Property, text: string): PropertyValue | undefined
   }
 }
 
-function ComponentInspector({ component, definition, view, commands, blocked, enter }: {
+function ComponentInspector({ component, definition, view, commands, blocked, enter,onCatalogSaved }: {
   component: Component; definition?: Definition; view?: View; commands: Commands; blocked: boolean;
-  enter: (id: string) => void;
+  enter: (id: string) => void; onCatalogSaved:()=>void;
 }) {
   const [draftName, setDraftName] = useState<string>();
   const [draftValues, setDraftValues] = useState<Record<string, string>>({});
@@ -447,6 +449,7 @@ function ComponentInspector({ component, definition, view, commands, blocked, en
         <dt>Component ID</dt><dd><code>{component.id}</code></dd>
         <dt>Definition</dt><dd><code>{component.definitionRef.definitionId}@{component.definitionRef.version}</code></dd>
       </dl>
+      <CompositeCapture component={component} commands={commands} blocked={blocked} onSaved={onCatalogSaved}/>
       <UpgradeEditor component={component} commands={commands} blocked={blocked}/>
       <TagsEditor key={JSON.stringify(component.tags??[])} component={component} commands={commands} blocked={blocked}/>
       <InteriorAction component={component} commands={commands} blocked={blocked} enter={enter} />

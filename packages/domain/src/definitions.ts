@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { definitionRefSchema, entityRefSchema } from "./identity.js";
+import { definitionRefSchema, entityRefSchema, entityIdSchema } from "./identity.js";
 
 export const propertyKeySchema = z.string().max(80).regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/)
   .refine((value) => value !== "constructor" && value !== "prototype");
@@ -72,8 +72,14 @@ export const definitionSchema = z.strictObject({
     interaction:z.enum(["sync-request","async-message","stream","data-access","generic"]).optional(),
   })).max(64),
   visualRef: z.strictObject({ id: definitionRefSchema.unwrap().shape.definitionId, version: definitionRefSchema.unwrap().shape.version }),
+  composite:z.strictObject({
+    ownerId:entityIdSchema,
+    graph:z.json(),
+    dependencies:z.array(z.strictObject({...definitionRefSchema.unwrap().shape,hash:z.string().regex(/^[a-f0-9]{64}$/)})).max(1000),
+    bindings:z.array(z.strictObject({key:propertyKeySchema,componentId:entityIdSchema,propertyKey:propertyKeySchema})).max(100),
+  }).optional(),
   provenance: z.strictObject({ source: z.enum(["builtin", "custom"]), derivedFrom:definitionRefSchema.optional(), license:z.string().max(256).optional() }),
-}).refine((definition) =>
+}).refine(d=>d.composite?d.kind==="composite":d.kind!=="composite"||d.provenance.source==="builtin","Custom composite definitions require a template.").refine((definition) =>
   new Set(definition.properties.map((item) => item.key)).size === definition.properties.length &&
   new Set(definition.defaultInterfaces.map((item) => item.key)).size === definition.defaultInterfaces.length &&
   new Set(definition.capabilities).size === definition.capabilities.length,

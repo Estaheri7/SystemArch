@@ -3,6 +3,7 @@ import { definitionKey, propertyMatches, propertyReferences, propertyValuesSchem
 import type { DefinitionPin, PropertyValues } from "./definitions.js";
 import { definitionRefSchema, entityIdSchema, nameSchema, pointSchema } from "./schema.js";
 import type { ArchitectureDocument } from "./schema.js";
+import { instantiateComposite } from "./composites.js";
 import { completeViewLayout } from "./views.js";
 
 export const structuralPayloads = {
@@ -75,7 +76,7 @@ export function reduceStructural(
     for(const property of definition.properties)if(property.required&&!Object.hasOwn(values,property.key))
       return failure("invalid_property","Supply required property: "+property.label);
     const interfaces = { ...semantic.interfaces };
-    for (const template of definition.defaultInterfaces) {
+    for (const template of definition.composite?[]:definition.defaultInterfaces) {
       const interfaceId = newId();
       if (interfaces[interfaceId]) return failure("duplicate_interface", "An interface already uses this ID.");
       interfaces[interfaceId] = {
@@ -99,9 +100,12 @@ export function reduceStructural(
         ? {...complete,layoutByEntityId:{...complete.layoutByEntityId,[id]:position}}
         : completeViewLayout(nextDocument,complete);
     }
-    return success({
-      ...nextDocument, presentation: {...presentation,views:nextViews},
-    }, "Add component");
+    const placed={...nextDocument,presentation:{...presentation,views:nextViews}};
+    if(definition.composite){
+      try{return success(instantiateComposite(placed,id,definition,values,resolve,newId),"Instantiate composite");}
+      catch(e){return failure("invalid_composite",e instanceof Error?e.message:"Composite instantiation failed.");}
+    }
+    return success(placed,"Add component");
   }
 
   const component = components[payload.id];

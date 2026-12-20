@@ -8,6 +8,7 @@ import type { ArchitectureDocument, EntityId } from "./schema.js";
 export function duplicateDocument(
   source: ArchitectureDocument,
   newId: () => EntityId,
+  onRemap?: (original:EntityId,replacement:EntityId)=>void,
 ): ArchitectureDocument {
   const validated = validateDocument(source);
   if (!validated.ok) throw new Error("Cannot duplicate a document with integrity errors.");
@@ -23,6 +24,7 @@ export function duplicateDocument(
     if (used.has(replacement)) throw new Error("Duplicate document IDs must be fresh and unique.");
     used.add(replacement);
     replacements.set(id, replacement);
+    onRemap?.(id,replacement);
   }
 
   function replaced(id: EntityId): EntityId {

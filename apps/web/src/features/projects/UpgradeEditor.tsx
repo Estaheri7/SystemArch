@@ -12,6 +12,8 @@ export function UpgradeEditor({component,commands,blocked}:{component:Component;
   useEffect(()=>{if(!open)return;const controller=new AbortController();void readCatalog(controller.signal).then(setCatalog).catch(e=>{if(!controller.signal.aborted)setError(errorMessage(e));});return()=>controller.abort();},[open]);
   const candidate=catalog.find(p=>p.definition.id+"@"+p.definition.version===target);
   const plan=candidate&&preview?.key===target&&preview.version===commands.working.workingVersion?previewUpgrade(commands.working.state,component.id,candidate):undefined;
+  const source=commands.working.state.semantic.definitions?.find(p=>p.definition.id===component.definitionRef.definitionId&&p.definition.version===component.definitionRef.version)?.definition;
+  const composite=!!(source?.composite||candidate?.definition.composite||source?.kind==="composite"||candidate?.definition.kind==="composite");
   const current=component.definitionRef.definitionId+"@"+component.definitionRef.version;
   return <section className={styles.managementPanel}><h3>Definition version</h3><small>{current}</small>
     <button type="button" onClick={()=>setOpen(!open)}>{open?"Close":"Compare / upgrade"}</button>
@@ -20,13 +22,14 @@ export function UpgradeEditor({component,commands,blocked}:{component:Component;
     {plan&&candidate&&<form className={styles.scopeForm} onSubmit={async e=>{e.preventDefault();try{const initial=propertyValuesSchema.parse(JSON.parse(values));
       if(await commands.dispatch({kind:"component.upgrade",payload:{id:component.id,target:{definitionId:candidate.definition.id,version:candidate.definition.version},previewVersion:preview!.version,values:initial,removeRelationshipIds:plan.removedEdges.map(e=>e.id),confirm:true}})){setOpen(false);setPreview(undefined);}
     }catch(e){setError(errorMessage(e));}}}>
+      {composite&&<p role="status">Composite comparison: {source?.composite?.dependencies.length??0} to {candidate.definition.composite?.dependencies.length??0} pinned dependencies; {source?.defaultInterfaces.length??0} to {candidate.definition.defaultInterfaces.length} public interface templates. In-place structural merge is not supported. Instantiate the target separately and review wiring before replacing the old instance.</p>}
       <p>Removed or incompatible values: {JSON.stringify(plan.removed)}</p><p>Required inputs: {plan.missing.join(", ")||"None"}</p>
       <p>Removed ports: {plan.removedPorts.map(p=>p.name).join(", ")||"None"}</p><p>New ports: {plan.added.map(p=>p.label).join(", ")||"None"}</p>
       <p>Relationships to remove: {plan.removedEdges.map(e=>(e.label||e.kind)+" ("+e.id+")").join(", ")||"None"}</p>
       {plan.mappings.length>0&&<p role="alert">Clear affected public mappings first.</p>}
       <label>Target configuration (JSON)<textarea rows={7} value={values} onChange={e=>setValues(e.target.value)}/></label>
       <label className={styles.checkbox}><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)}/>I approve the listed removals and target configuration.</label>
-      <button disabled={blocked||!confirm||plan.mappings.length>0||candidate.definition.kind==="composite"}>Apply to this instance</button>
+      <button disabled={blocked||!confirm||plan.mappings.length>0||composite}>Apply to this instance</button>
       </form>}
       {preview&&!plan&&<p>Preview expired. Compare again.</p>}{error&&<p role="alert">{error}</p>}</>}
   </section>;

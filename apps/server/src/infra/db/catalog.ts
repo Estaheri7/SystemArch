@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { catalogSchema, definitionSchema } from "@systemarch/catalog";
 import { starters } from "@systemarch/catalog/starters";
-import { canonicalJson } from "@systemarch/domain";
+import { canonicalJson,validateCompositeDefinition } from "@systemarch/domain";
 import { ProjectProblem } from "./project-problem.js";
 import type Database from "better-sqlite3";
 
@@ -52,8 +52,12 @@ export function catalogRepository(db: Database.Database) {
     const parsed=definitionSchema.safeParse(input);
     if(!parsed.success)throw new ProjectProblem(422,"invalid_definition",parsed.error.issues[0]?.message??"Invalid definition.");
     const definition=parsed.data;
-    if(!/^systemarch\.custom\/[0-9a-f-]{36}$/.test(definition.id)||definition.provenance.source!=="custom"||definition.kind==="composite")
-      throw new ProjectProblem(422,"invalid_definition","Use a custom UUID and a non-composite kind.");
+    if(!/^systemarch\.custom\/[0-9a-f-]{36}$/.test(definition.id)||definition.provenance.source!=="custom")
+      throw new ProjectProblem(422,"invalid_definition","Use a custom UUID and custom provenance.");
+    if(definition.composite){
+      try{validateCompositeDefinition(definition,ref=>{const row=get.get(ref.definitionId,ref.version);return row?verify(row):undefined;});}
+      catch(e){throw new ProjectProblem(422,"invalid_composite",e instanceof Error?e.message:"Invalid template.");}
+    }
     const bytes=canonicalJson(definition),digest=hash(bytes),existing=get.get(definition.id,definition.version);
     if(existing){
       if(existing.hash!==digest||existing.definition_json!==bytes)throw new ProjectProblem(409,"definition_conflict","This immutable version already has different content.");
