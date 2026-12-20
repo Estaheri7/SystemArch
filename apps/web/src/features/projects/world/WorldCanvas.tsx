@@ -9,9 +9,9 @@ import { routeLegend } from "./route-legend.js";
 import { localGet,localSet } from "../VisualManagement.js";
 import styles from "../projects.module.css";
 
-export function WorldCanvas({view,components,document,selectedId,select,enter,fallback,build,placement,place,move,cancel,links,selectedEdge,groups,multi,focusRequest}:{
+export function WorldCanvas({view,components,document,selectedId,select,enter,fallback,build,editable,workingVersion,placement,place,move,cancel,links,selectedEdge,groups,multi,focusRequest}:{
   view:WorldView;components:Component[];document:ArchitectureDocument;selectedId:string;select:(id:string,additive?:boolean)=>void;enter:(id:string)=>void;fallback:ReactNode;
-  build:boolean;placement?:{name:string;category:string};place:(position:Point)=>void;move:(id:string,position:WorldPosition)=>void;
+  build:boolean;editable:boolean;workingVersion:number;placement?:{name:string;category:string};place:(position:Point)=>void;move:(id:string,position:WorldPosition)=>Promise<boolean>;
   cancel:()=>void;links:WorldLink[];selectedEdge:string;groups:Group[];multi:string[];focusRequest:number;
 }) {
   const host=useRef<HTMLDivElement>(null), mini=useRef<HTMLCanvasElement>(null), adapter=useRef<WorldAdapter>(null);
@@ -25,7 +25,7 @@ export function WorldCanvas({view,components,document,selectedId,select,enter,fa
     const count=portCounts.get(port.ownerComponentId)??{count:0,unmapped:0};count.count++;if(!port.mapping)count.unmapped++;
     portCounts.set(port.ownerComponentId,count);
   }
-  const scene:Scene={selectedId,multi,links,selectedEdge,build,
+  const scene:Scene={selectedId,multi,links,selectedEdge,build,editable,workingVersion,
     groups:groups.map(g=>({id:g.id,name:g.name,collapsed:!!view.groupStateById?.[g.id]?.collapsed,positions:g.memberIds.flatMap(id=>view.layoutByEntityId[id]?[view.layoutByEntityId[id]!]:[])})),
     placement:build?placement:undefined,snap,objects:components.flatMap(c=>{
     const position=view.layoutByEntityId[c.id]; if(!position)return [];
@@ -50,7 +50,7 @@ export function WorldCanvas({view,components,document,selectedId,select,enter,fa
   useEffect(()=>{if(focusRequest&&focusRequest!==fitted.current&&status==="ready"&&selectedId){
     fitted.current=focusRequest;adapter.current?.fit([selectedId]);
   }},[focusRequest,status,selectedId]);
-  useEffect(()=>{if(placement&&build)host.current?.focus({preventScroll:true});},[placement,build]);
+  useEffect(()=>{if(placement&&editable)host.current?.focus({preventScroll:true});},[placement]);
   const fitIds=(multi.length?multi:[selectedId]).filter(id=>scene.objects.some(o=>o.id===id));
   const collisions=new Set<string>();
   let overlap=false;
@@ -69,18 +69,19 @@ export function WorldCanvas({view,components,document,selectedId,select,enter,fa
         <button type="button" aria-label="Zoom out" disabled={status!=="ready"} onClick={()=>adapter.current?.zoom(.8)}>−</button>
         <button type="button" aria-label="Zoom in" disabled={status!=="ready"} onClick={()=>adapter.current?.zoom(1.25)}>+</button>
       </div>
+      {overlap&&<p className={styles.worldOverlap} role="status">Buildings share a tile. Visual overlap only.</p>}
       <div className={styles.minimap}><canvas ref={mini} width={176} height={112} aria-label="World overview and current viewport. Click to center; use camera buttons or keyboard as alternative."/><span>Overview</span></div>
     </div>
     {status==="failed"&&<div className={styles.worldFallback}><p role="alert">WebGL world renderer unavailable. Technical fallback uses this view’s saved positions; use tile placement controls in Build mode.</p>{fallback}</div>}
     {placement&&build&&<div className={styles.worldPlacement} role="group" aria-label="Place component"><span role="status">Placing {placement.name} · Click a tile</span>
-      <button type="button" onClick={()=>place(nextWorldPosition(view.layoutByEntityId))}>Place at next tile</button>
-      <button type="button" onClick={cancel}>Cancel</button></div>}
+      <button type="button" disabled={!editable} onClick={()=>place(nextWorldPosition(view.layoutByEntityId))}>Place at next tile</button>
+      <button type="button" disabled={!editable} onClick={cancel}>Cancel</button></div>}
     <div className={styles.worldBottom}>
       <ul className={styles.edgeLegend} aria-label="World route legend">{routeLegend.map(entry=><li key={entry.label}>
         <span style={{color:`#${entry.color.toString(16).padStart(6,"0")}`}} aria-hidden="true">{entry.pattern==="solid"?"━━▶":entry.pattern==="dot"?"···▶":"─ ─▶"}</span>{entry.label}</li>)}</ul>
-      <label className={styles.checkbox}><input type="checkbox" checked={snap} disabled={!build} onChange={e=>{setSnap(e.target.checked);localSet("systemarch.world.snap",e.target.checked);}}/>Snap to tiles</label>
+      <label className={styles.checkbox}><input type="checkbox" checked={snap} disabled={!editable} onChange={e=>{setSnap(e.target.checked);localSet("systemarch.world.snap",e.target.checked);}}/>Snap to tiles</label>
     </div>
     <div className={styles.worldInstructions}>Wheel: zoom · Space + drag: pan · {build?"Drag: move":"Click: inspect"} · Shift-click: select multiple · Double-click: enter interior · Esc: cancel</div>
-    {overlap&&<p className={styles.sceneNotice} role="status">Buildings share a tile. This is a visual overlap, not a model error.</p>}
+    {overlap&&status==="failed"&&<p className={styles.sceneNotice} role="status">Buildings share a tile. This is a visual overlap, not a model error.</p>}
   </section>;
 }

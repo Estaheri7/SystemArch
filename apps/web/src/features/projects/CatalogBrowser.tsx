@@ -15,7 +15,8 @@ function defaultValue(property: Property) {
   return typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
-export function CatalogBrowser({ onAdd, placementMode=false }: { onAdd?: (entry: Catalog[number],values?:PropertyValues) => void;placementMode?:boolean }) {
+export function CatalogBrowser({ onAdd, placementMode=false, editable=true, disabled=false }: { onAdd?: (entry: Catalog[number],values?:PropertyValues) => void;placementMode?:boolean;editable?:boolean;disabled?:boolean }) {
+  const locked=!editable||disabled;
   const [catalog, setCatalog] = useState<Catalog>();
   const [failure, setFailure] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -52,8 +53,8 @@ export function CatalogBrowser({ onAdd, placementMode=false }: { onAdd?: (entry:
   return (
     <section className={styles.catalogShelf} aria-labelledby="component-catalog">
       <h2 id="component-catalog">Component catalog</h2>
-      {onAdd&&<button className={styles.studioOpen} type="button" onClick={()=>setStudio({})}>+ New definition</button>}
-      {studio&&onAdd&&<DefinitionStudio initial={studio.initial} versioning={studio.versioning} close={()=>setStudio(undefined)} saved={entry=>{setCatalog(prev=>[...(prev??[]).filter(e=>e.definition.id!==entry.definition.id||e.definition.version!==entry.definition.version),entry]);setSelected(entry.definition.id+"@"+entry.definition.version);setQuery("");setKindFilter("");setCapabilityFilter("");setStudio(undefined);}}/>}
+      <button className={styles.studioOpen} type="button" disabled={locked} onClick={()=>setStudio({})}>+ New definition</button>
+      {studio&&<DefinitionStudio disabled={locked} initial={studio.initial} versioning={studio.versioning} close={()=>setStudio(undefined)} saved={entry=>{setCatalog(prev=>[...(prev??[]).filter(e=>e.definition.id!==entry.definition.id||e.definition.version!==entry.definition.version),entry]);setSelected(entry.definition.id+"@"+entry.definition.version);setQuery("");setKindFilter("");setCapabilityFilter("");setStudio(undefined);}}/>}
       {failure ? (
         <><p role="alert">{failure}</p><button type="button" onClick={()=>{setFailure("");setAttempt(attempt+1);}}>Retry catalog</button></>
       ) : !catalog ? <p role="status">Loading catalog…</p> : (
@@ -73,8 +74,8 @@ export function CatalogBrowser({ onAdd, placementMode=false }: { onAdd?: (entry:
                     <span className={styles.catalogCopy}><strong>{definition.name}</strong><small>{definition.kind==="composite"?"Composite system":definition.description}</small></span>
                   </button>
                   {active&&<div className={styles.catalogExpanded}>
-                    {onAdd&&<AddDefinition key={key} entry={entry} onAdd={onAdd} placementMode={placementMode}/>}
-                    {onAdd&&definition.kind!=="composite"&&<div className={styles.editorActions}><button type="button" onClick={()=>setStudio({initial:definition})}>Fork</button>{definition.provenance.source==="custom"&&<button type="button" onClick={()=>setStudio({initial:definition,versioning:true})}>New version</button>}</div>}
+                    <AddDefinition key={key} entry={entry} onAdd={onAdd} disabled={locked||!onAdd} placementMode={placementMode}/>
+                    {definition.kind!=="composite"&&<div className={styles.editorActions}><button type="button" disabled={locked} onClick={()=>setStudio({initial:definition})}>Fork</button>{definition.provenance.source==="custom"&&<button type="button" disabled={locked} onClick={()=>setStudio({initial:definition,versioning:true})}>New version</button>}</div>}
                     <small>{definition.version}</small><details><summary>Definition details</summary>{details&&<DefinitionDetails entry={details}/>}</details>
                   </div>}
                 </div>;
@@ -120,15 +121,15 @@ function DefinitionDetails({ entry: { definition } }: { entry: Catalog[number] }
   );
 }
 
-function AddDefinition({entry,onAdd,placementMode}:{entry:Catalog[number];onAdd:(entry:Catalog[number],values?:PropertyValues)=>void;placementMode:boolean}){
+function AddDefinition({entry,onAdd,placementMode,disabled}:{entry:Catalog[number];onAdd?:(entry:Catalog[number],values?:PropertyValues)=>void;placementMode:boolean;disabled:boolean}){
   const [text,setText]=useState("{}"),[error,setError]=useState("");
   const needs=entry.definition.properties.filter(p=>p.required&&p.default===undefined);
-  return <form className={styles.scopeForm} onSubmit={e=>{e.preventDefault();try{
+  return <form className={styles.scopeForm} onSubmit={e=>{e.preventDefault();if(disabled||!onAdd)return;try{
     const values=propertyValuesSchema.parse(needs.length?JSON.parse(text):{});
     for(const p of needs)if(!Object.hasOwn(values,p.key)||!propertyMatches(p,values[p.key]!))throw Error("Supply valid "+p.key);
     setError("");onAdd(entry,values);
   }catch(e){setError(errorMessage(e));}}}>
-    {needs.length>0&&<label>Required initial values (JSON): {needs.map(p=>p.key).join(", ")}<textarea value={text} onChange={e=>setText(e.target.value)}/></label>}
-    <button className={styles.primaryAction} type="submit">{placementMode?"Place":"Add"} {entry.definition.name}</button>{error&&<p role="alert">{error}</p>}
+    {needs.length>0&&<label>Required initial values (JSON): {needs.map(p=>p.key).join(", ")}<textarea disabled={disabled} value={text} onChange={e=>setText(e.target.value)}/></label>}
+    <button className={styles.primaryAction} disabled={disabled} type="submit">{placementMode?"Place":"Add"} {entry.definition.name}</button>{error&&<p role="alert">{error}</p>}
   </form>;
 }

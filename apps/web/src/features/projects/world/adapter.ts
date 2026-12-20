@@ -9,8 +9,8 @@ import type { Camera, Point } from "./geometry.js";
 export type WorldObject = { id: string; name: string; category: string; position: WorldPosition; interior:boolean; publicPorts:number; unmapped:number };
 export type WorldGroup={id:string;name:string;collapsed:boolean;positions:Point[]};
 export type Scene = { objects: WorldObject[]; selectedId: string; multi:string[]; groups:WorldGroup[]; links:WorldLink[]; selectedEdge:string;
-  build:boolean; snap:boolean; placement?:{name:string;category:string}; };
-export type Interaction = { select:(id:string,additive?:boolean)=>void; move:(id:string,position:WorldPosition)=>void;
+  build:boolean; editable:boolean; workingVersion:number; snap:boolean; placement?:{name:string;category:string}; };
+export type Interaction = { select:(id:string,additive?:boolean)=>void; move:(id:string,position:WorldPosition)=>Promise<boolean>;
   place:(position:Point)=>void; cancel:()=>void; enter:(id:string)=>void; };
 
 export class WorldAdapter {
@@ -27,9 +27,10 @@ export class WorldAdapter {
   private miniBounds?:{x:number;y:number;scale:number};
   private ghost = new Container();
   private preview?: {id:string;position:WorldPosition};
+  private pending?: {id:string;position:WorldPosition;workingVersion:number};
   private ghostPoint?:Point;
   private nodes = new Map<string, { container: Container; outline: Graphics; label:Text; badge:Graphics; detail:Text; marker?:Text; key: string }>();
-  private scene: Scene = { objects: [], selectedId: "",multi:[],groups:[], links:[], selectedEdge:"",build:false,snap:true };
+  private scene: Scene = { objects: [], selectedId: "",multi:[],groups:[], links:[], selectedEdge:"",build:false,editable:false,workingVersion:0,snap:true };
   private camera: Camera = { x: 0, y: 0, zoom: 1 };
   private width = 1;
   private height = 1;
@@ -67,17 +68,22 @@ export class WorldAdapter {
     } catch { if (!this.disposed) this.fail(); this.destroy(); }
   }
   update(scene: Scene) {
-    if(!scene.build&&this.scene.build){this.preview=undefined;if(!this.drag?.pan)this.drag=undefined;}
+    if(!scene.editable&&this.scene.editable){this.preview=undefined;if(!this.drag?.pan)this.drag=undefined;}
+    // A confirmed branch response is authoritative. Until it arrives keep the
+    // dropped visual at its preview coordinate rather than flashing back.
+    if(this.pending&&(scene.workingVersion!==this.pending.workingVersion||!scene.objects.some(o=>o.id===this.pending!.id)))this.pending=undefined;
     if(!scene.placement)this.ghostPoint=undefined;
     this.scene = scene; if (this.ready && !this.disposed) this.sync(); }
   private resize() {
     if (!this.ready || this.disposed) return;
     const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight);
+    if(w===this.width&&h===this.height)return;
     this.camera.x += (w-this.width)/2; this.camera.y += (h-this.height)/2;
     this.width = w; this.height = h; this.app.renderer.resize(w,h); this.invalidate();
   }
   private sorted() {
-    return this.scene.objects.map(o=>this.preview?.id===o.id?{...o,position:this.preview.position}:o).sort((a,b) => a.position.x+a.position.y-b.position.x-b.position.y || a.id.localeCompare(b.id));
+    const moving=this.preview??this.pending;
+    return this.scene.objects.map(o=>moving?.id===o.id?{...o,position:moving.position}:o).sort((a,b) => a.position.x+a.position.y-b.position.x-b.position.y || a.id.localeCompare(b.id));
   }
   private sync() {
     const ids = new Set(this.scene.objects.map(o => o.id));
@@ -145,7 +151,7 @@ export class WorldAdapter {
   }
   private drawMinimap(){
     const canvas=this.mini,ctx=canvas?.getContext("2d");if(!canvas||!ctx)return;
-    const ps=this.scene.objects.map(o=>({id:o.id,...project(o.position)}));
+    const ps=this.sorted().map(o=>({id:o.id,...project(o.position)}));
     const bounds=this.bounds();
     const left=bounds.minX-72,right=bounds.maxX+72,top=bounds.minY-100,bottom=bounds.maxY+50;
     const scale=Math.min((canvas.width-12)/(right-left),(canvas.height-12)/(bottom-top));
@@ -271,10 +277,10 @@ export class WorldAdapter {
   };
   private move = (e: PointerEvent) => {
     const p=this.point(e), d=this.drag;
-    if(this.scene.placement&&!d?.pan){this.ghostPoint=this.tile(p);this.syncGhost();this.invalidate();}
+    if(this.scene.editable&&!this.pending&&this.scene.placement&&!d?.pan){this.ghostPoint=this.tile(p);this.syncGhost();this.invalidate();}
     if(!d||e.pointerId!==d.id)return;
     if(d.pan){this.camera.x=d.camera.x+p.x-d.start.x;this.camera.y=d.camera.y+p.y-d.start.y;this.invalidate();return;}
-    if(!this.scene.build||!d.object)return;
+    if(!this.scene.editable||this.pending||!d.object)return;
     if(Math.hypot(p.x-d.start.x,p.y-d.start.y)<4&&!d.moved)return;
     d.moved=true;
     const delta=inverse({x:(p.x-d.start.x)/this.camera.zoom,y:(p.y-d.start.y)/this.camera.zoom});
@@ -285,9 +291,24 @@ export class WorldAdapter {
   private up = (e: PointerEvent) => {
     const d=this.drag;this.drag=undefined;
     if(!d||d.id!==e.pointerId||d.pan) return;
-    if(this.scene.build&&this.scene.placement){this.actions.place(this.tile(this.point(e)));return;}
+    if(this.scene.editable&&!this.pending&&this.scene.placement){this.actions.place(this.tile(this.point(e)));return;}
     const preview=this.preview;this.preview=undefined;
-    if(preview&&d.moved){this.sync();this.actions.move(preview.id,preview.position);return;}
+    if(preview&&d.moved){
+      const original=d.object?.position;
+      if(!this.scene.editable||this.pending||!original||
+          (original.x===preview.position.x&&original.y===preview.position.y)){
+        this.sync();return;
+      }
+      const pending={...preview,workingVersion:this.scene.workingVersion};
+      this.pending=pending;
+      this.sync();
+      void this.actions.move(preview.id,preview.position).then(ok=>{
+        if(!ok&&this.pending===pending){this.pending=undefined;if(!this.disposed)this.sync();}
+      }).catch(()=>{
+        if(this.pending===pending){this.pending=undefined;if(!this.disposed)this.sync();}
+      });
+      return;
+    }
     const o=this.hit(this.point(e));if(o&&!d.object)this.actions.select(o.id);
   };
   private cancel = () => {this.drag=undefined;this.preview=undefined;this.sync();};

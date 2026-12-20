@@ -1,11 +1,11 @@
 import { CompositeCapture } from "./CompositeCapture.js";
 import { UpgradeEditor } from "./UpgradeEditor.js";
-import { Background, BackgroundVariant, BaseEdge, Handle, MarkerType, MiniMap, Position, ReactFlow } from "@xyflow/react";
-import type { Edge, EdgeProps, Node, XYPosition, NodeProps, ReactFlowInstance } from "@xyflow/react";
+import { Background, BackgroundVariant, BaseEdge, Handle, MarkerType, MiniMap, NodeChangeset, Position, ReactFlow, useNodesState } from "@xyflow/react";
+import type { Edge, EdgeProps, Node, XYPosition, NodeProps, ReactFlowInstance, OnNodesChange } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { completeViewLayout, componentBlockers, nextStructuralPosition, propertyMatches, propertyValueSchema, scopePath } from "@systemarch/domain";
 import type { ArchitectureDocument, Component, Definition, Property, PropertyValue, PropertyValues, Relationship, StructuralView, View } from "@systemarch/domain";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PortEditor } from "./PortEditor.js";
 import { RelationshipEditor, relationshipName } from "./RelationshipEditor.js";
 import { CatalogBrowser } from "./CatalogBrowser.js";
@@ -53,18 +53,19 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
   const view = useMemo(()=>savedView?completeViewLayout(document,savedView):undefined,[document,savedView]);
   const selectedId = selection[scopeId] ?? "";
   const openedEdge = edgeSelection[scopeId] ?? "";
-  const blocked = mode === "explore" || status.kind === "saving" || status.kind === "loading" || status.kind === "conflict" ||
+  const build=mode==="build";
+  const blocked = !build || status.kind === "saving" || status.kind === "loading" || status.kind === "conflict" ||
     (status.kind === "error" && status.retryable);
-  const components = Object.values(document.semantic.components).filter((entry) => entry.scopeId === scopeId);
+  const components = useMemo(()=>Object.values(document.semantic.components).filter(entry=>entry.scopeId===scopeId),[document.semantic.components,scopeId]);
   const selected = components.find(({ id }) => id === selectedId);
   const definition = document.semantic.definitions?.find(({ definition: entry }) =>
     entry.id === selected?.definitionRef.definitionId && entry.version === selected?.definitionRef.version)?.definition;
-  const groups=Object.values(document.semantic.groups??{}).filter(g=>g.scopeId===scopeId);
+  const groups=useMemo(()=>Object.values(document.semantic.groups??{}).filter(g=>g.scopeId===scopeId),[document.semantic.groups,scopeId]);
   const filterKey=view?.id??scopeId;
-  const filters=filterChoices[filterKey]??loadFilters(filterKey);
+  const filters=useMemo(()=>filterChoices[filterKey]??loadFilters(filterKey),[filterChoices,filterKey]);
   const revealedId=revealed?.viewId===filterKey?revealed.id:undefined;
-  const visible=visibleComponents(document,components,view,filters,revealedId);
-  const multi=(multiSelection[scopeId]??[]).filter(id=>components.some(c=>c.id===id));
+  const visible=useMemo(()=>visibleComponents(document,components,view,filters,revealedId),[document,components,view,filters,revealedId]);
+  const multi=useMemo(()=>(multiSelection[scopeId]??[]).filter(id=>components.some(c=>c.id===id)),[multiSelection,scopeId,components]);
   const setMulti=(ids:string[])=>setMultiSelection(prev=>({...prev,[scopeId]:ids}));
   const changeFilters=(f:Filters)=>{setRevealed(undefined);setFilterChoices(prev=>({...prev,[filterKey]:f}));localSet("systemarch.filters."+filterKey,f);};
   const revealSearch=(c:Component)=>{
@@ -88,8 +89,9 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
     const result=await dispatch({kind:"component.create",payload:{id,scopeId,viewId:view.id,definitionRef:activePlacement.definitionRef,position,values:activePlacement.values}});
     if(result?.state.semantic.components[id]){select(id);setPlacement(undefined);}
   };
-  const moveWorld=(id:string,position:WorldPosition)=>{
-    if(!blocked&&view?.kind==="world")void dispatch({kind:"view.layout",payload:{id:view.id,placements:[{componentId:id,position}]}});
+  const moveWorld=async(id:string,position:WorldPosition)=>{
+    if(blocked||view?.kind!=="world")return false;
+    return !!(await dispatch({kind:"view.layout",payload:{id:view.id,placements:[{componentId:id,position}]}}));
   };
   function enter(id: string) {
     setPlacement(undefined);setViewMenu(false);
@@ -137,7 +139,8 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
         </div>
         <div className={styles.railScroll}>
           <div hidden={leftPanel!=="catalog"}>
-            <CatalogBrowser key={catalogRevision} placementMode={view?.kind==="world"} onAdd={view&&!blocked ? async ({definition:entry},values)=>{
+            <CatalogBrowser key={catalogRevision} placementMode={view?.kind==="world"} editable={build} disabled={blocked||!view} onAdd={view ? async ({definition:entry},values)=>{
+              if(blocked)return;
               if(view.kind==="world"){setPlacement({viewId:view.id,name:entry.name,category:entry.category,definitionRef:{definitionId:entry.id,version:entry.version},values});return;}
               const id=crypto.randomUUID();
               const result=await dispatch({kind:"component.create",payload:{id,scopeId:view.scopeId,viewId:view.id,position:nextStructuralPosition(view.layoutByEntityId),definitionRef:{definitionId:entry.id,version:entry.version},values}});
@@ -177,12 +180,12 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
         <div className={styles.canvasArea}>
           {view?.kind==="world" ? <WorldCanvas key={view.id} view={view} components={visible} document={document} groups={groups} multi={multi} focusRequest={focusRequest}
             selectedId={selectedId} select={(id,additive)=>{select(id);if(additive)setMulti(multi.includes(id)?multi.filter(value=>value!==id):[...multi,id]);}}
-            enter={enterComponent} build={!blocked} placement={activePlacement} place={placeWorld} move={moveWorld} cancel={()=>setPlacement(undefined)} links={worldLinks} selectedEdge={openedEdge}
+            enter={enterComponent} build={build} editable={!blocked} workingVersion={working.workingVersion} placement={activePlacement} place={placeWorld} move={moveWorld} cancel={()=>setPlacement(undefined)} links={worldLinks} selectedEdge={openedEdge}
             fallback={<StructuralCanvas view={{...view,kind:"structural",layoutByEntityId:Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id,p])=>[id,{x:p.x*210,y:p.y*95}]))}}
               components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId} select={select} document={document} openedEdge={openedEdge}
-              selectEdge={selectEdge} enter={enterComponent} blocked={true} move={async()=>undefined}/>}
+              selectEdge={selectEdge} enter={enterComponent} build={false} blocked={true} workingVersion={working.workingVersion} move={async()=>undefined}/>}
             /> : view?.kind==="structural" ? <StructuralCanvas key={view.id} view={view} components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId}
-              select={select} document={document} openedEdge={openedEdge} selectEdge={selectEdge} enter={enterComponent} blocked={blocked}
+              select={select} document={document} openedEdge={openedEdge} selectEdge={selectEdge} enter={enterComponent} build={build} blocked={blocked} workingVersion={working.workingVersion}
               move={(id,position)=>dispatch({kind:"component.move",payload:{id,viewId:view.id,position}})}/>
             : <div className={styles.emptyStage}>
                 <div className={styles.emptyIsland} aria-hidden="true"/>
@@ -298,8 +301,27 @@ function edgeSides(source:XYPosition,target:XYPosition,loop:boolean) {
   return dy>=0?{source:Position.Bottom,target:Position.Top}:{source:Position.Top,target:Position.Bottom};
 }
 
-function StructuralCanvas({ view, components, selectedId, select, blocked, move, document, openedEdge, selectEdge, enter, groups, multi, focusRequest }: {
-  view: StructuralView; components: Component[]; selectedId: string; select: (id: string) => void; blocked: boolean;
+// Preserve measured dimensions and stable node objects across semantic updates.
+function reconcileDiagramNodes(previous:Node[],model:Node[],retainId?:string):Node[]{
+  const byId=new Map(previous.map(node=>[node.id,node]));
+  const equal=(a:object|undefined,b:object|undefined)=>{
+    if(a===b)return true;if(!a||!b)return false;
+    const aa=Object.entries(a),bb=Object.entries(b);
+    return aa.length===bb.length&&aa.every(([key,value])=>Object.hasOwn(b,key)&&Object.is(value,(b as Record<string,unknown>)[key]));
+  };
+  const next=model.map(spec=>{
+    const old=byId.get(spec.id);if(!old)return spec;
+    const position=spec.id===retainId?old.position:spec.position;
+    if(old.type===spec.type&&old.selected===spec.selected&&old.className===spec.className&&
+        old.width===spec.width&&old.height===spec.height&&(!old.dragging||spec.id===retainId)&&old.position.x===position.x&&old.position.y===position.y&&
+        equal(old.data,spec.data)&&equal(old.style,spec.style))return old;
+    return {...old,...spec,position,measured:old.measured,dragging:spec.id===retainId?old.dragging:false};
+  });
+  return next.length===previous.length&&next.every((node,index)=>node===previous[index])?previous:next;
+}
+
+function StructuralCanvas({ view, components, selectedId, select, build, blocked, workingVersion, move, document, openedEdge, selectEdge, enter, groups, multi, focusRequest }: {
+  view: StructuralView; components: Component[]; selectedId: string; select: (id: string) => void; build:boolean; blocked: boolean; workingVersion:number;
   document: ArchitectureDocument; openedEdge: string; selectEdge: (id: string) => void;
   enter: (id:string)=>void; groups:Group[];multi:string[];focusRequest:number;
   move: (id: string, position: XYPosition) => ReturnType<Commands["dispatch"]>;
@@ -310,29 +332,62 @@ function StructuralCanvas({ view, components, selectedId, select, blocked, move,
   useEffect(()=>{if(focusRequest&&focusRequest!==fitted.current&&initialized&&selectedId){
     fitted.current=focusRequest;void instance.current?.fitView({nodes:[{id:selectedId}],maxZoom:1.5,padding:.4});
   }},[focusRequest,initialized,selectedId]);
-  const [drag, setDrag] = useState<{ id: string; position: XYPosition }>();
-  const interiors=new Set(Object.values(document.semantic.scopes).map(scope=>scope.ownerComponentId));
-  const nodes: Node[] = components.flatMap((component) => {
-    const saved = view.layoutByEntityId[component.id];
-    if (!saved) return [];
-    const definition=definitionOf(document,component);
-    return [{ id: component.id, type:"architectureComponent", position: drag?.id === component.id ? drag.position : saved,
-      data: { label:component.name,category:definition?.category??"Structure",
-        subtitle:definition?.name!==component.name?definition?.name??"Component":definition?.category??"Component",
-        interior:interiors.has(component.id) }, selected: component.id === selectedId,
-      className: multi.includes(component.id) ? styles.multiSelected : undefined }];
-  });
+  // React Flow owns the transient node measurements and pointer positions.
+  // Never rebuild the entire controlled array on each pointer-move callback.
+  const activeDrag=useRef<string|null>(null);
+  const pendingDrag=useRef<{id:string;workingVersion:number}|null>(null);
+  const savingDrag=useRef(false);
+  const modelNodes=useMemo<Node[]>(()=>{
+    const interiors=new Set(Object.values(document.semantic.scopes).map(scope=>scope.ownerComponentId));
+    const nodes:Node[]=components.flatMap(component=>{
+      const saved=view.layoutByEntityId[component.id];if(!saved)return [];
+      const definition=definitionOf(document,component);
+      return [{id:component.id,type:"architectureComponent",position:{x:saved.x,y:saved.y},
+        width:184,height:70,initialWidth:184,initialHeight:70,
+        data:{label:component.name,category:definition?.category??"Structure",
+          subtitle:definition?.name!==component.name?definition?.name??"Component":definition?.category??"Component",
+          interior:interiors.has(component.id)},selected:component.id===selectedId,
+        className:multi.includes(component.id)?styles.multiSelected:undefined}];
+    });
+    const annotations:Node[]=groups.flatMap(g=>{
+      const points=g.memberIds.flatMap(id=>view.layoutByEntityId[id]?[view.layoutByEntityId[id]!]:[]);
+      if(!points.length)return [];
+      const minX=Math.min(...points.map(p=>p.x))-20,maxX=Math.max(...points.map(p=>p.x))+204;
+      const minY=Math.min(...points.map(p=>p.y))-38,maxY=Math.max(...points.map(p=>p.y))+89;
+      return [{id:"group:"+g.id,type:"groupAnnotation",position:{x:minX,y:minY},data:{label:g.name+(view.groupStateById?.[g.id]?.collapsed?" (collapsed)":"")},
+        width:maxX-minX,height:maxY-minY,style:{pointerEvents:"none"},draggable:false,selectable:false,connectable:false,zIndex:-1}];
+    });
+    return [...annotations,...nodes];
+  },[components,view,document,groups,multi,selectedId]);
+  const latestModel=useRef(modelNodes);latestModel.current=modelNodes;
+  const [flowNodes,setFlowNodes,onNodesChange]=useNodesState(modelNodes);
+  const handleNodesChange=useCallback<OnNodesChange<Node>>((changes)=>{
+    // Persisted create/delete is exclusively a domain command. Dimensions and
+    // selection are local, and only the active gesture may change positions.
+    onNodesChange(new NodeChangeset(changes.toArray().filter(change=>{
+      if(change.type==="dimensions"||change.type==="select")return true;
+      if(change.type!=="position"||!change.position)return false;
+      return (change.id===activeDrag.current&&!blocked||change.id===pendingDrag.current?.id)&&
+        Number.isFinite(change.position.x)&&Number.isFinite(change.position.y);
+    })));
+  },[blocked,onNodesChange]);
+  useLayoutEffect(()=>{
+    // Authoritative edits (including undo/redo) replace positions only once
+    // the branch version advances. Preserve pointer drafts until then.
+    if(pendingDrag.current&&pendingDrag.current.workingVersion!==workingVersion)pendingDrag.current=null;
+    const retained=activeDrag.current??pendingDrag.current?.id;
+    setFlowNodes(previous=>reconcileDiagramNodes(previous,modelNodes,retained));
+  },[modelNodes,workingVersion,setFlowNodes]);
+  useLayoutEffect(()=>{
+    if(!build&&activeDrag.current){
+      activeDrag.current=null;
+      setFlowNodes(previous=>reconcileDiagramNodes(previous,latestModel.current,pendingDrag.current?.id));
+    }
+  },[build,setFlowNodes]);
+  const nodes=flowNodes.filter(n=>n.type!=="groupAnnotation");
   const fitNodes=nodes.filter(n=>multi.length?multi.includes(n.id):n.id===selectedId);
   const visible = new Set(nodes.map(({ id }) => id));
   const positions=new Map(nodes.map(node=>[node.id,node.position]));
-  const annotations:Node[]=groups.flatMap(g=>{
-    const points=g.memberIds.flatMap(id=>view.layoutByEntityId[id]?[view.layoutByEntityId[id]!]:[]);
-    if(!points.length)return [];
-    const minX=Math.min(...points.map(p=>p.x))-20,maxX=Math.max(...points.map(p=>p.x))+204;
-    const minY=Math.min(...points.map(p=>p.y))-38,maxY=Math.max(...points.map(p=>p.y))+89;
-    return [{id:"group:"+g.id,type:"groupAnnotation",position:{x:minX,y:minY},data:{label:g.name+(view.groupStateById?.[g.id]?.collapsed?" (collapsed)":"")},
-      style:{width:maxX-minX,height:maxY-minY,pointerEvents:"none"},draggable:false,selectable:false,connectable:false,zIndex:-1}];
-  });
   const allEdges = Object.values(document.semantic.relationships ?? {})
     .filter(({ source, target }) => visible.has(source.componentId) && visible.has(target.componentId));
   const pairKey = ({ source, target }: Relationship) => [source.componentId, target.componentId].sort().join("/");
@@ -362,22 +417,33 @@ function StructuralCanvas({ view, components, selectedId, select, blocked, move,
     <section className={styles.diagramPanel} aria-label="Diagram">
       <div className={styles.diagramFrame}>
       <div className={styles.structuralCanvas} aria-label="Structural canvas">
-        <ReactFlow nodes={[...annotations,...nodes]} edges={edges} edgeTypes={edgeTypes} nodeTypes={nodeTypes} onInit={i=>{instance.current=i;setInitialized(true);}} fitView fitViewOptions={{maxZoom:1.15,padding:.20}} minZoom={.12} maxZoom={2.5} nodesDraggable={!blocked} nodesConnectable={false}
+        <ReactFlow nodes={flowNodes} onNodesChange={handleNodesChange} edges={edges} edgeTypes={edgeTypes} nodeTypes={nodeTypes} onInit={i=>{instance.current=i;setInitialized(true);}} fitView fitViewOptions={{maxZoom:1.15,padding:.20}} minZoom={.12} maxZoom={2.5} nodesDraggable={!blocked} nodesConnectable={false}
           deleteKeyCode={null} multiSelectionKeyCode={null} disableKeyboardA11y
           onEdgeClick={(_event, edge) => selectEdge(edge.id)}
           onNodeClick={(_event, node) => {if(node.type!=="groupAnnotation")select(node.id);}}
           onNodeDoubleClick={(_event,node)=>enter(node.id)}
-          onNodeDragStart={(_event, node) => select(node.id)}
-          onNodeDrag={(_event, node) => setDrag({ id: node.id, position: node.position })}
-          onNodeDragStop={async (_event, node) => {
-            try {
-              const saved = view.layoutByEntityId[node.id];
-              if (saved && (saved.x !== node.position.x || saved.y !== node.position.y)) {
-                await move(node.id, node.position);
-              }
-            } finally {
-              setDrag(undefined);
+          onNodeDragStart={(_event,node)=>{
+            if(blocked||savingDrag.current)return;
+            activeDrag.current=node.id;select(node.id);
+          }}
+          onNodeDragStop={async (_event,node)=>{
+            if(activeDrag.current!==node.id)return;
+            activeDrag.current=null;
+            const saved=view.layoutByEntityId[node.id];
+            const position={x:node.position.x,y:node.position.y};
+            if(blocked||savingDrag.current||!saved||!Number.isFinite(position.x)||!Number.isFinite(position.y)||
+                (saved.x===position.x&&saved.y===position.y)){
+              setFlowNodes(previous=>reconcileDiagramNodes(previous,latestModel.current));return;
             }
+            savingDrag.current=true;pendingDrag.current={id:node.id,workingVersion};
+            // Keep the drop visible; onNodesChange has already moved the node.
+            setFlowNodes(previous=>previous.map(n=>n.id===node.id?{...n,position,dragging:false}:n));
+            try{
+              const result=await move(node.id,position);
+              if(!result){pendingDrag.current=null;setFlowNodes(previous=>reconcileDiagramNodes(previous,latestModel.current));}
+            }catch{
+              pendingDrag.current=null;setFlowNodes(previous=>reconcileDiagramNodes(previous,latestModel.current));
+            }finally{savingDrag.current=false;}
           }}>
           <Background variant={BackgroundVariant.Lines} gap={24} lineWidth={1} color="#3a5260" bgColor="#263a46" />
           <MiniMap pannable zoomable nodeColor={node=>node.selected?"#8ae6d3":node.type==="groupAnnotation"?"#47616d":"#779ba8"} nodeStrokeColor="#aac2c8" maskColor="#14232d99" bgColor="#1c303a" ariaLabel="Diagram overview" width={128} height={88} />
@@ -399,7 +465,7 @@ function StructuralCanvas({ view, components, selectedId, select, blocked, move,
           </svg>{entry.label}
         </li>)}
       </ul>
-      <div className={styles.worldInstructions}>Wheel: zoom · Drag background: pan · {blocked?"Click: inspect":"Drag node: move"} · Double-click: enter interior</div>
+      <div className={styles.worldInstructions}>Wheel: zoom · Drag background: pan · {build?"Drag node: move":"Click: inspect"} · Double-click: enter interior</div>
     </section>
   );
 }

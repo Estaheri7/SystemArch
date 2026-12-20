@@ -527,3 +527,11 @@
 .diagramNode[data-category=Security] { --node-accent:#ffbc9b; }
 .diagramNode[data-category=Delivery] { --node-accent:#a8c9ed; }
 .diagramNode[data-category="Data & AI"] { --node-accent:#dbc0f6; }
+
+/* A save disables edits without changing layout or scroll geometry. */
+.railScroll { scrollbar-gutter:stable; }
+.saveIndicator { min-width:118px; text-align:right; font-variant-numeric:tabular-nums; }
+.studioFields { display:contents; }
+/* Placement and overlap notices overlay the scene rather than resizing it. */
+.worldPanel .worldPlacement { position:absolute; z-index:3; top:78px; left:12px; right:12px; border:1px solid #6f9c96; border-radius:7px; box-shadow:0 4px 12px #11273266; }
+.worldOverlap { position:absolute; top:14px; right:14px; max-width:42%; margin:0!important; padding:7px 10px; color:#ffe3b1; background:#3a4245e8; border:1px solid #b89a6d; border-radius:6px; font-size:.72rem; pointer-events:none; }
