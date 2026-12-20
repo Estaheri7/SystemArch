@@ -3,6 +3,7 @@ import { definitionKey, propertyMatches, propertyReferences, propertyValuesSchem
 import type { DefinitionPin, PropertyValues } from "./definitions.js";
 import { definitionRefSchema, entityIdSchema, nameSchema, pointSchema } from "./schema.js";
 import type { ArchitectureDocument } from "./schema.js";
+import { completeViewLayout } from "./views.js";
 
 export const structuralPayloads = {
   "component.create": z.strictObject({
@@ -75,13 +76,23 @@ export function reduceStructural(
         name: template.label, direction: template.direction, protocol: template.protocol,
       };
     }
-    return success({
+    const nextDocument: ArchitectureDocument = {
       ...document,
       semantic: { ...semantic, definitions: existing ? definitions : [...definitions, pin], interfaces,
         components: { ...components, [id]: { id, scopeId, name: definition.name, definitionRef, values } } },
-      presentation: { ...presentation, views: { ...views, [view.id]: {
-        ...view, layoutByEntityId: { ...view.layoutByEntityId, [id]: position },
-      } } },
+    };
+    // Persist the chosen placement only in the active view. Give each other
+    // existing representation its own deterministic position in the same edit.
+    const nextViews = { ...views };
+    for(const entry of Object.values(views)){
+      if(entry.scopeId!==scopeId)continue;
+      const complete=completeViewLayout(document,entry);
+      nextViews[entry.id]=entry.id===viewId
+        ? {...complete,layoutByEntityId:{...complete.layoutByEntityId,[id]:position}}
+        : completeViewLayout(nextDocument,complete);
+    }
+    return success({
+      ...nextDocument, presentation: {...presentation,views:nextViews},
     }, "Add component");
   }
 
@@ -114,7 +125,7 @@ export function reduceStructural(
       return failure("view_not_found", "This component is outside the structural view.");
     }
     return success({ ...document, presentation: { ...presentation, views: { ...views,
-      [view.id]: { ...view, layoutByEntityId: { ...view.layoutByEntityId, [component.id]: position } },
+      [view.id]: { ...view, layoutByEntityId: { ...completeViewLayout(document,view).layoutByEntityId, [component.id]: position } },
     } } }, "Move component");
   }
 

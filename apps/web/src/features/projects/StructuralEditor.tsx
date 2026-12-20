@@ -1,9 +1,9 @@
-import { Background, BaseEdge, Controls, MarkerType, ReactFlow } from "@xyflow/react";
+import { Background, BackgroundVariant, BaseEdge, Handle, MarkerType, MiniMap, Position, ReactFlow } from "@xyflow/react";
 import type { Edge, EdgeProps, Node, XYPosition, NodeProps, ReactFlowInstance } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { componentBlockers, nextStructuralPosition, propertyMatches, propertyValueSchema, scopePath } from "@systemarch/domain";
+import { completeViewLayout, componentBlockers, nextStructuralPosition, propertyMatches, propertyValueSchema, scopePath } from "@systemarch/domain";
 import type { ArchitectureDocument, Component, Definition, Property, PropertyValue, PropertyValues, Relationship, StructuralView, View } from "@systemarch/domain";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PortEditor } from "./PortEditor.js";
 import { RelationshipEditor, relationshipName } from "./RelationshipEditor.js";
 import { CatalogBrowser } from "./CatalogBrowser.js";
@@ -14,7 +14,7 @@ import type { useBranchCommands } from "./useBranchCommands.js";
 import styles from "./projects.module.css";
 
 type Commands = ReturnType<typeof useBranchCommands>;
-import { SearchAndFilters, GroupManager, BulkSelection, TagsEditor, visibleComponents, emptyFilters, loadFilters, localSet } from "./VisualManagement.js";
+import { SearchAndFilters, GroupManager, BulkSelection, TagsEditor, visibleComponents, definitionOf, emptyFilters, loadFilters, localSet } from "./VisualManagement.js";
 import type { Filters } from "./VisualManagement.js";
 import type { Group } from "@systemarch/domain";
 import { InteriorBoundary } from "./BoundaryEditor.js";
@@ -46,7 +46,8 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
   const scopedViews = Object.values(document.presentation.views ?? {})
     .filter((view) => view.scopeId === scopeId).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   const preferred = viewChoices[scopeId];
-  const view = preferred === null ? undefined : scopedViews.find(({ id }) => id === preferred) ?? scopedViews.find(v=>v.kind==="world") ?? scopedViews[0];
+  const savedView = preferred === null ? undefined : scopedViews.find(({ id }) => id === preferred) ?? scopedViews.find(v=>v.kind==="world") ?? scopedViews[0];
+  const view = useMemo(()=>savedView?completeViewLayout(document,savedView):undefined,[document,savedView]);
   const selectedId = selection[scopeId] ?? "";
   const openedEdge = edgeSelection[scopeId] ?? "";
   const blocked = mode === "explore" || status.kind === "saving" || status.kind === "loading" || status.kind === "conflict" ||
@@ -65,14 +66,13 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
   const changeFilters=(f:Filters)=>{setRevealed(undefined);setFilterChoices(prev=>({...prev,[filterKey]:f}));localSet("systemarch.filters."+filterKey,f);};
   const revealSearch=(c:Component)=>{
     const candidates=Object.values(document.presentation.views??{}).filter(v=>v.scopeId===c.scopeId);
-    const target=candidates.find(v=>v.kind===view?.kind&&v.layoutByEntityId[c.id])??candidates.find(v=>v.layoutByEntityId[c.id])??
-      candidates.find(v=>v.kind===view?.kind)??candidates[0];
+    const target=candidates.find(v=>v.id===view?.id)??candidates.find(v=>v.kind===view?.kind)??candidates[0];
     const key=target?.id??c.scopeId;enter(c.scopeId);setRightPanel("component");setSelection(prev=>({...prev,[c.scopeId]:c.id}));
     if(target)setViewChoices(prev=>({...prev,[c.scopeId]:target.id}));
     setFilterChoices(prev=>({...prev,[key]:emptyFilters}));localSet("systemarch.filters."+key,emptyFilters);
     setRevealed({viewId:key,id:c.id});setFocusRequest(n=>n+1);
   };
-  const unplaced = view ? components.filter(({ id }) => !view.layoutByEntityId[id]).length : 0;
+  const autoPlaced = savedView ? components.filter(({ id }) => !savedView.layoutByEntityId[id]).length : 0;
 
   const worldLinks: WorldLink[] = view?.kind==="world" ? Object.values(document.semantic.relationships??{})
     .filter(edge=>document.semantic.components[edge.source.componentId]?.scopeId===scopeId)
@@ -165,17 +165,17 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
           <ViewManager key={scopeId} scope={scope} views={scopedViews} active={view} commands={commands} blocked={blocked} choose={chooseView}/>
           <button type="button" onClick={()=>setViewMenu(false)}>Done</button>
         </div>}
-        {(visible.length!==components.length||selected&&(!visible.some(c=>c.id===selected.id)||view&&!view.layoutByEntityId[selected.id])||unplaced>0)&&<div className={styles.sceneNotice} role="status">
-          {visible.length!==components.length&&<span>{components.length-visible.length} hidden</span>}
-          {selected&&(!visible.some(c=>c.id===selected.id)||view&&!view.layoutByEntityId[selected.id])&&<button type="button" onClick={()=>revealSearch(selected)}>Reveal selected</button>}
-          {unplaced>0&&view&&<button type="button" disabled={blocked} onClick={()=>void dispatch({kind:"view.reveal",payload:{id:view.id}})}>Place {unplaced} unplaced components</button>}
-          <button type="button" onClick={()=>setLeftPanel("navigator")}>Navigator</button>
+        {(visible.length!==components.length||autoPlaced>0)&&<div className={styles.sceneNotice} role="status">
+          {visible.length!==components.length&&<span>{components.length-visible.length} hidden by filters or groups</span>}
+          {selected&&!visible.some(c=>c.id===selected.id)&&<button type="button" onClick={()=>revealSearch(selected)}>Reveal selected</button>}
+          {autoPlaced>0&&view&&<><span>{autoPlaced} automatically positioned</span>{mode==="build"&&<button type="button" disabled={blocked} onClick={()=>void dispatch({kind:"view.reveal",payload:{id:view.id}})}>Save layout</button>}</>}
+          {visible.length!==components.length&&<button type="button" onClick={()=>setLeftPanel("navigator")}>Navigator</button>}
         </div>}
         <div className={styles.canvasArea}>
           {view?.kind==="world" ? <WorldCanvas key={view.id} view={view} components={visible} document={document} groups={groups} multi={multi} focusRequest={focusRequest}
             selectedId={selectedId} select={(id,additive)=>{select(id);if(additive)setMulti(multi.includes(id)?multi.filter(value=>value!==id):[...multi,id]);}}
             enter={enterComponent} build={!blocked} placement={activePlacement} place={placeWorld} move={moveWorld} cancel={()=>setPlacement(undefined)} links={worldLinks} selectedEdge={openedEdge}
-            fallback={<StructuralCanvas view={{...view,kind:"structural",layoutByEntityId:Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id,p])=>[id,{x:p.x*115,y:p.y*65}]))}}
+            fallback={<StructuralCanvas view={{...view,kind:"structural",layoutByEntityId:Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id,p])=>[id,{x:p.x*210,y:p.y*95}]))}}
               components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId} select={select} document={document} openedEdge={openedEdge}
               selectEdge={selectEdge} enter={enterComponent} blocked={true} move={async()=>undefined}/>}
             /> : view?.kind==="structural" ? <StructuralCanvas key={view.id} view={view} components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId}
@@ -236,10 +236,10 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
 }
 
 const edgeStyles = {
-  request: { label: "Calls / routes to", color: "#15599c", dash: undefined },
-  message: { label: "Publishes / consumes", color: "#783c99", dash: "8 4" },
-  data: { label: "Reads / writes", color: "#116a55", dash: "2 4" },
-  dependency: { label: "Dependencies / other links", color: "#394c5f", dash: "11 4 2 4" },
+  request: { label: "Calls / routes to", color: "#71c8ff", dash: undefined },
+  message: { label: "Publishes / consumes", color: "#f5b2ff", dash: "8 4" },
+  data: { label: "Reads / writes", color: "#9af5bb", dash: "2 4" },
+  dependency: { label: "Dependencies / other links", color: "#ffd18a", dash: "11 4 2 4" },
 };
 
 function edgeStyle(kind: Relationship["kind"]) {
@@ -254,18 +254,46 @@ function edgeStyle(kind: Relationship["kind"]) {
   }
 }
 
-function OffsetEdge({ id, sourceX, sourceY, targetX, targetY, data, label, style, markerEnd }: EdgeProps) {
+const sideVector = (position:Position):XYPosition => ({
+  x: position===Position.Right?1:position===Position.Left?-1:0,
+  y: position===Position.Bottom?1:position===Position.Top?-1:0,
+});
+
+function OffsetEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, label, style, markerEnd }: EdgeProps) {
   const offset = Number(data?.offset ?? 0);
-  const x = (sourceX + targetX) / 2 + offset;
-  const y = (sourceY + targetY) / 2;
-  const control = Math.max(34, Math.abs(targetY - sourceY) / 3);
-  const path = `M ${sourceX},${sourceY} C ${x},${sourceY + control} ${x},${y} ${x},${y} S ${x},${targetY - control} ${targetX},${targetY}`;
-  return <BaseEdge id={id} path={path} label={label} labelX={x} labelY={y} style={style} markerEnd={markerEnd} />;
+  const a=sideVector(sourcePosition), b=sideVector(targetPosition);
+  const reach=Math.max(40,Math.hypot(targetX-sourceX,targetY-sourceY)*.32);
+  const shiftX=Math.abs(a.x) ? 0 : offset, shiftY=Math.abs(a.x) ? offset : 0;
+  const c1={x:sourceX+a.x*reach+shiftX,y:sourceY+a.y*reach+shiftY};
+  const c2={x:targetX+b.x*reach+shiftX,y:targetY+b.y*reach+shiftY};
+  const x=(sourceX+3*c1.x+3*c2.x+targetX)/8,y=(sourceY+3*c1.y+3*c2.y+targetY)/8;
+  return <BaseEdge id={id} path={`M ${sourceX},${sourceY} C ${c1.x},${c1.y} ${c2.x},${c2.y} ${targetX},${targetY}`}
+    label={label} labelX={x} labelY={y} style={style} markerEnd={markerEnd}
+    labelStyle={{fill:"#e5f1f3",fontSize:10}} labelBgStyle={{fill:"#213540",fillOpacity:.96}} />;
 }
 
 const edgeTypes = { offset: OffsetEdge };
 function GroupAnnotation({data}:NodeProps){return <div className={styles.groupAnnotation}>{String(data.label)}</div>;}
-const nodeTypes={groupAnnotation:GroupAnnotation};
+const sides=[Position.Top,Position.Right,Position.Bottom,Position.Left] as const;
+function DiagramComponent({data,selected}:NodeProps){
+  return <div className={styles.diagramNode} data-category={String(data.category)} data-selected={selected}>
+    {sides.map(side=><span key={side}>
+      <Handle type="source" id={`out-${side}`} position={side} isConnectable={false} className={styles.diagramHandle}/>
+      <Handle type="target" id={`in-${side}`} position={side} isConnectable={false} className={styles.diagramTarget}/>
+    </span>)}
+    <span className={styles.diagramCategoryMark} aria-hidden="true"/>
+    <strong title={String(data.label)}>{String(data.label)}</strong>
+    <small title={String(data.subtitle)}>{String(data.subtitle)}{data.interior?" · Interior":""}</small>
+  </div>;
+}
+const nodeTypes={groupAnnotation:GroupAnnotation,architectureComponent:DiagramComponent};
+
+function edgeSides(source:XYPosition,target:XYPosition,loop:boolean) {
+  if(loop)return {source:Position.Right,target:Position.Bottom};
+  const dx=target.x-source.x,dy=target.y-source.y;
+  if(Math.abs(dx)>=Math.abs(dy))return dx>=0?{source:Position.Right,target:Position.Left}:{source:Position.Left,target:Position.Right};
+  return dy>=0?{source:Position.Bottom,target:Position.Top}:{source:Position.Top,target:Position.Bottom};
+}
 
 function StructuralCanvas({ view, components, selectedId, select, blocked, move, document, openedEdge, selectEdge, enter, groups, multi, focusRequest }: {
   view: StructuralView; components: Component[]; selectedId: string; select: (id: string) => void; blocked: boolean;
@@ -280,18 +308,25 @@ function StructuralCanvas({ view, components, selectedId, select, blocked, move,
     fitted.current=focusRequest;void instance.current?.fitView({nodes:[{id:selectedId}],maxZoom:1.5,padding:.4});
   }},[focusRequest,initialized,selectedId]);
   const [drag, setDrag] = useState<{ id: string; position: XYPosition }>();
+  const interiors=new Set(Object.values(document.semantic.scopes).map(scope=>scope.ownerComponentId));
   const nodes: Node[] = components.flatMap((component) => {
     const saved = view.layoutByEntityId[component.id];
     if (!saved) return [];
-    return [{ id: component.id, position: drag?.id === component.id ? drag.position : saved,
-      data: { label: component.name }, selected: component.id === selectedId, className: multi.includes(component.id) ? styles.multiSelected : undefined }];
+    const definition=definitionOf(document,component);
+    return [{ id: component.id, type:"architectureComponent", position: drag?.id === component.id ? drag.position : saved,
+      data: { label:component.name,category:definition?.category??"Structure",
+        subtitle:definition?.name!==component.name?definition?.name??"Component":definition?.category??"Component",
+        interior:interiors.has(component.id) }, selected: component.id === selectedId,
+      className: multi.includes(component.id) ? styles.multiSelected : undefined }];
   });
+  const fitNodes=nodes.filter(n=>multi.length?multi.includes(n.id):n.id===selectedId);
   const visible = new Set(nodes.map(({ id }) => id));
+  const positions=new Map(nodes.map(node=>[node.id,node.position]));
   const annotations:Node[]=groups.flatMap(g=>{
     const points=g.memberIds.flatMap(id=>view.layoutByEntityId[id]?[view.layoutByEntityId[id]!]:[]);
     if(!points.length)return [];
-    const minX=Math.min(...points.map(p=>p.x))-20,maxX=Math.max(...points.map(p=>p.x))+180;
-    const minY=Math.min(...points.map(p=>p.y))-38,maxY=Math.max(...points.map(p=>p.y))+65;
+    const minX=Math.min(...points.map(p=>p.x))-20,maxX=Math.max(...points.map(p=>p.x))+204;
+    const minY=Math.min(...points.map(p=>p.y))-38,maxY=Math.max(...points.map(p=>p.y))+89;
     return [{id:"group:"+g.id,type:"groupAnnotation",position:{x:minX,y:minY},data:{label:g.name+(view.groupStateById?.[g.id]?.collapsed?" (collapsed)":"")},
       style:{width:maxX-minX,height:maxY-minY,pointerEvents:"none"},draggable:false,selectable:false,connectable:false,zIndex:-1}];
   });
@@ -309,27 +344,22 @@ function StructuralCanvas({ view, components, selectedId, select, blocked, move,
     const loop = edge.source.componentId === edge.target.componentId;
     const offset = loop ? 100 + index * 36 : (index - (group.length - 1) / 2) * 55;
     const appearance = edgeStyle(edge.kind);
+    const sides=edgeSides(positions.get(edge.source.componentId)!,positions.get(edge.target.componentId)!,loop);
     return {
       id: edge.id, source: edge.source.componentId, target: edge.target.componentId,
-      type: loop || group.length > 1 ? "offset" : "smoothstep", data: { offset }, selected: openedEdge === edge.id, label: edge.label || relationshipName(document, edge),
+      type: loop || group.length > 1 ? "offset" : "smoothstep", data: { offset }, selected: openedEdge === edge.id,
+      sourceHandle:`out-${sides.source}`,targetHandle:`in-${sides.target}`, label: edge.label || relationshipName(document, edge),
+      labelStyle:{fill:"#e7f2f4",fontSize:10},labelBgStyle:{fill:"#20343f",fillOpacity:.96},labelBgPadding:[5,3],labelBgBorderRadius:4,
       style: { stroke: appearance.color, strokeDasharray: appearance.dash,
-        strokeWidth: openedEdge === edge.id ? 4 : 2 },
+        strokeWidth: openedEdge === edge.id ? 3.5 : 2.2 },
       markerEnd: { type: MarkerType.ArrowClosed, color: appearance.color },
     };
   }));
   return (
-    <section className={styles.diagramPanel}>
-      <ul className={styles.edgeLegend} aria-label="Relationship legend">
-        {Object.values(edgeStyles).map((entry) => <li key={entry.label}>
-          <svg width="26" height="10" aria-hidden="true">
-            <line x1="0" y1="5" x2="26" y2="5" stroke={entry.color} strokeWidth="2"
-              strokeDasharray={entry.dash} />
-          </svg>
-          {entry.label}
-        </li>)}
-      </ul>
+    <section className={styles.diagramPanel} aria-label="Diagram">
+      <div className={styles.diagramFrame}>
       <div className={styles.structuralCanvas} aria-label="Structural canvas">
-        <ReactFlow nodes={[...annotations,...nodes]} edges={edges} edgeTypes={edgeTypes} nodeTypes={nodeTypes} onInit={i=>{instance.current=i;setInitialized(true);}} fitView nodesDraggable={!blocked} nodesConnectable={false}
+        <ReactFlow nodes={[...annotations,...nodes]} edges={edges} edgeTypes={edgeTypes} nodeTypes={nodeTypes} onInit={i=>{instance.current=i;setInitialized(true);}} fitView fitViewOptions={{maxZoom:1.15,padding:.20}} minZoom={.12} maxZoom={2.5} nodesDraggable={!blocked} nodesConnectable={false}
           deleteKeyCode={null} multiSelectionKeyCode={null} disableKeyboardA11y
           onEdgeClick={(_event, edge) => selectEdge(edge.id)}
           onNodeClick={(_event, node) => {if(node.type!=="groupAnnotation")select(node.id);}}
@@ -346,10 +376,27 @@ function StructuralCanvas({ view, components, selectedId, select, blocked, move,
               setDrag(undefined);
             }
           }}>
-          <Background />
-          <Controls showInteractive={false} />
+          <Background variant={BackgroundVariant.Lines} gap={24} lineWidth={1} color="#3a5260" bgColor="#263a46" />
+          <MiniMap pannable zoomable nodeColor={node=>node.selected?"#8ae6d3":node.type==="groupAnnotation"?"#47616d":"#779ba8"} nodeStrokeColor="#aac2c8" maskColor="#14232d99" bgColor="#1c303a" ariaLabel="Diagram overview" width={128} height={88} />
         </ReactFlow>
       </div>
+      <div className={styles.worldSceneTitle}><strong>{view.name}</strong><small>{nodes.length} visible · {edges.length} relationships</small></div>
+      {!nodes.length&&<div className={styles.diagramBlank} role="status"><h3>No visible components</h3><p>Add a component in Build mode or clear the current filters.</p></div>}
+      <div className={styles.worldCamera} role="group" aria-label="Diagram camera">
+        <button type="button" disabled={!initialized||!nodes.length} onClick={()=>void instance.current?.fitView({maxZoom:1.15,padding:.20})}>Fit diagram</button>
+        <button type="button" disabled={!initialized||!fitNodes.length} onClick={()=>void instance.current?.fitView({nodes:fitNodes,maxZoom:1.5,padding:.4})}>Fit selection</button>
+        <button type="button" aria-label="Zoom out" disabled={!initialized} onClick={()=>void instance.current?.zoomOut()}>−</button>
+        <button type="button" aria-label="Zoom in" disabled={!initialized} onClick={()=>void instance.current?.zoomIn()}>+</button>
+      </div>
+      </div>
+      <ul className={styles.edgeLegend} aria-label="Relationship legend">
+        {Object.values(edgeStyles).map((entry) => <li key={entry.label}>
+          <svg width="26" height="10" aria-hidden="true">
+            <line x1="0" y1="5" x2="26" y2="5" stroke={entry.color} strokeWidth="2" strokeDasharray={entry.dash} />
+          </svg>{entry.label}
+        </li>)}
+      </ul>
+      <div className={styles.worldInstructions}>Wheel: zoom · Drag background: pan · {blocked?"Click: inspect":"Drag node: move"} · Double-click: enter interior</div>
     </section>
   );
 }

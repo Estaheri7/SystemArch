@@ -23,16 +23,25 @@ type ViewCommand = {
 }[keyof typeof viewPayloads];
 
 function placementSlots(layout: StructuralView["layoutByEntityId"]) {
-  const occupied = new Set(Object.values(layout).map(({ x, y }) => `${x},${y}`));
-  let index = 0;
+  // Reserve grid slots whose 184×70 diagram cards would overlap saved positions.
+  // Existing manually positioned nodes are never moved by automatic placement.
+  const occupied = new Set<string>();
+  const stepX=210, stepY=95;
+  for (const {x,y} of Object.values(layout)) {
+    for(let row=Math.max(0,Math.ceil((y-76)/stepY));row<=Math.floor((y+76)/stepY);row++){
+      for(let col=Math.max(0,Math.ceil((x-190)/stepX));col<=Math.min(3,Math.floor((x+190)/stepX));col++){
+        occupied.add(`${col},${row}`);
+      }
+    }
+  }
+  let index=0;
   return () => {
     for (;;) {
-      const point = { x: (index % 4) * 210, y: Math.floor(index / 4) * 95 };
-      const key = `${point.x},${point.y}`;
-      index += 1;
-      if (!occupied.has(key)) {
+      const col=index%4,row=Math.floor(index/4),key=`${col},${row}`;
+      index+=1;
+      if(!occupied.has(key)){
         occupied.add(key);
-        return point;
+        return {x:col*stepX,y:row*stepY};
       }
     }
   };
@@ -59,13 +68,18 @@ function worldSlots(layout: View["layoutByEntityId"]) {
 
 export function nextWorldPosition(layout: View["layoutByEntityId"]) { return worldSlots(layout)(); }
 
-function revealComponents(document: ArchitectureDocument, view: View): View {
+// Both representations read the same components. Missing legacy placements can be
+// derived without writing: opening or exploring a view never mutates the branch.
+export function completeViewLayout<T extends View>(document: ArchitectureDocument, view: T): T {
   const layout = { ...view.layoutByEntityId };
   const next = view.kind === "world" ? worldSlots(layout) : placementSlots(layout);
+  let changed=false;
   for (const id of Object.keys(document.semantic.components).sort()) {
-    if (document.semantic.components[id]?.scopeId === view.scopeId && !layout[id]) layout[id] = next();
+    if (document.semantic.components[id]?.scopeId === view.scopeId && !layout[id]) {
+      layout[id] = next(); changed=true;
+    }
   }
-  return { ...view, layoutByEntityId: layout };
+  return changed ? { ...view, layoutByEntityId: layout } : view;
 }
 
 export function emptyStructuralView(id: string, scopeId: string, name = "Structure"): StructuralView {
@@ -95,7 +109,7 @@ export function reduceView(document: ArchitectureDocument, command: ViewCommand)
     if (blocked) return blocked;
     if (!document.semantic.scopes[scopeId]) return editFailure("scope_not_found", "This scope no longer exists.");
     const kind = opening ? "structural" : command.payload.kind;
-    views[id] = revealComponents(document, { id, scopeId, kind, name: opening ? "Structure" : command.payload.name, layoutByEntityId: {} });
+    views[id] = completeViewLayout(document, { id, scopeId, kind, name: opening ? "Structure" : command.payload.name, layoutByEntityId: {} });
     return save(kind === "world" ? "Create world view" : "Create structural view");
   }
 
@@ -109,7 +123,7 @@ export function reduceView(document: ArchitectureDocument, command: ViewCommand)
       const { newId, name } = command.payload;
       const blocked = cannotAdd(newId);
       if (blocked) return blocked;
-      views[newId] = { ...view, id: newId, name };
+      views[newId] = completeViewLayout(document, { ...view, id: newId, name });
       return save("Duplicate view");
     }
     case "view.delete":
@@ -117,7 +131,7 @@ export function reduceView(document: ArchitectureDocument, command: ViewCommand)
       return save("Remove view");
     case "view.layout": {
       if (view.kind !== "world") return editFailure("invalid_view", "Tile layout belongs to a world view.");
-      const layout = { ...view.layoutByEntityId };
+      const layout = { ...completeViewLayout(document,view).layoutByEntityId };
       for (const { componentId, position } of command.payload.placements) {
         if (document.semantic.components[componentId]?.scopeId !== view.scopeId)
           return editFailure("invalid_placement", "Placement must reference a component in this scope.");
@@ -137,7 +151,7 @@ export function reduceView(document: ArchitectureDocument, command: ViewCommand)
       return save("Update world route");
     }
     case "view.reveal":
-      views[id] = revealComponents(document, view);
+      views[id] = completeViewLayout(document, view);
       return save("Place unplaced components");
   }
 }

@@ -420,11 +420,38 @@
 .workbenchPage .searchResults { max-height:220px; }
 .workbenchPage .scopeTree button { font-size:.74rem; max-width:100%; white-space:normal; }
 .workbenchPage .scopeTree { overflow-wrap:anywhere; }
-.diagramPanel { flex:1; display:flex; min-height:0; min-width:0; flex-direction:column; background:#384f5c; }
-.diagramPanel .edgeLegend { order:2; padding:6px 10px; margin:0; background:#293d48; font-size:.67rem; }
-.diagramPanel .structuralCanvas { flex:1; min-height:0; width:100%; height:auto; margin:0; border:0; border-radius:0; background:#c7d7db; color:#203b4b; }
-.diagramPanel :global(.react-flow__node-default) { background:#ecf4f4; border:1px solid #557685; color:#1e3540; border-radius:7px; box-shadow:0 3px 8px #2b49522e; }
-.diagramPanel :global(.react-flow__controls button) { padding:0; min-height:28px; border-radius:0; }
+.diagramPanel { flex:1; display:flex; min-height:0; min-width:0; flex-direction:column; background:#263a46; }
+.diagramFrame { position:relative; flex:1; min-height:0; overflow:hidden; }
+.diagramPanel .structuralCanvas { position:absolute; inset:0; width:100%; height:100%; margin:0; border:0; border-radius:0; background:#263a46; color:#e7f2f4; }
+.diagramPanel :global(.react-flow) { --xy-background-color:#263a46; --xy-edge-label-color:#e7f2f4; --xy-edge-label-background-color:#20343f; }
+.diagramPanel :global(.react-flow__node.selected) { outline:none; }
+.diagramPanel .edgeLegend { flex:none; padding:7px 10px; margin:0; background:#293d48; font-size:.67rem; gap:7px 12px; }
+.diagramNode {
+  position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:4px; width:184px; height:70px; padding:9px 13px 8px; border:1px solid #6c8b96;
+  border-radius:8px; background:#223640; color:#e5f1f3; box-shadow:0 3px 10px #10242d44;
+  --node-accent:#9ab8cd;
+}
+.diagramNode[data-category=Clients] { --node-accent:#83d6c7; }
+.diagramNode[data-category=Compute] { --node-accent:#a3c7f5; }
+.diagramNode[data-category=Routing] { --node-accent:#ebc18e; }
+.diagramNode[data-category=Data] { --node-accent:#bab8e9; }
+.diagramNode[data-category=Messaging] { --node-accent:#e5aabc; }
+.diagramNode[data-category=Storage] { --node-accent:#b7d7ac; }
+.diagramNode[data-category=Platform] { --node-accent:#9bcfd4; }
+.diagramNode[data-category=Observability] { --node-accent:#e4d59a; }
+.diagramNode[data-selected=true] { border-color:#93e5d5; box-shadow:0 0 0 2px #76dccc80,0 4px 14px #10242d66; background:#29454e; }
+.diagramCategoryMark { position:absolute; top:8px; left:8px; width:8px; height:8px; border-radius:2px; background:var(--node-accent); }
+.diagramNode strong,.diagramNode small { display:block; max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.diagramNode strong { font-size:12px; font-weight:650; }
+.diagramNode small { font-size:10px; color:#b5cbd1; }
+.diagramPanel .diagramHandle { width:5px; height:5px; min-width:5px; min-height:5px; border:1px solid #233b45; background:#90b3bd; pointer-events:none; }
+.diagramPanel .diagramTarget { width:5px; height:5px; min-width:5px; min-height:5px; opacity:0; pointer-events:none; }
+.diagramPanel :global(.react-flow__minimap) { margin:12px; border:1px solid #7694a0; border-radius:6px; overflow:hidden; width:128px; height:88px; box-shadow:0 4px 12px #11273266; }
+.diagramPanel :global(.react-flow__minimap-svg) { width:100%; height:100%; }
+.diagramPanel :global(.react-flow__attribution) { background:#243640; color:#a5c4ca; font-size:9px; }
+.diagramPanel .groupAnnotation { color:#bcd8de; background:#94b1c414; border-color:#7d9ba4; }
+.diagramBlank { position:absolute; left:50%; top:45%; transform:translate(-50%,-50%); text-align:center; width:min(340px,88%); border:1px solid #6c8b96; border-radius:8px; padding:16px; background:#223640; color:#d5e5e8; pointer-events:none; }
 @media(max-width:1250px) {
   .workbenchGrid { grid-template-columns:215px minmax(0,1fr) 270px; }
   .workbenchHeader { gap:7px; padding:0 9px; }
