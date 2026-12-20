@@ -20,5 +20,5 @@ export { interfaceDirections, interfaceInteractions, relationshipKinds, relation
 export type { Endpoint, Port, Relationship, RelationshipVocabulary } from "./link-schema.js";
 export { portRelationships, relationshipNotices } from "./links.js";
 export { interiorBlocker, previewScopeDelete, scopePath } from "./scopes.js";
-export { nextStructuralPosition } from "./views.js";
-export type { StructuralView } from "./schema.js";
+export { nextStructuralPosition, nextWorldPosition } from "./views.js";
+export type { StructuralView, WorldView, View } from "./schema.js";

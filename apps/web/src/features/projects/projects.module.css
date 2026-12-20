@@ -244,3 +244,11 @@
   outline: 2px solid currentColor;
   outline-offset: -3px;
 }
+
+.worldCanvas {
+  width: 100%; height: clamp(24rem, 58vh, 42rem); overflow: hidden;
+  border: 1px solid #476480; border-radius: .5rem; background: #0b1626;
+  touch-action: none; margin-block: .75rem; cursor: grab;
+}
+.worldCanvas canvas { display: block; width: 100%; height: 100%; }
+.worldHint { font-size: .85rem; color: var(--secondary); margin-block: .6rem; }

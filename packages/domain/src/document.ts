@@ -144,7 +144,7 @@ export function validateDocument(input: unknown): DocumentValidation {
       issues.push({ kind: "integrity", code, path: ["presentation", "views", id, ...path], message });
     if (id !== view.id) issue("id_mismatch", [], "View ID must match its map key.");
     if (allIds.has(id)) issue("duplicate_id", [], "View ID is already in use.");
-    if (!scopeById.has(view.scopeId)) issue("missing_reference", ["scopeId"], "Structural view scope must exist.");
+    if (!scopeById.has(view.scopeId)) issue("missing_reference", ["scopeId"], "View scope must exist.");
     for (const edgeId of Object.keys(view.routeByRelationshipId ?? {})) {
       const edge = document.semantic.relationships?.[edgeId];
       if (!edge || componentById.get(edge.source.componentId)?.scopeId !== view.scopeId) {

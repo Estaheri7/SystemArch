@@ -49,7 +49,7 @@ export function reduceStructural(
   if (command.kind === "component.create") {
     const { id, scopeId, viewId, definitionRef, position } = command.payload;
     const view = views[viewId];
-    if (!view || view.scopeId !== scopeId || !semantic.scopes[scopeId]) {
+    if (!view || view.kind !== "structural" || view.scopeId !== scopeId || !semantic.scopes[scopeId]) {
       return failure("view_not_found", "Open the saved structural view before adding a component.");
     }
     if (components[id]) return failure("duplicate_component", "A component already uses this ID.");
@@ -107,10 +107,10 @@ export function reduceStructural(
   if (command.kind === "component.move") {
     const { viewId, position } = command.payload;
     const view = views[viewId];
-    if (!view || view.scopeId !== component.scopeId) {
+    if (!view || view.kind !== "structural" || view.scopeId !== component.scopeId) {
       return failure("view_not_found", "This component is outside the structural view.");
     }
-    return success({ ...document, presentation: { views: {
+    return success({ ...document, presentation: { ...presentation, views: { ...views,
       [view.id]: { ...view, layoutByEntityId: { ...view.layoutByEntityId, [component.id]: position } },
     } } }, "Move component");
   }

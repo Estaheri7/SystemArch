@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { entityIdSchema, maxViews, nameSchema } from "./schema.js";
-import type { ArchitectureDocument, StructuralView } from "./schema.js";
+import type { ArchitectureDocument, StructuralView, View } from "./schema.js";
 import { editFailure, editSuccess } from "./edit-result.js";
 
 export const viewPayloads = {
   "view.open": z.strictObject({ id: entityIdSchema }),
   "view.create": z.strictObject({
-    id: entityIdSchema, scopeId: entityIdSchema, name: nameSchema, kind: z.literal("structural"),
+    id: entityIdSchema, scopeId: entityIdSchema, name: nameSchema, kind: z.enum(["structural", "world"]),
   }),
   "view.rename": z.strictObject({ id: entityIdSchema, name: nameSchema }),
   "view.duplicate": z.strictObject({ id: entityIdSchema, newId: entityIdSchema, name: nameSchema }),
@@ -38,9 +38,26 @@ export function nextStructuralPosition(layout: StructuralView["layoutByEntityId"
   return placementSlots(layout)();
 }
 
-function revealComponents(document: ArchitectureDocument, view: StructuralView): StructuralView {
+// Deterministic expanding square, spaced two tiles apart for labels and buildings.
+function worldSlots(layout: View["layoutByEntityId"]) {
+  const occupied = new Set(Object.values(layout).map(({ x, y }) => `${x},${y}`));
+  let x = 0, y = 0, dx = 0, dy = -1;
+  return () => {
+    for (;;) {
+      const point = { x: x * 2, y: y * 2 };
+      if (x === y || (x < 0 && x === -y) || (x > 0 && x === 1 - y)) [dx, dy] = [-dy, dx];
+      x += dx; y += dy;
+      const key = `${point.x},${point.y}`;
+      if (!occupied.has(key)) { occupied.add(key); return point; }
+    }
+  };
+}
+
+export function nextWorldPosition(layout: View["layoutByEntityId"]) { return worldSlots(layout)(); }
+
+function revealComponents(document: ArchitectureDocument, view: View): View {
   const layout = { ...view.layoutByEntityId };
-  const next = placementSlots(layout);
+  const next = view.kind === "world" ? worldSlots(layout) : placementSlots(layout);
   for (const id of Object.keys(document.semantic.components).sort()) {
     if (document.semantic.components[id]?.scopeId === view.scopeId && !layout[id]) layout[id] = next();
   }
@@ -73,8 +90,9 @@ export function reduceView(document: ArchitectureDocument, command: ViewCommand)
     const blocked = cannotAdd(id);
     if (blocked) return blocked;
     if (!document.semantic.scopes[scopeId]) return editFailure("scope_not_found", "This scope no longer exists.");
-    views[id] = revealComponents(document, emptyStructuralView(id, scopeId, opening ? "Structure" : command.payload.name));
-    return save("Create structural view");
+    const kind = opening ? "structural" : command.payload.kind;
+    views[id] = revealComponents(document, { id, scopeId, kind, name: opening ? "Structure" : command.payload.name, layoutByEntityId: {} });
+    return save(kind === "world" ? "Create world view" : "Create structural view");
   }
 
   const view = views[id];

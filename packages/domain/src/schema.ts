@@ -53,17 +53,19 @@ export const pointSchema = z.strictObject({
   y: z.number().min(-1_000_000).max(1_000_000),
 });
 
-const structuralViewSchema = z.strictObject({
+const viewFields = {
   id: entityIdSchema,
   scopeId: entityIdSchema,
-  kind: z.literal("structural"),
   name: nameSchema,
   layoutByEntityId: entityMap(pointSchema, maxComponents),
   routeByRelationshipId: entityMap(z.strictObject({
     style: z.enum(["straight", "orthogonal", "curved"]),
     waypoints: z.array(pointSchema).max(100),
   }), 10_000).optional(),
-});
+};
+const structuralViewSchema = z.strictObject({ ...viewFields, kind: z.literal("structural") });
+const worldViewSchema = z.strictObject({ ...viewFields, kind: z.literal("world") });
+const viewSchema = z.discriminatedUnion("kind", [structuralViewSchema, worldViewSchema]);
 
 export const documentSchema = z.strictObject({
   schemaVersion: z.literal(1),
@@ -76,7 +78,7 @@ export const documentSchema = z.strictObject({
     relationshipKinds: entityMap(vocabularySchema, 1_000).optional(),
     definitions: z.array(pinSchema).max(1000).optional(),
   }).readonly(),
-  presentation: z.strictObject({ views: entityMap(structuralViewSchema, maxViews).optional() }).readonly(),
+  presentation: z.strictObject({ views: entityMap(viewSchema, maxViews).optional() }).readonly(),
 }).readonly();
 
 export type EntityId = z.infer<typeof entityIdSchema>;
@@ -87,3 +89,6 @@ export type Component = z.infer<typeof componentSchema>;
 export type ArchitectureDocument = z.infer<typeof documentSchema>;
 
 export type StructuralView = z.infer<typeof structuralViewSchema>;
+
+export type WorldView = z.infer<typeof worldViewSchema>;
+export type View = z.infer<typeof viewSchema>;

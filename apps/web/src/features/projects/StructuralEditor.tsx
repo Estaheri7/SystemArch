@@ -2,7 +2,7 @@ import { Background, BaseEdge, Controls, MarkerType, ReactFlow } from "@xyflow/r
 import type { Edge, EdgeProps, Node, XYPosition } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { componentBlockers, nextStructuralPosition, propertyMatches, propertyValueSchema, scopePath } from "@systemarch/domain";
-import type { ArchitectureDocument, Component, Definition, Property, PropertyValue, PropertyValues, Relationship, StructuralView } from "@systemarch/domain";
+import type { ArchitectureDocument, Component, Definition, Property, PropertyValue, PropertyValues, Relationship, StructuralView, View } from "@systemarch/domain";
 import { useState } from "react";
 import { PortEditor } from "./PortEditor.js";
 import { RelationshipEditor, relationshipName } from "./RelationshipEditor.js";
@@ -14,7 +14,7 @@ import type { useBranchCommands } from "./useBranchCommands.js";
 import styles from "./projects.module.css";
 
 type Commands = ReturnType<typeof useBranchCommands>;
-type View = StructuralView;
+import { WorldCanvas } from "./world/WorldCanvas.js";
 
 export function StructuralEditor({ commands }: { commands: Commands }) {
   const { working, status, dispatch } = commands;
@@ -28,7 +28,7 @@ export function StructuralEditor({ commands }: { commands: Commands }) {
   const scopeId = trail.findLast((id) => Object.hasOwn(scopes, id)) ?? rootScopeId;
   const scope = scopes[scopeId];
   const scopedViews = Object.values(document.presentation.views ?? {})
-    .filter((view) => view.scopeId === scopeId && view.kind === "structural").sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    .filter((view) => view.scopeId === scopeId).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   const preferred = viewChoices[scopeId];
   const view = preferred === null ? undefined : scopedViews.find(({ id }) => id === preferred) ?? scopedViews[0];
   const selectedId = selection[scopeId] ?? "";
@@ -62,7 +62,7 @@ export function StructuralEditor({ commands }: { commands: Commands }) {
   return (
     <>
       <section className={styles.surface} aria-labelledby="structural-heading">
-        <h2 id="structural-heading">Structure</h2>
+        <h2 id="structural-heading">Structure &amp; world</h2>
         <ScopeBreadcrumb document={document} scopeId={scopeId} enter={enter} />
         <ViewManager key={scopeId} scope={scope} views={scopedViews} active={view} commands={commands} blocked={blocked}
           choose={(id) => setViewChoices((previous) => ({ ...previous, [scopeId]: id }))} />
@@ -72,11 +72,16 @@ export function StructuralEditor({ commands }: { commands: Commands }) {
             <button type="button" disabled={blocked}
               onClick={() => { void dispatch({ kind: "view.reveal", payload: { id: view.id } }); }}>Place unplaced components</button>
           </div>}
+          {view.kind === "world" ? <WorldCanvas key={view.id} view={view} components={components} document={document}
+            selectedId={selectedId} select={select} fallback={<StructuralCanvas view={{ ...view, kind: "structural",
+              layoutByEntityId: Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id, p]) => [id, { x: p.x * 115, y: p.y * 65 }])) }}
+              components={components} selectedId={selectedId} select={select} document={document} openedEdge={openedEdge}
+              selectEdge={selectEdge} blocked move={async () => undefined} />} /> :
           <StructuralCanvas key={view.id} view={view} components={components} selectedId={selectedId} select={select}
             document={document} openedEdge={openedEdge} selectEdge={selectEdge}
             blocked={blocked} move={(id, position) => dispatch({
               kind: "component.move", payload: { id, viewId: view.id, position },
-            })} />
+            })} />}
         </>}
         <div className={styles.modelGrid}>
           <div>
@@ -107,7 +112,7 @@ export function StructuralEditor({ commands }: { commands: Commands }) {
             onClick={() => { void dispatch({ kind: "redo", payload: {} }); }}>Redo</button>
         </div>
       </section>
-      <CatalogBrowser onAdd={view && !blocked ? async ({ definition: entry }) => {
+      <CatalogBrowser onAdd={view?.kind === "structural" && !blocked ? async ({ definition: entry }) => {
         const id = crypto.randomUUID();
         const result = await dispatch({ kind: "component.create", payload: {
           id, scopeId: view.scopeId, viewId: view.id, position: nextStructuralPosition(view.layoutByEntityId),
@@ -150,7 +155,7 @@ function OffsetEdge({ id, sourceX, sourceY, targetX, targetY, data, label, style
 const edgeTypes = { offset: OffsetEdge };
 
 function StructuralCanvas({ view, components, selectedId, select, blocked, move, document, openedEdge, selectEdge }: {
-  view: View; components: Component[]; selectedId: string; select: (id: string) => void; blocked: boolean;
+  view: StructuralView; components: Component[]; selectedId: string; select: (id: string) => void; blocked: boolean;
   document: ArchitectureDocument; openedEdge: string; selectEdge: (id: string) => void;
   move: (id: string, position: XYPosition) => ReturnType<Commands["dispatch"]>;
 }) {
@@ -312,7 +317,7 @@ function ComponentInspector({ component, definition, view, commands, blocked, en
           }}>Reset fields</button>
         </div>
       </form>
-      {view && <PositionEditor key={view.id} componentId={component.id} view={view} commands={commands} blocked={blocked} />}
+      {view?.kind === "structural" && <PositionEditor key={view.id} componentId={component.id} view={view} commands={commands} blocked={blocked} />}
       <button type="button" disabled={blocked} onClick={() => setPreview(!preview)}>
         {preview ? "Cancel delete" : "Preview delete"}
       </button>
@@ -329,7 +334,7 @@ function ComponentInspector({ component, definition, view, commands, blocked, en
 
 
 function PositionEditor({ componentId, view, commands, blocked }: {
-  componentId: string; view: View; commands: Commands; blocked: boolean;
+  componentId: string; view: StructuralView; commands: Commands; blocked: boolean;
 }) {
   const [draftPoint, setDraftPoint] = useState<{ x: string; y: string }>();
   const point = view.layoutByEntityId[componentId];
