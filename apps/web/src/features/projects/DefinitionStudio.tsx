@@ -4,7 +4,7 @@ import { useState } from "react";
 import { errorMessage, saveDefinition } from "./api.js";
 import styles from "./projects.module.css";
 
-export const visualCategories=["Clients","Compute","Routing","Data","Messaging","Storage","Structure","Platform","Observability"];
+export const visualCategories=["Clients","Compute","Routing","Data","Messaging","Storage","Structure","Platform","Observability","Security","Delivery","Data & AI"];
 // The JSON fields directly edit the bounded declarative schema; no scripts are evaluated.
 export function DefinitionStudio({close,saved,initial,versioning=false}:{close:()=>void;saved:(entry:Catalog[number])=>void;initial?:Definition;versioning?:boolean}){
   const [id]=useState(()=>versioning&&initial?initial.id:"systemarch.custom/"+crypto.randomUUID());
@@ -15,6 +15,11 @@ export function DefinitionStudio({close,saved,initial,versioning=false}:{close:(
   const [kind,setKind]=useState<"generic"|"technology">(initial?.kind==="technology"?"technology":"generic");
   const [properties,setProperties]=useState(JSON.stringify(initial?.properties??[],null,2));
   const [ports,setPorts]=useState(JSON.stringify(initial?.defaultInterfaces??[],null,2));
+  const [profiles,setProfiles]=useState(JSON.stringify({
+    ...(initial?.structuralProfile&&{structuralProfile:initial.structuralProfile}),
+    ...(initial?.behaviorProfile&&{behaviorProfile:initial.behaviorProfile}),
+    ...(initial?.quantitativeProfile&&{quantitativeProfile:initial.quantitativeProfile}),
+  },null,2));
   const [capabilities,setCapabilities]=useState(initial?.capabilities.join(", ")??"");
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
@@ -24,9 +29,11 @@ export function DefinitionStudio({close,saved,initial,versioning=false}:{close:(
     <form className={styles.scopeForm} onSubmit={async e=>{
       e.preventDefault();if(busy)return;setError("");setBusy(true);
       try{
-        const candidate=definitionSchema.safeParse({id,version,name,description,category,kind,
+        const declarations=JSON.parse(profiles) as Record<string,unknown>;
+        if(!declarations||Array.isArray(declarations)||typeof declarations!=="object"||Object.keys(declarations).some(k=>!["structuralProfile","behaviorProfile","quantitativeProfile"].includes(k)))throw Error("Supply only the three optional profile declarations.");
+        const candidate=definitionSchema.safeParse({...declarations,id,version,name,description,category,kind,
           properties:JSON.parse(properties),defaultInterfaces:JSON.parse(ports),capabilities:capabilities.split(",").map(s=>s.trim()).filter(Boolean),
-          visualRef:{id:"systemarch.visual/"+category.toLowerCase(),version:"1.0.0"},provenance:{source:"custom",...(initial&&{derivedFrom:{definitionId:initial.id,version:initial.version}})}});
+          visualRef:{id:"systemarch.visual/"+category.toLowerCase().replace(/[^a-z0-9]+/g,"-"),version:"1.0.0"},provenance:{source:"custom",...(initial&&{derivedFrom:{definitionId:initial.id,version:initial.version}})}});
         if(!candidate.success)throw Error(candidate.error.issues.map(i=>i.path.join(".")+": "+i.message).join("; "));
         saved(await saveDefinition(candidate.data));
       }catch(e){setError(errorMessage(e));}finally{setBusy(false);}
@@ -41,6 +48,7 @@ export function DefinitionStudio({close,saved,initial,versioning=false}:{close:(
       <div className={styles.editorActions}><button type="button" onClick={()=>setProperties(JSON.stringify([{key:"concurrency",label:"Concurrency",description:"Configured workers",type:"integer",required:true,default:1,constraints:{min:1}},{key:"policy",label:"Policy",description:"Scheduling policy",type:"enum",required:false,options:["fifo","priority"],default:"fifo"}],null,2))}>Use sample properties</button></div>
       <label>Template interfaces (JSON array)<textarea rows={6} value={ports} onChange={e=>setPorts(e.target.value)}/></label>
       <button type="button" onClick={()=>setPorts(JSON.stringify([{key:"input",label:"Input",direction:"in",protocol:"http",interaction:"sync-request"}],null,2))}>Use sample input port</button>
+      <details><summary>Optional profile declarations</summary><label>Profiles (JSON)<textarea rows={7} value={profiles} onChange={e=>setProfiles(e.target.value)}/></label><small>Quantitative inputs reference declared quantity property keys and units; unknown values are never filled with benchmarks.</small></details>
       <small>Properties support string, boolean, integer, number, enum, quantity, reference and list. Defaults and constraints are validated before saving.</small>
       <button className={styles.primaryAction} disabled={busy}> {busy?"Saving…":"Save immutable definition"}</button>
       {error&&<p role="alert">{error}</p>}

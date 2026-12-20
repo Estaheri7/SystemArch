@@ -10,6 +10,9 @@ export const categories: Record<string, Palette> = {
   Storage: { top: 0xc1cfb8, left: 0x7d9a7b, right: 0x59745d, accent: 0xe0f3bc, height: 32 },
   Structure: { top: 0xd1dde0, left: 0x849eaa, right: 0x566e80, accent: 0xcaf4ff, height: 56 },
   Platform: { top: 0xb5d0d1, left: 0x729ba2, right: 0x496f76, accent: 0xaaf2f8, height: 42 },
+  Security: {top:0xd9beb0,left:0xa18271,right:0x755b51,accent:0xffc7a6,height:44},
+  Delivery: {top:0xb8c9dd,left:0x8195b0,right:0x586f87,accent:0xb0d9ff,height:36},
+  "Data & AI": {top:0xc2b0d7,left:0x9984b3,right:0x6a587e,accent:0xe9ccff,height:48},
   Observability: { top: 0xd6d2aa, left: 0x9b9873, right: 0x767452, accent: 0xfff8a8, height: 48 },
 };
 const palette = (category: string) => categories[category] ?? categories.Structure!;
@@ -70,6 +73,12 @@ export function building(category: string, rotation = 0) {
       drawBlock(0,0,.36,.33,13);drawBlock(-.04,.04,.24,.23,15,true,13);break;
     case "Platform":
       drawBlock(0,0,.4,.4,15);drawBlock(0,0,.29,.29,28,true,15);break;
+    case "Security":
+      drawBlock(0,0,.37,.37,16);drawBlock(0,0,.24,.24,27,true,16);g.circle(0,-43,3).fill(p.accent);break;
+    case "Delivery":
+      drawBlock(0,-.2,.35,.17,24);drawBlock(0,.2,.35,.17,34);break;
+    case "Data & AI":
+      drawBlock(0,0,.35,.35,22);drawBlock(0,0,.22,.22,26,true,22);break;
     case "Observability":
       drawBlock(0,0,.29,.29,38);
       g.moveTo(0,-38).lineTo(0,-66).stroke({color:0xd9e4e6,width:3});

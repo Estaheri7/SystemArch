@@ -519,3 +519,11 @@
 .studioPanel { position:fixed; z-index:30; top:60px; bottom:0; right:0; width:min(540px,95vw); overflow:auto; background:#20343e; border-left:1px solid #5b7c87; padding:16px; box-shadow:-8px 0 25px #0e202999; }
 .studioPanel textarea { font-family:ui-monospace,monospace!important; font-size:.78rem!important; resize:vertical; }
 .studioPreview { display:flex; align-items:center; gap:12px; padding:12px; background:#2b4853; border:1px solid #4d6e7a; border-radius:8px; margin-bottom:12px; }
+.catalogFilters { display:grid; gap:5px; margin-bottom:8px; }
+.catalogFilters label { display:grid; gap:3px; }
+.componentGlyph[data-category=Security] { --glyph-top:#d9beb0;--glyph-left:#a18271;--glyph-right:#755b51; }
+.componentGlyph[data-category=Delivery] { --glyph-top:#b8c9dd;--glyph-left:#8195b0;--glyph-right:#586f87; }
+.componentGlyph[data-category="Data & AI"] { --glyph-top:#c2b0d7;--glyph-left:#9984b3;--glyph-right:#6a587e; }
+.diagramNode[data-category=Security] { --node-accent:#ffbc9b; }
+.diagramNode[data-category=Delivery] { --node-accent:#a8c9ed; }
+.diagramNode[data-category="Data & AI"] { --node-accent:#dbc0f6; }

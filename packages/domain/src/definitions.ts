@@ -72,6 +72,9 @@ export const definitionSchema = z.strictObject({
     interaction:z.enum(["sync-request","async-message","stream","data-access","generic"]).optional(),
   })).max(64),
   visualRef: z.strictObject({ id: definitionRefSchema.unwrap().shape.definitionId, version: definitionRefSchema.unwrap().shape.version }),
+  structuralProfile:z.strictObject({kind:z.enum(["client","compute","routing","data","messaging","storage","platform","security","observability","delivery","data-ai","external"])}).optional(),
+  behaviorProfile:z.strictObject({kind:z.enum(["request-handler","worker","router","database","cache","stream","queue","blob-storage","runtime","policy","telemetry","pipeline","batch-transform","external"])}).optional(),
+  quantitativeProfile:z.strictObject({kind:z.literal("explicit-inputs"),inputs:z.array(z.strictObject({propertyKey:propertyKeySchema,unit:quantityUnit})).max(32)}).optional(),
   composite:z.strictObject({
     ownerId:entityIdSchema,
     graph:z.json(),
@@ -79,7 +82,7 @@ export const definitionSchema = z.strictObject({
     bindings:z.array(z.strictObject({key:propertyKeySchema,componentId:entityIdSchema,propertyKey:propertyKeySchema})).max(100),
   }).optional(),
   provenance: z.strictObject({ source: z.enum(["builtin", "custom"]), derivedFrom:definitionRefSchema.optional(), license:z.string().max(256).optional() }),
-}).refine(d=>d.composite?d.kind==="composite":d.kind!=="composite"||d.provenance.source==="builtin","Custom composite definitions require a template.").refine((definition) =>
+}).refine(d=>!d.quantitativeProfile||d.quantitativeProfile.inputs.every(i=>d.properties.some(p=>p.key===i.propertyKey&&p.type==="quantity"&&p.unit===i.unit)),"Quantitative profile inputs must reference declared quantity properties with matching units.").refine(d=>d.composite?d.kind==="composite":d.kind!=="composite"||d.provenance.source==="builtin","Custom composite definitions require a template.").refine((definition) =>
   new Set(definition.properties.map((item) => item.key)).size === definition.properties.length &&
   new Set(definition.defaultInterfaces.map((item) => item.key)).size === definition.defaultInterfaces.length &&
   new Set(definition.capabilities).size === definition.capabilities.length,

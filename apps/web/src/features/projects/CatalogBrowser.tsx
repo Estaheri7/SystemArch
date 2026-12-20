@@ -20,6 +20,8 @@ export function CatalogBrowser({ onAdd, placementMode=false }: { onAdd?: (entry:
   const [failure, setFailure] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
+  const [kindFilter,setKindFilter]=useState(""),[capabilityFilter,setCapabilityFilter]=useState("");
+  const capabilities=[...new Set((catalog??[]).flatMap(e=>e.definition.capabilities))].sort();
   const [selected, setSelected] = useState("");
   const [studio,setStudio]=useState<{initial?:Definition;versioning?:boolean}>();
   const normalized = query.trim().toLowerCase();
@@ -27,6 +29,7 @@ export function CatalogBrowser({ onAdd, placementMode=false }: { onAdd?: (entry:
   let details: Catalog[number] | undefined;
   for (const entry of catalog ?? []) {
     const { definition } = entry;
+    if(kindFilter&&definition.kind!==kindFilter||capabilityFilter&&!definition.capabilities.includes(capabilityFilter))continue;
     const searchText = [definition.name, definition.category, definition.kind, definition.id,
       definition.description, ...definition.capabilities].join(" ").toLowerCase();
     if (!normalized.split(/\s+/).every((word) => searchText.includes(word))) continue;
@@ -50,12 +53,14 @@ export function CatalogBrowser({ onAdd, placementMode=false }: { onAdd?: (entry:
     <section className={styles.catalogShelf} aria-labelledby="component-catalog">
       <h2 id="component-catalog">Component catalog</h2>
       {onAdd&&<button className={styles.studioOpen} type="button" onClick={()=>setStudio({})}>+ New definition</button>}
-      {studio&&onAdd&&<DefinitionStudio initial={studio.initial} versioning={studio.versioning} close={()=>setStudio(undefined)} saved={entry=>{setCatalog(prev=>[...(prev??[]).filter(e=>e.definition.id!==entry.definition.id||e.definition.version!==entry.definition.version),entry]);setSelected(entry.definition.id+"@"+entry.definition.version);setQuery("");setStudio(undefined);}}/>}
+      {studio&&onAdd&&<DefinitionStudio initial={studio.initial} versioning={studio.versioning} close={()=>setStudio(undefined)} saved={entry=>{setCatalog(prev=>[...(prev??[]).filter(e=>e.definition.id!==entry.definition.id||e.definition.version!==entry.definition.version),entry]);setSelected(entry.definition.id+"@"+entry.definition.version);setQuery("");setKindFilter("");setCapabilityFilter("");setStudio(undefined);}}/>}
       {failure ? (
         <><p role="alert">{failure}</p><button type="button" onClick={()=>{setFailure("");setAttempt(attempt+1);}}>Retry catalog</button></>
       ) : !catalog ? <p role="status">Loading catalog…</p> : (
         <>
           <label className={styles.catalogSearch}>Search components<input type="search" placeholder="Service, gateway, database…" value={query} onChange={event=>setQuery(event.target.value)}/></label>
+          <div className={styles.catalogFilters}><label>Type<select value={kindFilter} onChange={e=>setKindFilter(e.target.value)}><option value="">All types</option><option value="generic">Generic</option><option value="technology">Technology</option><option value="composite">Composite</option></select></label>
+          <label>Capability<select value={capabilityFilter} onChange={e=>setCapabilityFilter(e.target.value)}><option value="">All capabilities</option>{capabilities.map(c=><option key={c} value={c}>{c.replaceAll("-"," ")}</option>)}</select></label></div>
           {!groups.size&&<p role="status">{catalog.length?"No definitions match your search.":"The catalog is empty."}</p>}
           <div className={styles.catalogCards}>
             {[...groups.keys()].sort().map(category=><section key={category} className={styles.catalogCategory}>
@@ -89,6 +94,9 @@ function DefinitionDetails({ entry: { definition } }: { entry: Catalog[number] }
       <p>{definition.description}</p>
       <p>{definition.provenance.source === "builtin" ? "Built-in definition" : "Custom definition"} · Read-only</p>
       <code>{definition.id}@{definition.version}</code>
+      <h4>Model profiles</h4>
+      <dl className={styles.identity}><dt>Structural</dt><dd>{definition.structuralProfile?.kind??"Unknown"}</dd><dt>Behavior</dt><dd>{definition.behaviorProfile?.kind??"Unknown"}</dd></dl>
+      {definition.quantitativeProfile?.inputs.length?<><p>Optional quantitative inputs (user-authored assumptions, not measured performance):</p><ul>{definition.quantitativeProfile.inputs.map(i=><li key={i.propertyKey}>{i.propertyKey.replaceAll("-"," ")} · {i.unit}</li>)}</ul></>:<p>No quantitative profile inputs declared.</p>}
       <h4>Capabilities</h4>
       <ul>{definition.capabilities.map((capability) => <li key={capability}>{capability.replaceAll("-", " ")}</li>)}</ul>
       {definition.defaultInterfaces.length > 0 && <>
@@ -104,7 +112,7 @@ function DefinitionDetails({ entry: { definition } }: { entry: Catalog[number] }
           <label key={property.key}>
             {property.label} ({property.type}{property.type === "quantity" ? `, ${property.unit}` : ""})
             <input readOnly value={defaultValue(property)} />
-            <small>{property.description}{property.type === "enum" ? ` Options: ${property.options.join(", ")}.` : ""}</small>
+            <small>{property.description}{property.constraints? " Constraints: "+JSON.stringify(property.constraints):""}{property.type === "enum" ? ` Options: ${property.options.join(", ")}.` : ""}</small>
           </label>
         ))}
       </fieldset>

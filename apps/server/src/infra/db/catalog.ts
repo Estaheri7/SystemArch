@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { catalogSchema, definitionSchema } from "@systemarch/catalog";
-import { starters } from "@systemarch/catalog/starters";
-import { canonicalJson,validateCompositeDefinition } from "@systemarch/domain";
+import { starters,expandedCatalog } from "@systemarch/catalog/starters";
+import { canonicalJson,validateCompositeDefinition,entityIdSchema } from "@systemarch/domain";
 import { ProjectProblem } from "./project-problem.js";
 import type Database from "better-sqlite3";
 
@@ -27,7 +27,7 @@ export function catalogRepository(db: Database.Database) {
   );
 
   db.transaction(() => {
-    for (const starter of starters) {
+    for (const starter of [...starters,...expandedCatalog]) {
       const definition = definitionSchema.parse(starter);
       const bytes = canonicalJson(definition);
       const digest = hash(bytes);
@@ -52,7 +52,7 @@ export function catalogRepository(db: Database.Database) {
     const parsed=definitionSchema.safeParse(input);
     if(!parsed.success)throw new ProjectProblem(422,"invalid_definition",parsed.error.issues[0]?.message??"Invalid definition.");
     const definition=parsed.data;
-    if(!/^systemarch\.custom\/[0-9a-f-]{36}$/.test(definition.id)||definition.provenance.source!=="custom")
+    if(!definition.id.startsWith("systemarch.custom/")||!entityIdSchema.safeParse(definition.id.slice("systemarch.custom/".length)).success||definition.provenance.source!=="custom")
       throw new ProjectProblem(422,"invalid_definition","Use a custom UUID and custom provenance.");
     if(definition.composite){
       try{validateCompositeDefinition(definition,ref=>{const row=get.get(ref.definitionId,ref.version);return row?verify(row):undefined;});}
