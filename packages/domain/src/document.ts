@@ -142,12 +142,22 @@ export function validateDocument(input: unknown): DocumentValidation {
     if (message) report("missing_reference", ["relationships", edge.id], message);
   }
 
+  for(const [id,group] of Object.entries(document.semantic.groups??{})){
+    if(id!==group.id)report("id_mismatch",["groups",id],"Group ID must match key.");
+    if(allIds.has(id))report("duplicate_id",["groups",id],"Group ID is already in use.");
+    allIds.add(id);
+    if(!scopeById.has(group.scopeId))report("missing_reference",["groups",id,"scopeId"],"Group scope must exist.");
+    for(const memberId of group.memberIds)if(componentById.get(memberId)?.scopeId!==group.scopeId)
+      report("missing_reference",["groups",id,"memberIds"],"Group members must be components in the same scope.");
+  }
   for (const [id, view] of Object.entries(document.presentation.views ?? {})) {
     const issue = (code: IntegrityIssue["code"], path: string[], message: string) =>
       issues.push({ kind: "integrity", code, path: ["presentation", "views", id, ...path], message });
     if (id !== view.id) issue("id_mismatch", [], "View ID must match its map key.");
     if (allIds.has(id)) issue("duplicate_id", [], "View ID is already in use.");
     if (!scopeById.has(view.scopeId)) issue("missing_reference", ["scopeId"], "View scope must exist.");
+    for(const groupId of Object.keys(view.groupStateById??{}))if(document.semantic.groups?.[groupId]?.scopeId!==view.scopeId)
+      issue("missing_reference",["groupStateById",groupId],"Group state must reference a group from the view scope.");
     for (const edgeId of Object.keys(view.routeByRelationshipId ?? {})) {
       const edge = document.semantic.relationships?.[edgeId];
       if (!edge || componentById.get(edge.source.componentId)?.scopeId !== view.scopeId) {

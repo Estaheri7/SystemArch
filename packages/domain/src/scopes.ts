@@ -45,6 +45,7 @@ export function previewScopeDelete(document: ArchitectureDocument, id: string) {
     id, name: scope.name, isRoot: id === rootScopeId,
     components: entries(contained),
     references: entries(references),
+    groups: entries(Object.values(document.semantic.groups??{}).filter(g=>g.scopeId===id)),
     views: entries(Object.values(document.presentation.views ?? {}).filter((view) => view.scopeId === id)),
   };
 }
@@ -86,12 +87,14 @@ export function reduceScope(document: ArchitectureDocument, command: ScopeComman
     return editFailure("scope_referenced", "Empty the scope and repair its references before deleting it.");
   }
   const remainingScopes = { ...scopes };
+  const remainingGroups={...semantic.groups};
+  for(const group of plan.groups)delete remainingGroups[group.id];
   const remainingViews = { ...presentation.views };
   delete remainingScopes[id];
   for (const view of plan.views) delete remainingViews[view.id];
   return editSuccess({
     ...document,
-    semantic: { ...semantic, scopes: remainingScopes },
+    semantic: { ...semantic, scopes: remainingScopes,...(semantic.groups&&{groups:remainingGroups}) },
     presentation: { ...presentation, views: remainingViews },
   }, "Delete empty interior and its views");
 }

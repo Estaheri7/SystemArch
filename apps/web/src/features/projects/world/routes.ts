@@ -2,12 +2,7 @@ import { Container, Graphics, Text } from "pixi.js";
 import type { Route, Relationship } from "@systemarch/domain";
 import { project } from "./geometry.js";
 import type { Point } from "./geometry.js";
-export const routeLegend = [
-  {label:"Calls / routes to", color:0x71c8ff, pattern:"solid"},
-  {label:"Publishes / consumes",color:0xf5b2ff, pattern:"dash"},
-  {label:"Reads / writes",color:0x9af5bb,pattern:"dot"},
-  {label:"Dependencies / other",color:0xffd18a,pattern:"dash-dot"},
-] as const;
+import { routeLegend } from "./route-legend.js";
 export type WorldLink = {id:string;source:string;target:string;kind:Relationship["kind"];label:string;route?:Route};
 function appearance(kind:Relationship["kind"]) {
   switch(kind) {
@@ -18,7 +13,7 @@ function appearance(kind:Relationship["kind"]) {
   }
 }
 function interpolate(a:Point,b:Point,t:number) {return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t};}
-function routePoints(a:Point,b:Point,route?:Route) {
+export function routePoints(a:Point,b:Point,route?:Route) {
   const anchors=[a,...(route?.waypoints??[]),b];
   const points:Point[]=[project(a)];
   for(let i=1;i<anchors.length;i++){
@@ -47,10 +42,11 @@ export function drawLink(container:Container,link:WorldLink,a:Point,b:Point,sele
   vertices[vertices.length-1]=end;
   const {color,pattern}=appearance(link.kind),g=new Graphics();
   const width=selected?4:2;
+  const totalDistance=vertices.slice(1).reduce((sum,q,i)=>sum+Math.hypot(q.x-vertices[i]!.x,q.y-vertices[i]!.y),0);
   for(let i=1;i<vertices.length;i++){
     const p=vertices[i-1]!,q=vertices[i]!,distance=Math.hypot(q.x-p.x,q.y-p.y);
     if(pattern==="solid"){g.moveTo(p.x,p.y).lineTo(q.x,q.y);continue;}
-    const step=Math.max(distance/200,pattern==="dot"?7:pattern==="dash-dot"?17:12), on=pattern==="dot"?2:8;
+    const step=Math.max(totalDistance/200,pattern==="dot"?7:pattern==="dash-dot"?17:12), on=pattern==="dot"?2:8;
     for(let d=0;d<distance;d+=step){
       const f=interpolate(p,q,d/distance),t=interpolate(p,q,Math.min(distance,d+on)/distance);
       g.moveTo(f.x,f.y).lineTo(t.x,t.y);

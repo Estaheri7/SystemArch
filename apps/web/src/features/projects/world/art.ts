@@ -26,6 +26,10 @@ function block(g: Graphics, cx: number, cy: number, w: number, d: number, h: num
 export function building(category: string, rotation = 0) {
   const g = new Graphics();
   const p = palette(category);
+  const rad=rotation*Math.PI/180, swap=rotation===90||rotation===270;
+  const drawBlock=(cx:number,cy:number,w:number,d:number,h:number)=>{
+    block(g,cx*Math.cos(rad)-cy*Math.sin(rad),cx*Math.sin(rad)+cy*Math.cos(rad),swap?d:w,swap?w:d,h,p);
+  };
   g.ellipse(0, 5, 43, 20).fill({ color: 0x020812, alpha: .6 });
   polygon(g, [0,-23,46,0,0,23,-46,0], 0x344c63, 0x7094b5);
   switch (category) {
@@ -34,23 +38,23 @@ export function building(category: string, rotation = 0) {
       for (let i=0;i<3;i++) g.ellipse(0,-7-i*17,23,11).fill(i===2 ? p.top : p.right).stroke({color:p.accent,width:1,alpha:.6});
       break;
     case "Messaging":
-      for (const x of [-.25,.25]) block(g,x,0,.21,.34,30,p);
+      for (const x of [-.25,.25]) drawBlock(x,0,.21,.34,30);
       break;
     case "Storage":
-      block(g,0,0,.4,.32,20,p); block(g,0,-.08,.24,.18,35,p); break;
+      drawBlock(0,0,.4,.32,20); drawBlock(0,-.08,.24,.18,35); break;
     case "Routing":
-      block(g,0,0,.4,.4,20,p); block(g,0,0,.16,.16,39,p); break;
+      drawBlock(0,0,.4,.4,20); drawBlock(0,0,.16,.16,39); break;
     case "Clients":
-      block(g,0,0,.37,.31,12,p); block(g,-.10,.10,.12,.32,32,p); break;
+      drawBlock(0,0,.37,.31,12); drawBlock(-.10,.10,.12,.32,32); break;
     case "Platform":
-      block(g,0,0,.4,.4,14,p); block(g,0,0,.30,.30,42,p); break;
+      drawBlock(0,0,.4,.4,14); drawBlock(0,0,.30,.30,42); break;
     case "Observability":
-      block(g,0,0,.29,.29,38,p);
+      drawBlock(0,0,.29,.29,38);
       g.moveTo(0,-38).lineTo(0,-64).stroke({color:p.accent,width:3});
       g.circle(0,-64,4).fill(p.accent); break;
     default:
-      block(g,0,0,.35,.35,p.height,p);
-      block(g,-.05,-.05,.17,.17,p.height+9,p);
+      drawBlock(0,0,.35,.35,p.height);
+      drawBlock(-.05,-.05,.17,.17,p.height+9);
       for (let i=0;i<3;i++) g.moveTo(-25,-14-i*10).lineTo(-7,-5-i*10).stroke({ color:p.accent,width:2,alpha:.7 });
   }
   // Direction notch follows the logical quarter-turn, not a screen rotation of vertical walls.

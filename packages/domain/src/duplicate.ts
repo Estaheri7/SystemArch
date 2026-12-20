@@ -15,7 +15,7 @@ export function duplicateDocument(
   const { semantic, presentation, schemaVersion } = validated.document;
   const originalIds = [...Object.keys(semantic.scopes), ...Object.keys(semantic.components),
     ...Object.keys(semantic.interfaces ?? {}), ...Object.keys(semantic.relationships ?? {}),
-    ...Object.keys(semantic.relationshipKinds ?? {}), ...Object.keys(presentation.views ?? {})];
+    ...Object.keys(semantic.relationshipKinds ?? {}), ...Object.keys(semantic.groups??{}), ...Object.keys(presentation.views ?? {})];
   const used = new Set(originalIds);
   const replacements = new Map<EntityId, EntityId>();
   for (const id of originalIds) {
@@ -64,6 +64,7 @@ export function duplicateDocument(
   const copy = validateDocument({
     schemaVersion,
     semantic: { ...semantic, rootScopeId: replaced(semantic.rootScopeId), scopes, components,
+      ...(semantic.groups&&{groups:Object.fromEntries(Object.values(semantic.groups).map(g=>[replaced(g.id),{...g,id:replaced(g.id),scopeId:replaced(g.scopeId),memberIds:g.memberIds.map(replaced)}]))}),
       ...(semantic.relationshipKinds && { relationshipKinds: Object.fromEntries(Object.values(semantic.relationshipKinds)
         .map((entry) => [replaced(entry.id), { ...entry, id: replaced(entry.id) }])) }),
       ...(semantic.relationships && { relationships: Object.fromEntries(Object.values(semantic.relationships)
@@ -82,7 +83,7 @@ export function duplicateDocument(
       const id = replaced(view.id);
       return [id, { ...view, id, scopeId: replaced(view.scopeId), layoutByEntityId: Object.fromEntries(
         Object.entries(view.layoutByEntityId).map(([componentId, point]) => [replaced(componentId), point]),
-      ), ...(view.routeByRelationshipId && { routeByRelationshipId: Object.fromEntries(
+      ), ...(view.groupStateById&&{groupStateById:Object.fromEntries(Object.entries(view.groupStateById).map(([id,state])=>[replaced(id),state]))}), ...(view.routeByRelationshipId && { routeByRelationshipId: Object.fromEntries(
         Object.entries(view.routeByRelationshipId).map(([edgeId, route]) => [replaced(edgeId), route]),
       ) }) }];
     })) } : presentation,

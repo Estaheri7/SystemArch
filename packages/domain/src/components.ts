@@ -131,7 +131,8 @@ export function reduceStructural(
     delete layout[component.id];
     nextViews[view.id] = { ...view, layoutByEntityId: layout };
   }
-  return success({ ...document, semantic: { ...semantic, components: remaining, interfaces },
+  return success({ ...document, semantic: { ...semantic, components: remaining, interfaces,
+      ...(semantic.groups&&{groups:Object.fromEntries(Object.values(semantic.groups).map(g=>[g.id,{...g,memberIds:g.memberIds.filter(id=>id!==component.id)}]))}) },
     presentation: presentation.views ? { ...presentation, views: nextViews } : presentation,
   }, "Delete component");
 }

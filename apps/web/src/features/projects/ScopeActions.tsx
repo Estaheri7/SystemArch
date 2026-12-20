@@ -89,6 +89,7 @@ export function ScopeDeletion({ scope, commands, blocked }: {
         <p>Clear references to this scope from these components:</p>
         <ul>{current.references.map(({ id, name }) => <li key={id}>{name} · <code>{id}</code></li>)}</ul>
       </>}
+      {current.groups.length>0&&<><p>Deletion removes these empty-scope group annotations:</p><ul>{current.groups.map(g=><li key={g.id}>{g.name} · <code>{g.id}</code></li>)}</ul></>}
       {current.views.length > 0 && <>
         <p>Deleting the scope also removes these saved views:</p>
         <ul>{current.views.map(({ id, name }) => <li key={id}>{name} · <code>{id}</code></li>)}</ul>

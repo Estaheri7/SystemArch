@@ -26,12 +26,17 @@ export const scopeSchema = z.strictObject({
   description: scopeDescriptionSchema.optional(),
 }).readonly();
 
+const tagSchema=z.string().trim().min(1).max(64);
+export const tagsSchema=z.array(tagSchema).max(32).refine(tags=>new Set(tags).size===tags.length,"Tags must be unique.");
+export const memberIdsSchema=z.array(entityIdSchema).max(maxComponents).refine(ids=>new Set(ids).size===ids.length,"Group members must be unique.");
+const groupSchema=z.strictObject({id:entityIdSchema,scopeId:entityIdSchema,name:nameSchema,memberIds:memberIdsSchema});
 export const componentSchema = z.strictObject({
   id: entityIdSchema,
   scopeId: entityIdSchema,
   definitionRef: definitionRefSchema,
   name: nameSchema,
   values: propertyValuesSchema.optional(),
+  tags: tagsSchema.optional(),
 }).readonly();
 
 function entityMap<T extends z.ZodType>(entity: T, limit: number) {
@@ -64,6 +69,7 @@ const viewFields = {
   name: nameSchema,
   layoutByEntityId: entityMap(pointSchema, maxComponents),
   routeByRelationshipId: entityMap(routeSchema, 10_000).optional(),
+  groupStateById: entityMap(z.strictObject({collapsed:z.boolean()}), maxComponents).optional(),
 };
 const structuralViewSchema = z.strictObject({ ...viewFields, kind: z.literal("structural") });
 const worldViewSchema = z.strictObject({ ...viewFields, layoutByEntityId: entityMap(worldPositionSchema, maxComponents), kind: z.literal("world") });
@@ -75,6 +81,7 @@ export const documentSchema = z.strictObject({
     rootScopeId: entityIdSchema,
     scopes: entityMap(scopeSchema, maxComponents + 1),
     components: entityMap(componentSchema, maxComponents),
+    groups: entityMap(groupSchema, maxComponents).optional(),
     interfaces: entityMap(interfaceSchema, maxComponents * 64).optional(),
     relationships: entityMap(relationshipSchema, 10_000).optional(),
     relationshipKinds: entityMap(vocabularySchema, 1_000).optional(),
@@ -97,3 +104,5 @@ export type View = z.infer<typeof viewSchema>;
 
 export type WorldPosition = z.infer<typeof worldPositionSchema>;
 export type Route = z.infer<typeof routeSchema>;
+
+export type Group = z.infer<typeof groupSchema>;

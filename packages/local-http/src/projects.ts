@@ -75,6 +75,7 @@ export const scopeDeletePreviewSchema = z.strictObject({
   components: z.array(previewEntry).max(2_000),
   references: z.array(previewEntry).max(2_000),
   views: z.array(previewEntry).max(100),
+  groups: z.array(previewEntry).max(2000),
   workingVersion: version,
   fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
 });

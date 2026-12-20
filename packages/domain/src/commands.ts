@@ -1,3 +1,4 @@
+import { groupPayloads, reduceGroup } from "./groups.js";
 import { reduceView, viewPayloads } from "./views.js";
 import { previewScopeDelete, reduceScope, scopePayloads } from "./scopes.js";
 import type { EditResult } from "./edit-result.js";
@@ -40,6 +41,11 @@ export const branchCommandSchema = z.discriminatedUnion("kind", [
   z.strictObject({ ...envelope, kind: z.literal("relationship.update"), payload: linkPayloads["relationship.update"] }),
   z.strictObject({ ...envelope, kind: z.literal("relationship.delete"), payload: linkPayloads["relationship.delete"] }),
   z.strictObject({ ...envelope, kind: z.literal("relationship-kind.create"), payload: linkPayloads["relationship-kind.create"] }),
+  z.strictObject({ ...envelope, kind: z.literal("group.create"), payload: groupPayloads["group.create"] }),
+  z.strictObject({ ...envelope, kind: z.literal("group.update"), payload: groupPayloads["group.update"] }),
+  z.strictObject({ ...envelope, kind: z.literal("group.delete"), payload: groupPayloads["group.delete"] }),
+  z.strictObject({ ...envelope, kind: z.literal("group.collapse"), payload: groupPayloads["group.collapse"] }),
+  z.strictObject({ ...envelope, kind: z.literal("component.tags"), payload: groupPayloads["component.tags"] }),
   z.strictObject({ ...envelope, kind: z.literal("undo"), payload: z.strictObject({}) }),
   z.strictObject({ ...envelope, kind: z.literal("redo"), payload: z.strictObject({}) }),
 ]);
@@ -82,6 +88,11 @@ export function reduceEdit(document: ArchitectureDocument, command: EditCommand,
   resolve: Parameters<typeof reduceStructural>[2], newId: () => string,
 ): EditResult {
   switch (command.kind) {
+    case "group.create":
+    case "group.update":
+    case "group.delete":
+    case "group.collapse":
+    case "component.tags": return reduceGroup(document,command);
     case "scope.update": return editReducers[command.kind](document, command);
     case "view.open":
     case "view.create":
