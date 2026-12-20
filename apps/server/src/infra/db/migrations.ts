@@ -1,0 +1,133 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, rename } from "node:fs/promises";
+import { join } from "node:path";
+import Database from "better-sqlite3";
+
+const applicationId = 0x53594152; // SYAR
+const migrations = [
+  `
+    CREATE TABLE schema_migrations (
+      version INTEGER PRIMARY KEY,
+      applied_at TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE projects (
+      id TEXT PRIMARY KEY NOT NULL,
+      metadata_json TEXT NOT NULL CHECK (json_valid(metadata_json)),
+      meta_version INTEGER NOT NULL CHECK (meta_version >= 0)
+    ) STRICT;
+    CREATE TABLE branches (
+      id TEXT PRIMARY KEY NOT NULL,
+      project_id TEXT NOT NULL REFERENCES projects(id),
+      name TEXT NOT NULL,
+      head_revision_id TEXT,
+      working_version INTEGER NOT NULL CHECK (working_version >= 0),
+      schema_version INTEGER NOT NULL CHECK (schema_version > 0),
+      semantic_json TEXT NOT NULL CHECK (json_valid(semantic_json)),
+      presentation_json TEXT NOT NULL CHECK (json_valid(presentation_json)),
+      UNIQUE (project_id, name)
+    ) STRICT;
+    CREATE TABLE local_preferences (
+      singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+      preferences_json TEXT NOT NULL CHECK (json_valid(preferences_json))
+    ) STRICT;
+    INSERT INTO local_preferences VALUES (1, '{"showArchived":false}');
+  `,
+  `
+    CREATE TABLE command_receipts (
+      branch_id TEXT NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+      command_id TEXT NOT NULL,
+      request_hash TEXT NOT NULL,
+      outcome TEXT NOT NULL CHECK (json_valid(outcome)),
+      working_version INTEGER NOT NULL CHECK (working_version > 0),
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (branch_id, command_id),
+      UNIQUE (branch_id, working_version)
+    ) STRICT;
+    CREATE INDEX command_receipts_expiry ON command_receipts(created_at);
+    CREATE TABLE undo_entries (
+      branch_id TEXT NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+      position INTEGER NOT NULL CHECK (position > 0),
+      before_json TEXT NOT NULL CHECK (json_valid(before_json)),
+      after_json TEXT NOT NULL CHECK (json_valid(after_json)),
+      summary TEXT NOT NULL,
+      undone INTEGER NOT NULL CHECK (undone IN (0, 1)),
+      PRIMARY KEY (branch_id, position)
+    ) STRICT;
+  `,
+  `
+    CREATE TABLE catalog_definitions (
+      id TEXT NOT NULL,
+      version TEXT NOT NULL,
+      hash TEXT NOT NULL CHECK (length(hash) = 64),
+      definition_json TEXT NOT NULL CHECK (json_valid(definition_json)),
+      PRIMARY KEY (id, version)
+    ) STRICT;
+  `,
+];
+
+function checkDatabase(db: Database.Database) {
+  const violations = db.pragma("foreign_key_check");
+  if (db.pragma("quick_check", { simple: true }) !== "ok" || !Array.isArray(violations) || violations.length > 0) {
+    throw new Error("SQLite integrity check failed.");
+  }
+}
+
+async function backupBeforeUpgrade(file: string, directory: string, version: number) {
+  const backups = join(directory, "backups");
+  await mkdir(backups, { recursive: true, mode: 0o700 });
+  const base = `before-v${version + 1}-${randomUUID()}`;
+  const temporary = join(backups, `${base}.partial.sqlite`);
+  const source = new Database(file, { readonly: true, fileMustExist: true });
+  try {
+    source.pragma("foreign_keys = ON");
+    await source.backup(temporary);
+  } finally {
+    source.close();
+  }
+  await rename(temporary, join(backups, `${base}.sqlite`));
+}
+
+export async function migrateDatabase(db: Database.Database, file: string, directory: string) {
+  // Hold the writer reservation across the backup so it includes the final
+  // committed data before migration. The separate backup connection only reads.
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const version = db.pragma("user_version", { simple: true });
+    const identity = db.pragma("application_id", { simple: true });
+    if (typeof version !== "number" || version < 0 || version > migrations.length) {
+      throw new Error("Unsupported SQLite schema version.");
+    }
+    if (version === 0) {
+      if (identity !== 0 || db.prepare("SELECT 1 FROM sqlite_schema LIMIT 1").get()) {
+        throw new Error("Refusing to initialize an unrecognized SQLite database.");
+      }
+    } else {
+      if (identity !== applicationId) throw new Error("Unrecognized SQLite application ID.");
+      const applied = db.prepare<[], { version: number }>(
+        "SELECT version FROM schema_migrations ORDER BY version",
+      ).all();
+      if (applied.length !== version || applied.some((entry, index) => entry.version !== index + 1)) {
+        throw new Error("SQLite migration ledger does not match the schema version.");
+      }
+    }
+
+    checkDatabase(db);
+    if (version > 0 && version < migrations.length) await backupBeforeUpgrade(file, directory, version);
+
+    const record = (nextVersion: number) => db.prepare(
+      "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+    ).run(nextVersion, new Date().toISOString());
+    for (const [index, migration] of migrations.entries()) {
+      if (index < version) continue;
+      db.exec(migration);
+      record(index + 1);
+      db.pragma(`user_version = ${index + 1}`);
+    }
+    if (version === 0) db.pragma(`application_id = ${applicationId}`);
+    if (version < migrations.length) checkDatabase(db);
+    db.exec("COMMIT");
+  } catch (error) {
+    if (db.inTransaction) db.exec("ROLLBACK");
+    throw error;
+  }
+}

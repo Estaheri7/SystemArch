@@ -1,0 +1,89 @@
+import { z } from "zod";
+
+import { entityIdSchema, definitionRefSchema, entityRefSchema } from "./identity.js";
+import { interfaceSchema, relationshipSchema, vocabularySchema } from "./link-schema.js";
+import { pinSchema, propertyValuesSchema } from "./definitions.js";
+
+export { entityIdSchema, definitionRefSchema, entityRefSchema } from "./identity.js";
+
+export const maxComponents = 2_000;
+export const maxNestedScopes = 12;
+export const maxViews = 100;
+
+export const nameSchema = z.string().min(1).max(256).refine((value) => value.trim().length > 0, {
+  message: "Name must contain a non-whitespace character.",
+});
+
+export const scopeDescriptionSchema = z.string().max(65_536).refine(
+  (value) => new TextEncoder().encode(value).length <= 65_536,
+  "Description must use at most 64 KiB of UTF-8.",
+);
+
+export const scopeSchema = z.strictObject({
+  id: entityIdSchema,
+  ownerComponentId: entityIdSchema.nullable(),
+  name: nameSchema,
+  description: scopeDescriptionSchema.optional(),
+}).readonly();
+
+export const componentSchema = z.strictObject({
+  id: entityIdSchema,
+  scopeId: entityIdSchema,
+  definitionRef: definitionRefSchema,
+  name: nameSchema,
+  values: propertyValuesSchema.optional(),
+}).readonly();
+
+function entityMap<T extends z.ZodType>(entity: T, limit: number) {
+  return z.unknown().superRefine((input, ctx) => {
+    if (input === null || typeof input !== "object") return;
+    const keys = Object.keys(input);
+    if (keys.length > limit) {
+      ctx.addIssue({ code: "custom", message: `This map allows at most ${limit} entities.` });
+    }
+    // Zod's record parser skips this key before validating record keys.
+    if (Object.hasOwn(input, "__proto__")) {
+      ctx.addIssue({ code: "custom", path: ["__proto__"], message: "Reserved entity map key." });
+    }
+  }).pipe(z.record(entityIdSchema, entity)).readonly();
+}
+
+export const pointSchema = z.strictObject({
+  x: z.number().min(-1_000_000).max(1_000_000),
+  y: z.number().min(-1_000_000).max(1_000_000),
+});
+
+const structuralViewSchema = z.strictObject({
+  id: entityIdSchema,
+  scopeId: entityIdSchema,
+  kind: z.literal("structural"),
+  name: nameSchema,
+  layoutByEntityId: entityMap(pointSchema, maxComponents),
+  routeByRelationshipId: entityMap(z.strictObject({
+    style: z.enum(["straight", "orthogonal", "curved"]),
+    waypoints: z.array(pointSchema).max(100),
+  }), 10_000).optional(),
+});
+
+export const documentSchema = z.strictObject({
+  schemaVersion: z.literal(1),
+  semantic: z.strictObject({
+    rootScopeId: entityIdSchema,
+    scopes: entityMap(scopeSchema, maxComponents + 1),
+    components: entityMap(componentSchema, maxComponents),
+    interfaces: entityMap(interfaceSchema, maxComponents * 64).optional(),
+    relationships: entityMap(relationshipSchema, 10_000).optional(),
+    relationshipKinds: entityMap(vocabularySchema, 1_000).optional(),
+    definitions: z.array(pinSchema).max(1000).optional(),
+  }).readonly(),
+  presentation: z.strictObject({ views: entityMap(structuralViewSchema, maxViews).optional() }).readonly(),
+}).readonly();
+
+export type EntityId = z.infer<typeof entityIdSchema>;
+export type EntityRef = z.infer<typeof entityRefSchema>;
+export type DefinitionRef = z.infer<typeof definitionRefSchema>;
+export type Scope = z.infer<typeof scopeSchema>;
+export type Component = z.infer<typeof componentSchema>;
+export type ArchitectureDocument = z.infer<typeof documentSchema>;
+
+export type StructuralView = z.infer<typeof structuralViewSchema>;

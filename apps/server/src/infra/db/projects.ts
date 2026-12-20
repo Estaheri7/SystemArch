@@ -1,0 +1,116 @@
+import { randomUUID } from "node:crypto";
+import { canonicalJson, createEmptyDocument, duplicateDocument } from "@systemarch/domain";
+import type { ArchitectureDocument } from "@systemarch/domain";
+import { branchListSchema, preferencesSchema, projectMetadataSchema, projectSchema } from "@systemarch/local-http";
+import type { Branch, Preferences, Project, ProjectMetadata } from "@systemarch/local-http";
+import type Database from "better-sqlite3";
+
+import { ProjectProblem } from "./project-problem.js";
+import { maxStateBytes, workingBranches } from "./working-branches.js";
+
+interface ProjectRow {
+  id: string;
+  metadata_json: string;
+  meta_version: number;
+}
+export function projectRepository(db: Database.Database, resolve: Parameters<typeof workingBranches>[1]) {
+  const projects = db.prepare<[], ProjectRow>(
+    "SELECT id, metadata_json, meta_version FROM projects ORDER BY id",
+  );
+  const project = db.prepare<[string], ProjectRow>(
+    "SELECT id, metadata_json, meta_version FROM projects WHERE id = ?",
+  );
+  const branches = db.prepare<[string], Branch>(
+    "SELECT id, project_id AS projectId, name, working_version AS workingVersion FROM branches WHERE project_id = ? ORDER BY name",
+  );
+  const working = workingBranches(db, resolve);
+  const addProject = db.prepare("INSERT INTO projects (id, metadata_json, meta_version) VALUES (?, ?, 0)");
+  const addMain = db.prepare(`
+    INSERT INTO branches (id, project_id, name, working_version, schema_version, semantic_json, presentation_json)
+    VALUES (?, ?, 'main', 0, ?, ?, ?)
+  `);
+  const updateProject = db.prepare(
+    "UPDATE projects SET metadata_json = ?, meta_version = meta_version + 1 WHERE id = ? AND meta_version = ?",
+  );
+  const getPreferences = db.prepare<[], { preferences_json: string }>(
+    "SELECT preferences_json FROM local_preferences WHERE singleton = 1",
+  );
+  const setPreferences = db.prepare("UPDATE local_preferences SET preferences_json = ? WHERE singleton = 1");
+
+  function decode(row: ProjectRow): Project {
+    const metadata = projectMetadataSchema.parse(JSON.parse(row.metadata_json));
+    return projectSchema.parse({ ...metadata, id: row.id, metaVersion: row.meta_version });
+  }
+
+  function get(id: string): Project {
+    const row = project.get(id);
+    if (!row) throw new ProjectProblem(404, "project_not_found", "This project could not be found.");
+    return decode(row);
+  }
+
+  function expectVersion(id: string, version: number): Project {
+    const current = get(id);
+    if (current.metaVersion !== version) {
+      throw new ProjectProblem(409, "metadata_conflict", "This project changed. Reload it before trying again.");
+    }
+    return current;
+  }
+
+  function insert(name: string, description: string, document: ArchitectureDocument): Project {
+    const now = new Date().toISOString();
+    const id = randomUUID();
+    const metadata = projectMetadataSchema.parse({ name, description, createdAt: now, updatedAt: now, archived: false });
+    const semantic = canonicalJson(document.semantic);
+    const presentation = canonicalJson(document.presentation);
+    if (Buffer.byteLength(semantic) + Buffer.byteLength(presentation) > maxStateBytes) {
+      throw new ProjectProblem(413, "state_too_large", "The new branch would exceed the working state limit.");
+    }
+    addProject.run(id, canonicalJson(metadata));
+    addMain.run(randomUUID(), id, document.schemaVersion, semantic, presentation);
+    return { ...metadata, id, metaVersion: 0 };
+  }
+
+  const create = db.transaction((name: string, description: string) =>
+    insert(name, description, createEmptyDocument(randomUUID())));
+  const change = db.transaction((id: string, version: number, changes: Partial<Pick<ProjectMetadata, "name" | "archived">>) => {
+    const { id: projectId, metaVersion, ...metadata } = expectVersion(id, version);
+    const updated = projectMetadataSchema.parse({ ...metadata, ...changes, updatedAt: new Date().toISOString() });
+    updateProject.run(canonicalJson(updated), projectId, metaVersion);
+    return { ...updated, id: projectId, metaVersion: metaVersion + 1 };
+  });
+  const duplicate = db.transaction((id: string, version: number, name: string) => {
+    const source = expectVersion(id, version);
+    const main = branchListSchema.parse(branches.all(id)).find((branch) => branch.name === "main");
+    if (!main) throw new ProjectProblem(500, "missing_main_branch", "The project's main branch is unavailable.");
+    return insert(name, source.description, duplicateDocument(working.readState(id, main.id).state, randomUUID));
+  });
+  const writePreferences = db.transaction((preferences: Preferences) => {
+    if (!setPreferences.run(canonicalJson(preferences)).changes) {
+      throw new ProjectProblem(500, "preferences_unavailable", "Local preferences could not be saved.");
+    }
+    return preferences;
+  });
+
+  return {
+    list: () => projects.all().map(decode).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id)),
+    get,
+    create: create.immediate,
+    change: change.immediate,
+    duplicate: duplicate.immediate,
+    branches: (id: string) => {
+      get(id);
+      return branchListSchema.parse(branches.all(id));
+    },
+    readState: working.readState,
+    scopeDeletionPreview: working.scopeDeletionPreview,
+    executeCommand: working.execute,
+    getPreferences: () => {
+      const row = getPreferences.get();
+      if (!row) throw new ProjectProblem(500, "preferences_unavailable", "Local preferences could not be read.");
+      return preferencesSchema.parse(JSON.parse(row.preferences_json));
+    },
+    setPreferences: writePreferences.immediate,
+  };
+}
+
+export type ProjectRepository = ReturnType<typeof projectRepository>;

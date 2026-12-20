@@ -1,0 +1,133 @@
+import { reduceView, viewPayloads } from "./views.js";
+import { previewScopeDelete, reduceScope, scopePayloads } from "./scopes.js";
+import type { EditResult } from "./edit-result.js";
+import { linkPayloads, reduceLink } from "./links.js";
+import { reduceStructural, structuralPayloads } from "./components.js";
+import { z } from "zod";
+import { entityIdSchema, nameSchema, scopeDescriptionSchema } from "./schema.js";
+import type { ArchitectureDocument, EntityRef } from "./schema.js";
+
+const envelope = { commandId: entityIdSchema, expectedWorkingVersion: z.int().nonnegative() };
+const updateScopePayload = z.strictObject({
+  id: entityIdSchema,
+  name: nameSchema.optional(),
+  description: scopeDescriptionSchema.nullable().optional(),
+}).refine(({ name, description }) => name !== undefined || description !== undefined, {
+  message: "Supply a name or description change.",
+});
+
+export const branchCommandSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ ...envelope, kind: z.literal("scope.update"), payload: updateScopePayload }),
+  z.strictObject({ ...envelope, kind: z.literal("view.open"), payload: viewPayloads["view.open"] }),
+  z.strictObject({ ...envelope, kind: z.literal("view.create"), payload: viewPayloads["view.create"] }),
+  z.strictObject({ ...envelope, kind: z.literal("view.rename"), payload: viewPayloads["view.rename"] }),
+  z.strictObject({ ...envelope, kind: z.literal("view.duplicate"), payload: viewPayloads["view.duplicate"] }),
+  z.strictObject({ ...envelope, kind: z.literal("view.delete"), payload: viewPayloads["view.delete"] }),
+  z.strictObject({ ...envelope, kind: z.literal("view.reveal"), payload: viewPayloads["view.reveal"] }),
+  z.strictObject({ ...envelope, kind: z.literal("scope.createInterior"), payload: scopePayloads["scope.createInterior"] }),
+  z.strictObject({ ...envelope, kind: z.literal("scope.delete"), payload: scopePayloads["scope.delete"] }),
+  z.strictObject({ ...envelope, kind: z.literal("component.create"), payload: structuralPayloads["component.create"] }),
+  z.strictObject({ ...envelope, kind: z.literal("component.update"), payload: structuralPayloads["component.update"] }),
+  z.strictObject({ ...envelope, kind: z.literal("component.move"), payload: structuralPayloads["component.move"] }),
+  z.strictObject({ ...envelope, kind: z.literal("component.delete"), payload: structuralPayloads["component.delete"] }),
+  z.strictObject({ ...envelope, kind: z.literal("interface.create"), payload: linkPayloads["interface.create"] }),
+  z.strictObject({ ...envelope, kind: z.literal("interface.update"), payload: linkPayloads["interface.update"] }),
+  z.strictObject({ ...envelope, kind: z.literal("interface.delete"), payload: linkPayloads["interface.delete"] }),
+  z.strictObject({ ...envelope, kind: z.literal("relationship.create"), payload: linkPayloads["relationship.create"] }),
+  z.strictObject({ ...envelope, kind: z.literal("relationship.update"), payload: linkPayloads["relationship.update"] }),
+  z.strictObject({ ...envelope, kind: z.literal("relationship.delete"), payload: linkPayloads["relationship.delete"] }),
+  z.strictObject({ ...envelope, kind: z.literal("relationship-kind.create"), payload: linkPayloads["relationship-kind.create"] }),
+  z.strictObject({ ...envelope, kind: z.literal("undo"), payload: z.strictObject({}) }),
+  z.strictObject({ ...envelope, kind: z.literal("redo"), payload: z.strictObject({}) }),
+]);
+
+export type BranchCommand = z.infer<typeof branchCommandSchema>;
+export type EditCommand = Exclude<BranchCommand, { kind: "undo" | "redo" }>;
+type EditReducers = {
+  [Kind in "scope.update"]: (
+    document: ArchitectureDocument, command: Extract<EditCommand, { kind: Kind }>,
+  ) => EditResult;
+};
+
+const editReducers: EditReducers = {
+  "scope.update": (document, { payload }) => {
+    const scope = document.semantic.scopes[payload.id];
+    if (!scope) return { ok: false, code: "scope_not_found", message: "The scope no longer exists." };
+
+    const { description, ...base } = scope;
+    const updatedDescription = payload.description === undefined ? description : payload.description;
+    const updatedScope = {
+      ...base,
+      name: payload.name ?? scope.name,
+      ...(updatedDescription == null ? {} : { description: updatedDescription }),
+    };
+    return {
+      ok: true,
+      document: {
+        ...document,
+        semantic: {
+          ...document.semantic,
+          scopes: { ...document.semantic.scopes, [scope.id]: updatedScope },
+        },
+      },
+      summary: "Update scope",
+    };
+  },
+};
+
+export function reduceEdit(document: ArchitectureDocument, command: EditCommand,
+  resolve: Parameters<typeof reduceStructural>[2], newId: () => string,
+): EditResult {
+  switch (command.kind) {
+    case "scope.update": return editReducers[command.kind](document, command);
+    case "view.open":
+    case "view.create":
+    case "view.rename":
+    case "view.duplicate":
+    case "view.delete":
+    case "view.reveal":
+      return reduceView(document, command);
+    case "scope.createInterior":
+    case "scope.delete":
+      return reduceScope(document, command);
+    case "interface.create":
+    case "interface.update":
+    case "interface.delete":
+    case "relationship.create":
+    case "relationship.update":
+    case "relationship.delete":
+    case "relationship-kind.create":
+      return reduceLink(document, command);
+    default: return reduceStructural(document, command, resolve, newId);
+  }
+}
+
+export type DeleteDependency =
+  | { kind: "root_scope" }
+  | { kind: "containing_scope" | "scope_owner" | "scope_reference"; ref: EntityRef }
+  | { kind: "scope_view"; id: string };
+
+export function previewDelete(document: ArchitectureDocument, target: EntityRef) {
+  const { rootScopeId, scopes, components } = document.semantic;
+  const dependencies: DeleteDependency[] = [];
+  if (target.kind === "scope") {
+    const plan = previewScopeDelete(document, target.id);
+    if (!plan) return { exists: false, dependencies };
+    if (target.id === rootScopeId) dependencies.push({ kind: "root_scope" });
+    for (const component of plan.components) {
+      dependencies.push({ kind: "containing_scope", ref: { kind: "component", id: component.id } });
+    }
+    for (const component of plan.references) {
+      dependencies.push({ kind: "scope_reference", ref: { kind: "component", id: component.id } });
+    }
+    for (const view of plan.views) dependencies.push({ kind: "scope_view", id: view.id });
+  } else {
+    if (!Object.hasOwn(components, target.id)) return { exists: false, dependencies };
+    for (const scope of Object.values(scopes)) {
+      if (scope.ownerComponentId === target.id) {
+        dependencies.push({ kind: "scope_owner", ref: { kind: "scope", id: scope.id } });
+      }
+    }
+  }
+  return { exists: true, dependencies };
+}

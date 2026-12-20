@@ -1,0 +1,134 @@
+import { z } from "zod";
+import { definitionKey, propertyMatches, propertyReferences, propertyValuesSchema } from "./definitions.js";
+import type { DefinitionPin, PropertyValues } from "./definitions.js";
+import { definitionRefSchema, entityIdSchema, nameSchema, pointSchema } from "./schema.js";
+import type { ArchitectureDocument } from "./schema.js";
+
+export const structuralPayloads = {
+  "component.create": z.strictObject({
+    id: entityIdSchema, scopeId: entityIdSchema, viewId: entityIdSchema,
+    definitionRef: definitionRefSchema, position: pointSchema,
+  }),
+  "component.update": z.strictObject({ id: entityIdSchema, name: nameSchema, values: propertyValuesSchema }),
+  "component.move": z.strictObject({ id: entityIdSchema, viewId: entityIdSchema, position: pointSchema }),
+  "component.delete": z.strictObject({ id: entityIdSchema }),
+};
+
+type StructuralCommand = {
+  [K in keyof typeof structuralPayloads]: { kind: K; payload: z.infer<typeof structuralPayloads[K]> }
+}[keyof typeof structuralPayloads];
+
+export function componentBlockers(document: ArchitectureDocument, id: string) {
+  const { components, scopes } = document.semantic;
+  return [
+    ...Object.values(document.semantic.relationships ?? {})
+      .filter(({ source, target }) => source.componentId === id || target.componentId === id)
+      .map((edge) => `Relationship “${edge.label || edge.kind}” (${edge.id})`),
+    ...Object.values(scopes).filter((scope) => scope.ownerComponentId === id)
+      .map((scope) => `Owns scope “${scope.name}”`),
+    ...Object.values(components).filter((component) => component.id !== id &&
+      Object.values(component.values ?? {}).some((value) =>
+        propertyReferences(value).some((ref) => ref.kind === "component" && ref.id === id)))
+      .map((component) => `Referenced by “${component.name}”`),
+  ];
+}
+
+const failure = (code: string, message: string) => ({ ok: false as const, code, message });
+
+export function reduceStructural(
+  document: ArchitectureDocument, command: StructuralCommand,
+  resolve: (ref: z.infer<typeof definitionRefSchema>) => DefinitionPin | undefined,
+  newId: () => string,
+) {
+  const { semantic, presentation } = document;
+  const { components } = semantic;
+  const { payload } = command;
+  const views = presentation.views ?? {};
+  const success = (next: ArchitectureDocument, summary: string) => ({ ok: true as const, document: next, summary });
+
+  if (command.kind === "component.create") {
+    const { id, scopeId, viewId, definitionRef, position } = command.payload;
+    const view = views[viewId];
+    if (!view || view.scopeId !== scopeId || !semantic.scopes[scopeId]) {
+      return failure("view_not_found", "Open the saved structural view before adding a component.");
+    }
+    if (components[id]) return failure("duplicate_component", "A component already uses this ID.");
+    const definitions = semantic.definitions ?? [];
+    const key = definitionKey(definitionRef.definitionId, definitionRef.version);
+    const existing = definitions.find(({ definition }) => definitionKey(definition.id, definition.version) === key);
+    const pin = existing ?? resolve(definitionRef);
+    if (!pin) return failure("definition_not_found", "This definition version is unavailable.");
+    const definition = pin.definition;
+    const values: PropertyValues = {};
+    for (const property of definition.properties) {
+      if (property.default !== undefined) values[property.key] = property.default;
+    }
+    const interfaces = { ...semantic.interfaces };
+    for (const template of definition.defaultInterfaces) {
+      const interfaceId = newId();
+      if (interfaces[interfaceId]) return failure("duplicate_interface", "An interface already uses this ID.");
+      interfaces[interfaceId] = {
+        id: interfaceId, ownerComponentId: id, templateKey: template.key,
+        name: template.label, direction: template.direction, protocol: template.protocol,
+      };
+    }
+    return success({
+      ...document,
+      semantic: { ...semantic, definitions: existing ? definitions : [...definitions, pin], interfaces,
+        components: { ...components, [id]: { id, scopeId, name: definition.name, definitionRef, values } } },
+      presentation: { ...presentation, views: { ...views, [view.id]: {
+        ...view, layoutByEntityId: { ...view.layoutByEntityId, [id]: position },
+      } } },
+    }, "Add component");
+  }
+
+  const component = components[payload.id];
+  if (!component) return failure("component_not_found", "This component no longer exists.");
+  if (command.kind === "component.update") {
+    const { name, values } = command.payload;
+    const definition = semantic.definitions?.find(({ definition }) =>
+      definition.id === component.definitionRef.definitionId && definition.version === component.definitionRef.version)?.definition;
+    const properties = new Map(definition?.properties.map((property) => [property.key, property]));
+    for (const [key, value] of Object.entries(values)) {
+      const property = properties.get(key);
+      if (!property || !propertyMatches(property, value)) {
+        return failure("invalid_property", `Invalid value for ${property?.label ?? key}.`);
+      }
+    }
+    for (const property of properties.values()) {
+      if (property.required && !Object.hasOwn(values, property.key)) {
+        return failure("invalid_property", `${property.label} is required.`);
+      }
+    }
+    return success({ ...document, semantic: {
+      ...semantic, components: { ...components, [component.id]: { ...component, name, ...(definition && { values }) } },
+    } }, "Update component");
+  }
+  if (command.kind === "component.move") {
+    const { viewId, position } = command.payload;
+    const view = views[viewId];
+    if (!view || view.scopeId !== component.scopeId) {
+      return failure("view_not_found", "This component is outside the structural view.");
+    }
+    return success({ ...document, presentation: { views: {
+      [view.id]: { ...view, layoutByEntityId: { ...view.layoutByEntityId, [component.id]: position } },
+    } } }, "Move component");
+  }
+
+  const blockers = componentBlockers(document, component.id);
+  if (blockers.length) return failure("component_referenced", "This component is still referenced. Review its delete preview.");
+  const remaining = { ...components };
+  delete remaining[component.id];
+  const interfaces = Object.fromEntries(Object.entries(semantic.interfaces ?? {})
+    .filter(([, entry]) => entry.ownerComponentId !== component.id));
+  const nextViews = { ...views };
+  for (const view of Object.values(views)) {
+    if (!Object.hasOwn(view.layoutByEntityId, component.id)) continue;
+    const layout = { ...view.layoutByEntityId };
+    delete layout[component.id];
+    nextViews[view.id] = { ...view, layoutByEntityId: layout };
+  }
+  return success({ ...document, semantic: { ...semantic, components: remaining, interfaces },
+    presentation: presentation.views ? { ...presentation, views: nextViews } : presentation,
+  }, "Delete component");
+}
