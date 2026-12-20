@@ -296,7 +296,7 @@
   font-size: .81rem; cursor: pointer; transition: background .12s,border-color .12s;
 }
 .workbenchPage button:not(:disabled):hover { background: #385362; border-color: #75b8b2; }
-.workbenchPage button:disabled { opacity: .48; cursor: default; }
+.workbenchPage button:disabled { opacity:1; color:#a0b4bc; cursor:not-allowed; }
 .workbenchPage button[aria-pressed=true], .workbenchPage button[aria-expanded=true] { color: var(--wb-active); background: #174347; border-color: #4b9b93; outline: none; }
 .workbenchPage button:focus-visible, .workbenchPage a:focus-visible, .workbenchPage input:focus-visible, .workbenchPage select:focus-visible, .workbenchPage textarea:focus-visible,.workbenchPage summary:focus-visible,.workbenchPage [tabindex]:focus-visible { outline: 2px solid #a7f2e6; outline-offset: 2px; }
 .workbenchPage input:not([type=checkbox]),.workbenchPage textarea,.workbenchPage select {
@@ -535,3 +535,27 @@
 /* Placement and overlap notices overlay the scene rather than resizing it. */
 .worldPanel .worldPlacement { position:absolute; z-index:3; top:78px; left:12px; right:12px; border:1px solid #6f9c96; border-radius:7px; box-shadow:0 4px 12px #11273266; }
 .worldOverlap { position:absolute; top:14px; right:14px; max-width:42%; margin:0!important; padding:7px 10px; color:#ffe3b1; background:#3a4245e8; border:1px solid #b89a6d; border-radius:6px; font-size:.72rem; pointer-events:none; }
+
+
+/* Canvas connection workflow: transient overlays never resize the workbench. */
+.quickConnect { position:absolute; z-index:11; width:min(320px,calc(100% - 16px)); max-height:calc(100% - 16px);
+  overflow:auto; padding:12px; color:var(--wb-text); border:1px solid #78b9ad; border-radius:9px;
+  background:#20343e; box-shadow:0 10px 32px #0f202acc; }
+.quickConnect[data-phase=pick] { top:12px; left:50%; transform:translateX(-50%); width:max-content;
+  max-width:calc(100% - 24px); display:flex; align-items:center; gap:9px; flex-wrap:wrap; }
+.quickConnect[data-phase=pick] > div { min-width:0; flex:1; overflow-wrap:anywhere; }
+.quickConnect small { display:block; font-size:.75rem; }
+.quickConnectForm { display:grid; gap:10px; }
+.quickConnectForm label { display:grid; gap:4px; }
+.quickConnectHeading { display:flex; justify-content:space-between; align-items:center; gap:8px; overflow-wrap:anywhere; }
+.quickConnectHeading button { padding:2px 8px; min-height:28px; flex:none; }
+.quickDirection { display:flex; gap:6px; }
+.quickDirection button { flex:1; }
+.quickConnectSummary { overflow-wrap:anywhere; padding:8px; background:#172a34; border:1px solid #496572; border-radius:5px; }
+.quickConnectNotices { font-size:.75rem; color:#f8d7a7; }
+.quickConnectNotices ul { margin:5px 0; }
+.worldCanvas[data-connecting=true] canvas,
+.structuralCanvas[data-connecting=true] :global(.react-flow__node) { cursor:crosshair; }
+.diagramNode[data-connection=origin],.diagramNode[data-connection=target] { outline:2px solid #9fffe9; outline-offset:3px; }
+.diagramWirePreview { position:absolute; height:0; border-top:2px dashed #9fffe9; transform-origin:0 0; pointer-events:none; z-index:5; }
+.diagramWirePreview::after { content:""; position:absolute; right:0; top:-5px; border-left:8px solid #9fffe9; border-top:4px solid transparent; border-bottom:4px solid transparent; }

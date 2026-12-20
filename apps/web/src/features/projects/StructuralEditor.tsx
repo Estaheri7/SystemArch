@@ -1,6 +1,6 @@
 import { CompositeCapture } from "./CompositeCapture.js";
 import { UpgradeEditor } from "./UpgradeEditor.js";
-import { Background, BackgroundVariant, BaseEdge, Handle, MarkerType, MiniMap, NodeChangeset, Position, ReactFlow, useNodesState } from "@xyflow/react";
+import { Background, BackgroundVariant, BaseEdge, Handle, MarkerType, MiniMap, NodeChangeset, Position, ReactFlow, useNodesState, ViewportPortal } from "@xyflow/react";
 import type { Edge, EdgeProps, Node, XYPosition, NodeProps, ReactFlowInstance, OnNodesChange } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { completeViewLayout, componentBlockers, nextStructuralPosition, propertyMatches, propertyValueSchema, scopePath } from "@systemarch/domain";
@@ -8,6 +8,8 @@ import type { ArchitectureDocument, Component, Definition, Property, PropertyVal
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PortEditor } from "./PortEditor.js";
 import { RelationshipEditor, relationshipName } from "./RelationshipEditor.js";
+import { QuickConnect, connectionRelationship, defaultConnectionPort, oppositeDirection } from "./QuickConnect.js";
+import type { ConnectionDraft, ConnectionGesture, ConnectionPoint } from "./QuickConnect.js";
 import { CatalogBrowser } from "./CatalogBrowser.js";
 import { InteriorAction, ScopeDeletion } from "./ScopeActions.js";
 import { ScopeBreadcrumb, ScopeNavigator } from "./ScopeNavigator.js";
@@ -31,6 +33,8 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
   const { scopes, rootScopeId } = document.semantic;
   const [placement,setPlacement] = useState<{viewId:string;name:string;category:string;definitionRef:DefinitionRef;values?:PropertyValues}>();
   const [catalogRevision,setCatalogRevision]=useState(0);
+  const [connection,setConnection]=useState<ConnectionDraft>();
+  const creatingConnection=useRef(false);
   const [leftPanel,setLeftPanel]=useState<"catalog"|"navigator">("catalog");
   const [rightPanel,setRightPanel]=useState<"component"|"links"|"groups">("component");
   const [viewMenu,setViewMenu]=useState(false);
@@ -66,6 +70,36 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
   const revealedId=revealed?.viewId===filterKey?revealed.id:undefined;
   const visible=useMemo(()=>visibleComponents(document,components,view,filters,revealedId),[document,components,view,filters,revealedId]);
   const multi=useMemo(()=>(multiSelection[scopeId]??[]).filter(id=>components.some(c=>c.id===id)),[multiSelection,scopeId,components]);
+  const activeConnection=build&&connection&&view&&connection.viewId===view.id&&visible.some(c=>c.id===connection.originId)&&
+    (!connection.targetId||visible.some(c=>c.id===connection.targetId))?connection:undefined;
+  useEffect(()=>{if(connection&&!activeConnection)setConnection(undefined);},[connection,activeConnection]);
+  useEffect(()=>{
+    if(!activeConnection)return;
+    const key=(event:KeyboardEvent)=>{if(event.key==="Escape"){event.preventDefault();event.stopPropagation();setConnection(undefined);}};
+    window.document.addEventListener("keydown",key,true);
+    return ()=>window.document.removeEventListener("keydown",key,true);
+  },[activeConnection]);
+  function beginConnection(id:string,anchor?:ConnectionPoint) {
+    if(blocked||!view||!visible.some(c=>c.id===id)||creatingConnection.current)return;
+    setPlacement(undefined);setViewMenu(false);select(id);
+    setConnection({viewId:view.id,originId:id,phase:"source",direction:"out",kind:"calls",
+      originPort:defaultConnectionPort(document,id,"out"),targetPort:"",anchor});
+  }
+  function pickConnectionTarget(id:string,anchor:ConnectionPoint) {
+    if(blocked||activeConnection?.phase!=="pick"||!visible.some(c=>c.id===id)||id===activeConnection.originId)return;
+    setConnection({...activeConnection,phase:"target",targetId:id,anchor,
+      targetPort:defaultConnectionPort(document,id,oppositeDirection(activeConnection.direction))});
+  }
+  async function createConnection() {
+    if(blocked||creatingConnection.current||activeConnection?.phase!=="target")return;
+    const fields=connectionRelationship(document,activeConnection);if(!fields)return;
+    const id=crypto.randomUUID();
+    creatingConnection.current=true;setConnection(undefined);
+    try {
+      const result=await dispatch({kind:"relationship.create",payload:{id,...fields}});
+      if(result?.state.semantic.relationships?.[id])selectEdge(id);
+    } finally {creatingConnection.current=false;}
+  }
   const setMulti=(ids:string[])=>setMultiSelection(prev=>({...prev,[scopeId]:ids}));
   const changeFilters=(f:Filters)=>{setRevealed(undefined);setFilterChoices(prev=>({...prev,[filterKey]:f}));localSet("systemarch.filters."+filterKey,f);};
   const revealSearch=(c:Component)=>{
@@ -94,7 +128,7 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
     return !!(await dispatch({kind:"view.layout",payload:{id:view.id,placements:[{componentId:id,position}]}}));
   };
   function enter(id: string) {
-    setPlacement(undefined);setViewMenu(false);
+    setPlacement(undefined);setConnection(undefined);setViewMenu(false);
     // Entering a just-created scope may precede the next render with its saved state.
     if (!scopes[id]) {
       setTrail([...scopePath(document, scopeId).map((entry) => entry.id), id]);
@@ -117,7 +151,7 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
   }
 
   if (!scope) return null;
-  const chooseView=(id:string|null)=>{setPlacement(undefined);setViewChoices(previous=>({...previous,[scopeId]:id}));setViewMenu(false);};
+  const chooseView=(id:string|null)=>{setPlacement(undefined);setConnection(undefined);setViewChoices(previous=>({...previous,[scopeId]:id}));setViewMenu(false);};
   const openKind=async(kind:View["kind"])=>{
     const saved=view?.kind===kind?view:scopedViews.find(v=>v.kind===kind);
     if(saved){chooseView(saved.id);return;}
@@ -141,6 +175,7 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
           <div hidden={leftPanel!=="catalog"}>
             <CatalogBrowser key={catalogRevision} placementMode={view?.kind==="world"} editable={build} disabled={blocked||!view} onAdd={view ? async ({definition:entry},values)=>{
               if(blocked)return;
+              setConnection(undefined);
               if(view.kind==="world"){setPlacement({viewId:view.id,name:entry.name,category:entry.category,definitionRef:{definitionId:entry.id,version:entry.version},values});return;}
               const id=crypto.randomUUID();
               const result=await dispatch({kind:"component.create",payload:{id,scopeId:view.scopeId,viewId:view.id,position:nextStructuralPosition(view.layoutByEntityId),definitionRef:{definitionId:entry.id,version:entry.version},values}});
@@ -180,12 +215,12 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
         <div className={styles.canvasArea}>
           {view?.kind==="world" ? <WorldCanvas key={view.id} view={view} components={visible} document={document} groups={groups} multi={multi} focusRequest={focusRequest}
             selectedId={selectedId} select={(id,additive)=>{select(id);if(additive)setMulti(multi.includes(id)?multi.filter(value=>value!==id):[...multi,id]);}}
-            enter={enterComponent} build={build} editable={!blocked} workingVersion={working.workingVersion} placement={activePlacement} place={placeWorld} move={moveWorld} cancel={()=>setPlacement(undefined)} links={worldLinks} selectedEdge={openedEdge}
+            enter={enterComponent} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} build={build} editable={!blocked} workingVersion={working.workingVersion} placement={activePlacement} place={placeWorld} move={moveWorld} cancel={()=>{setPlacement(undefined);setConnection(undefined);}} links={worldLinks} selectedEdge={openedEdge}
             fallback={<StructuralCanvas view={{...view,kind:"structural",layoutByEntityId:Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id,p])=>[id,{x:p.x*210,y:p.y*95}]))}}
               components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId} select={select} document={document} openedEdge={openedEdge}
-              selectEdge={selectEdge} enter={enterComponent} build={false} blocked={true} workingVersion={working.workingVersion} move={async()=>undefined}/>}
+              selectEdge={selectEdge} enter={enterComponent} build={build} blocked={true} layoutReadOnly connectionBlocked={blocked} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} workingVersion={working.workingVersion} move={async()=>undefined}/>}
             /> : view?.kind==="structural" ? <StructuralCanvas key={view.id} view={view} components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId}
-              select={select} document={document} openedEdge={openedEdge} selectEdge={selectEdge} enter={enterComponent} build={build} blocked={blocked} workingVersion={working.workingVersion}
+              select={select} document={document} openedEdge={openedEdge} selectEdge={selectEdge} enter={enterComponent} build={build} blocked={blocked} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} workingVersion={working.workingVersion}
               move={(id,position)=>dispatch({kind:"component.move",payload:{id,viewId:view.id,position}})}/>
             : <div className={styles.emptyStage}>
                 <div className={styles.emptyIsland} aria-hidden="true"/>
@@ -197,6 +232,8 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
                 </div>
                 {mode==="explore"&&!scopedViews.length&&<p>Switch to Build to create a view.</p>}
               </div>}
+          {activeConnection&&<QuickConnect document={document} draft={activeConnection} change={setConnection}
+            cancel={()=>setConnection(undefined)} confirm={()=>void createConnection()} blocked={blocked} canPickTarget={visible.length>1}/>}
         </div>
         {(status.kind==="error"||status.kind==="conflict")&&<div className={styles.commandError} role="alert">
           <span>{status.message}</span>
@@ -204,8 +241,8 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
           {(status.kind==="conflict"||(status.kind==="error"&&status.retryable))&&<button type="button" onClick={()=>void commands.refresh()}>Load latest</button>}
         </div>}
         <div className={styles.sceneFooter}>
-          <button type="button" onClick={()=>{setPlacement(undefined);setRightPanel("component");}}>↖ Select</button>
-          <button type="button" disabled={blocked||components.length===0} onClick={()=>{setPlacement(undefined);selectEdge("new");}}>⇢ Connect</button>
+          <button type="button" onClick={()=>{setPlacement(undefined);setConnection(undefined);setRightPanel("component");}}>↖ Select</button>
+          <button type="button" aria-pressed={!!activeConnection} disabled={blocked||!view||visible.length===0} onClick={()=>{if(activeConnection){setConnection(undefined);return;}if(selected&&visible.some(c=>c.id===selected.id))beginConnection(selected.id);else {setPlacement(undefined);selectEdge("new");}}}>⇢ Connect</button>
           <button type="button" disabled={!selectedInterior} onClick={()=>selectedInterior&&enter(selectedInterior.id)}>↳ Enter component</button>
           <button type="button" disabled={!parentScope} onClick={()=>parentScope&&enter(parentScope)}>↑ Parent</button>
           <div className={styles.footerSpacer}/>
@@ -282,7 +319,7 @@ const edgeTypes = { offset: OffsetEdge };
 function GroupAnnotation({data}:NodeProps){return <div className={styles.groupAnnotation}>{String(data.label)}</div>;}
 const sides=[Position.Top,Position.Right,Position.Bottom,Position.Left] as const;
 function DiagramComponent({data,selected}:NodeProps){
-  return <div className={styles.diagramNode} data-category={String(data.category)} data-selected={selected}>
+  return <div className={styles.diagramNode} data-category={String(data.category)} data-selected={selected} data-connection={data.connection}>
     {sides.map(side=><span key={side}>
       <Handle type="source" id={`out-${side}`} position={side} isConnectable={false} className={styles.diagramHandle}/>
       <Handle type="target" id={`in-${side}`} position={side} isConnectable={false} className={styles.diagramTarget}/>
@@ -320,14 +357,18 @@ function reconcileDiagramNodes(previous:Node[],model:Node[],retainId?:string):No
   return next.length===previous.length&&next.every((node,index)=>node===previous[index])?previous:next;
 }
 
-function StructuralCanvas({ view, components, selectedId, select, build, blocked, workingVersion, move, document, openedEdge, selectEdge, enter, groups, multi, focusRequest }: {
+function StructuralCanvas({ view, components, selectedId, select, build, blocked, connectionBlocked=blocked, layoutReadOnly=false, connection, beginConnection, pickConnectionTarget, workingVersion, move, document, openedEdge, selectEdge, enter, groups, multi, focusRequest }: {
   view: StructuralView; components: Component[]; selectedId: string; select: (id: string) => void; build:boolean; blocked: boolean; workingVersion:number;
+  connectionBlocked?:boolean; layoutReadOnly?:boolean; connection?:ConnectionGesture;
+  beginConnection:(id:string,anchor?:ConnectionPoint)=>void; pickConnectionTarget:(id:string,anchor:ConnectionPoint)=>void;
   document: ArchitectureDocument; openedEdge: string; selectEdge: (id: string) => void;
   enter: (id:string)=>void; groups:Group[];multi:string[];focusRequest:number;
   move: (id: string, position: XYPosition) => ReturnType<Commands["dispatch"]>;
 }) {
   const instance=useRef<ReactFlowInstance<Node,Edge>|null>(null);
   const [initialized,setInitialized]=useState(false);
+  const [wirePointer,setWirePointer]=useState<XYPosition>();
+  useEffect(()=>{if(connection?.phase!=="pick")setWirePointer(undefined);},[connection?.phase]);
   const fitted=useRef(0);
   useEffect(()=>{if(focusRequest&&focusRequest!==fitted.current&&initialized&&selectedId){
     fitted.current=focusRequest;void instance.current?.fitView({nodes:[{id:selectedId}],maxZoom:1.5,padding:.4});
@@ -346,7 +387,7 @@ function StructuralCanvas({ view, components, selectedId, select, build, blocked
         width:184,height:70,initialWidth:184,initialHeight:70,
         data:{label:component.name,category:definition?.category??"Structure",
           subtitle:definition?.name!==component.name?definition?.name??"Component":definition?.category??"Component",
-          interior:interiors.has(component.id)},selected:component.id===selectedId,
+          interior:interiors.has(component.id),connection:connection?.originId===component.id?"origin":connection?.targetId===component.id?"target":undefined},selected:component.id===selectedId,
         className:multi.includes(component.id)?styles.multiSelected:undefined}];
     });
     const annotations:Node[]=groups.flatMap(g=>{
@@ -358,7 +399,7 @@ function StructuralCanvas({ view, components, selectedId, select, build, blocked
         width:maxX-minX,height:maxY-minY,style:{pointerEvents:"none"},draggable:false,selectable:false,connectable:false,zIndex:-1}];
     });
     return [...annotations,...nodes];
-  },[components,view,document,groups,multi,selectedId]);
+  },[components,view,document,groups,multi,selectedId,connection?.originId,connection?.targetId]);
   const latestModel=useRef(modelNodes);latestModel.current=modelNodes;
   const [flowNodes,setFlowNodes,onNodesChange]=useNodesState(modelNodes);
   const handleNodesChange=useCallback<OnNodesChange<Node>>((changes)=>{
@@ -388,6 +429,11 @@ function StructuralCanvas({ view, components, selectedId, select, build, blocked
   const fitNodes=nodes.filter(n=>multi.length?multi.includes(n.id):n.id===selectedId);
   const visible = new Set(nodes.map(({ id }) => id));
   const positions=new Map(nodes.map(node=>[node.id,node.position]));
+  const center=(id:string|undefined)=>{const node=id&&nodes.find(n=>n.id===id);return node?{x:node.position.x+92,y:node.position.y+35}:undefined;};
+  const wireStart=center(connection?.originId);
+  const wireEnd=connection?.phase==="target"?center(connection.targetId):connection?.phase==="pick"?wirePointer:undefined;
+  const wire=wireStart&&wireEnd&&connection?(connection.direction==="out"?{from:wireStart,to:wireEnd}:{from:wireEnd,to:wireStart}):undefined;
+
   const allEdges = Object.values(document.semantic.relationships ?? {})
     .filter(({ source, target }) => visible.has(source.componentId) && visible.has(target.componentId));
   const pairKey = ({ source, target }: Relationship) => [source.componentId, target.componentId].sort().join("/");
@@ -416,14 +462,20 @@ function StructuralCanvas({ view, components, selectedId, select, build, blocked
   return (
     <section className={styles.diagramPanel} aria-label="Diagram">
       <div className={styles.diagramFrame}>
-      <div className={styles.structuralCanvas} aria-label="Structural canvas">
-        <ReactFlow nodes={flowNodes} onNodesChange={handleNodesChange} edges={edges} edgeTypes={edgeTypes} nodeTypes={nodeTypes} onInit={i=>{instance.current=i;setInitialized(true);}} fitView fitViewOptions={{maxZoom:1.15,padding:.20}} minZoom={.12} maxZoom={2.5} nodesDraggable={!blocked} nodesConnectable={false}
+      <div className={styles.structuralCanvas} aria-label="Structural canvas" data-connecting={connection?.phase==="pick"}
+        onPointerMove={event=>{if(connection?.phase==="pick"&&instance.current)setWirePointer(instance.current.screenToFlowPosition({x:event.clientX,y:event.clientY},{snapToGrid:false}));}}
+        onPointerLeave={()=>{if(connection?.phase==="pick")setWirePointer(undefined);}}>
+        <ReactFlow nodes={flowNodes} onNodesChange={handleNodesChange} edges={edges} edgeTypes={edgeTypes} nodeTypes={nodeTypes} onInit={i=>{instance.current=i;setInitialized(true);}} fitView fitViewOptions={{maxZoom:1.15,padding:.20}} minZoom={.12} maxZoom={2.5} nodesDraggable={!blocked&&!connection} nodesConnectable={false}
           deleteKeyCode={null} multiSelectionKeyCode={null} disableKeyboardA11y
-          onEdgeClick={(_event, edge) => selectEdge(edge.id)}
-          onNodeClick={(_event, node) => {if(node.type!=="groupAnnotation")select(node.id);}}
-          onNodeDoubleClick={(_event,node)=>enter(node.id)}
+          onEdgeClick={(_event, edge) => {if(!connection)selectEdge(edge.id);}}
+          onNodeContextMenu={(event,node)=>{if(node.type==="groupAnnotation")return;event.preventDefault();
+            if(!connectionBlocked)beginConnection(node.id,{x:event.clientX,y:event.clientY});}}
+          onNodeClick={(event,node) => {if(node.type==="groupAnnotation")return;
+            if(connection){if(connection.phase==="pick")pickConnectionTarget(node.id,{x:event.clientX,y:event.clientY});}
+            else select(node.id);}}
+          onNodeDoubleClick={(_event,node)=>{if(!connection)enter(node.id);}}
           onNodeDragStart={(_event,node)=>{
-            if(blocked||savingDrag.current)return;
+            if(blocked||connection||savingDrag.current)return;
             activeDrag.current=node.id;select(node.id);
           }}
           onNodeDragStop={async (_event,node)=>{
@@ -445,6 +497,9 @@ function StructuralCanvas({ view, components, selectedId, select, build, blocked
               pendingDrag.current=null;setFlowNodes(previous=>reconcileDiagramNodes(previous,latestModel.current));
             }finally{savingDrag.current=false;}
           }}>
+          {wire&&<ViewportPortal><div aria-hidden="true" className={styles.diagramWirePreview}
+            style={{left:wire.from.x,top:wire.from.y,width:Math.hypot(wire.to.x-wire.from.x,wire.to.y-wire.from.y),
+              transform:"rotate("+Math.atan2(wire.to.y-wire.from.y,wire.to.x-wire.from.x)+"rad)"}}/></ViewportPortal>}
           <Background variant={BackgroundVariant.Lines} gap={24} lineWidth={1} color="#3a5260" bgColor="#263a46" />
           <MiniMap pannable zoomable nodeColor={node=>node.selected?"#8ae6d3":node.type==="groupAnnotation"?"#47616d":"#779ba8"} nodeStrokeColor="#aac2c8" maskColor="#14232d99" bgColor="#1c303a" ariaLabel="Diagram overview" width={128} height={88} />
         </ReactFlow>
@@ -465,7 +520,7 @@ function StructuralCanvas({ view, components, selectedId, select, build, blocked
           </svg>{entry.label}
         </li>)}
       </ul>
-      <div className={styles.worldInstructions}>Wheel: zoom · Drag background: pan · {build?"Drag node: move":"Click: inspect"} · Double-click: enter interior</div>
+      <div className={styles.worldInstructions}>Wheel: zoom · Drag background: pan · {connection?"Click another component to connect":build?(layoutReadOnly?"Layout read-only · Right-click: connect":"Drag node: move · Right-click: connect"):"Click: inspect"} · Double-click: enter interior · Esc: cancel</div>
     </section>
   );
 }

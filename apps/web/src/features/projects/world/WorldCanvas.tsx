@@ -8,14 +8,16 @@ import type { WorldLink } from "./routes.js";
 import { routeLegend } from "./route-legend.js";
 import { localGet,localSet } from "../VisualManagement.js";
 import styles from "../projects.module.css";
+import type { ConnectionGesture, ConnectionPoint } from "../QuickConnect.js";
 
-export function WorldCanvas({view,components,document,selectedId,select,enter,fallback,build,editable,workingVersion,placement,place,move,cancel,links,selectedEdge,groups,multi,focusRequest}:{
+export function WorldCanvas({view,components,document,selectedId,select,enter,fallback,build,editable,workingVersion,placement,place,move,cancel,links,selectedEdge,groups,multi,focusRequest,connection,beginConnection,pickConnectionTarget}:{
   view:WorldView;components:Component[];document:ArchitectureDocument;selectedId:string;select:(id:string,additive?:boolean)=>void;enter:(id:string)=>void;fallback:ReactNode;
   build:boolean;editable:boolean;workingVersion:number;placement?:{name:string;category:string};place:(position:Point)=>void;move:(id:string,position:WorldPosition)=>Promise<boolean>;
+  connection?:ConnectionGesture;beginConnection:(id:string,point:ConnectionPoint)=>void;pickConnectionTarget:(id:string,point:ConnectionPoint)=>void;
   cancel:()=>void;links:WorldLink[];selectedEdge:string;groups:Group[];multi:string[];focusRequest:number;
 }) {
   const host=useRef<HTMLDivElement>(null), mini=useRef<HTMLCanvasElement>(null), adapter=useRef<WorldAdapter>(null);
-  const actions=useRef<Interaction>({select,move,place,cancel,enter});actions.current={select,move,place,cancel,enter};
+  const actions=useRef<Interaction>({select,move,place,cancel,enter,beginConnection,pickConnectionTarget});actions.current={select,move,place,cancel,enter,beginConnection,pickConnectionTarget};
   const [status,setStatus]=useState<"loading"|"ready"|"failed">("loading");
   const [snap,setSnap]=useState(()=>localGet("systemarch.world.snap",true,(v):v is boolean=>typeof v==="boolean"));
   const pins=new Map(document.semantic.definitions?.map(({definition})=>[`${definition.id}@${definition.version}`,definition]));
@@ -25,7 +27,7 @@ export function WorldCanvas({view,components,document,selectedId,select,enter,fa
     const count=portCounts.get(port.ownerComponentId)??{count:0,unmapped:0};count.count++;if(!port.mapping)count.unmapped++;
     portCounts.set(port.ownerComponentId,count);
   }
-  const scene:Scene={selectedId,multi,links,selectedEdge,build,editable,workingVersion,
+  const scene:Scene={selectedId,multi,links,selectedEdge,build,editable,workingVersion,connection,
     groups:groups.map(g=>({id:g.id,name:g.name,collapsed:!!view.groupStateById?.[g.id]?.collapsed,positions:g.memberIds.flatMap(id=>view.layoutByEntityId[id]?[view.layoutByEntityId[id]!]:[])})),
     placement:build?placement:undefined,snap,objects:components.flatMap(c=>{
     const position=view.layoutByEntityId[c.id]; if(!position)return [];
@@ -39,7 +41,8 @@ export function WorldCanvas({view,components,document,selectedId,select,enter,fa
     void import("./adapter.js").then(async ({WorldAdapter})=>{
       if(cancelled||!host.current)return;
       instance=new WorldAdapter(host.current,mini.current,{select:(id,additive)=>actions.current.select(id,additive),move:(id,p)=>actions.current.move(id,p),
-        place:p=>actions.current.place(p),enter:id=>actions.current.enter(id),cancel:()=>actions.current.cancel()},()=>{if(!cancelled)setStatus("failed");});
+        place:p=>actions.current.place(p),enter:id=>actions.current.enter(id),cancel:()=>actions.current.cancel(),
+        beginConnection:(id,p)=>actions.current.beginConnection(id,p),pickConnectionTarget:(id,p)=>actions.current.pickConnectionTarget(id,p)},()=>{if(!cancelled)setStatus("failed");});
       adapter.current=instance;instance.update(latest.current);await instance.mount();
       if(!cancelled)setStatus(s=>s==="failed"?s:"ready");
     }).catch(()=>{if(!cancelled)setStatus("failed");});
@@ -57,7 +60,7 @@ export function WorldCanvas({view,components,document,selectedId,select,enter,fa
   for(const object of scene.objects){const key=`${object.position.x},${object.position.y}`;if(collisions.has(key))overlap=true;collisions.add(key);}
   return <section className={styles.worldPanel} aria-label="Isometric world">
     <div className={styles.worldFrame} hidden={status==="failed"}>
-      <div ref={host} className={styles.worldCanvas} tabIndex={0} role="region" aria-label="World canvas; use arrow keys to pan, plus or minus to zoom, Enter to enter a composite" />
+      <div ref={host} className={styles.worldCanvas} data-connecting={connection?.phase==="pick"} tabIndex={0} role="region" aria-label="World canvas; use arrow keys to pan, plus or minus to zoom, Enter to enter a composite" />
       {status==="ready"&&<div className={styles.worldSceneTitle}><strong>{view.name}</strong><small>{scene.objects.length} visible · {build?"Build":"Explore"}</small></div>}
       {status==="loading"&&<div className={styles.worldSceneTitle} role="status">Preparing world renderer…</div>}
       {status==="ready"&&scene.objects.length===0&&!placement&&<div className={styles.worldBlank} role="status">
@@ -81,7 +84,7 @@ export function WorldCanvas({view,components,document,selectedId,select,enter,fa
         <span style={{color:`#${entry.color.toString(16).padStart(6,"0")}`}} aria-hidden="true">{entry.pattern==="solid"?"━━▶":entry.pattern==="dot"?"···▶":"─ ─▶"}</span>{entry.label}</li>)}</ul>
       <label className={styles.checkbox}><input type="checkbox" checked={snap} disabled={!editable} onChange={e=>{setSnap(e.target.checked);localSet("systemarch.world.snap",e.target.checked);}}/>Snap to tiles</label>
     </div>
-    <div className={styles.worldInstructions}>Wheel: zoom · Space + drag: pan · {build?"Drag: move":"Click: inspect"} · Shift-click: select multiple · Double-click: enter interior · Esc: cancel</div>
+    <div className={styles.worldInstructions}>Wheel: zoom · Space + drag: pan · {connection?"Click another component to connect":build?"Drag: move · Right-click: connect":"Click: inspect"} · Shift-click: select multiple · Double-click: enter interior · Esc: cancel</div>
     {overlap&&status==="failed"&&<p className={styles.sceneNotice} role="status">Buildings share a tile. This is a visual overlap, not a model error.</p>}
   </section>;
 }
