@@ -114,8 +114,15 @@ export const decisionFields={...artifactFields,kind:z.literal("decision"),body:z
  decision:artifactText,reason:artifactText,consequences:artifactText,supersedes:traceRefSchema.optional(),affected:z.array(traceRefSchema).max(200)
 })};
 
-export const artifactInputSchema=z.discriminatedUnion("kind",[z.strictObject(documentationFields),z.strictObject(requirementFields),z.strictObject(contractFields),z.strictObject(eventFields),z.strictObject(dataModelFields),z.strictObject(flowFields),z.strictObject(deploymentFields),z.strictObject(decisionFields)]);
-export const artifactSchema=z.discriminatedUnion("kind",[z.strictObject({...documentationFields,...artifactTimes}),z.strictObject({...requirementFields,...artifactTimes}),z.strictObject({...contractFields,...artifactTimes}),z.strictObject({...eventFields,...artifactTimes}),z.strictObject({...dataModelFields,...artifactTimes}),z.strictObject({...flowFields,...artifactTimes}),z.strictObject({...deploymentFields,...artifactTimes}),z.strictObject({...decisionFields,...artifactTimes})]);
+
+export const verificationMetrics=["component-count","relationship-count","port-count","replica-count","latency-p95","throughput","queue-max","error-rate","utilization"] as const;
+export const verificationFields={...artifactFields,kind:z.literal("verification"),body:z.strictObject({
+ mode:z.enum(["static","dynamic"]),readiness:z.enum(["draft","ready"]),metric:z.enum(verificationMetrics).optional(),target:traceRefSchema.optional(),
+ comparison:z.enum(comparisonKinds).optional(),threshold:quantitySchema.optional(),requirements:z.array(traceRefSchema).max(200),expectedEvidence:artifactText
+})};
+
+export const artifactInputSchema=z.discriminatedUnion("kind",[z.strictObject(documentationFields),z.strictObject(requirementFields),z.strictObject(contractFields),z.strictObject(eventFields),z.strictObject(dataModelFields),z.strictObject(flowFields),z.strictObject(deploymentFields),z.strictObject(decisionFields),z.strictObject(verificationFields)]);
+export const artifactSchema=z.discriminatedUnion("kind",[z.strictObject({...documentationFields,...artifactTimes}),z.strictObject({...requirementFields,...artifactTimes}),z.strictObject({...contractFields,...artifactTimes}),z.strictObject({...eventFields,...artifactTimes}),z.strictObject({...dataModelFields,...artifactTimes}),z.strictObject({...flowFields,...artifactTimes}),z.strictObject({...deploymentFields,...artifactTimes}),z.strictObject({...decisionFields,...artifactTimes}),z.strictObject({...verificationFields,...artifactTimes})]);
 export const traceLinkSchema=z.strictObject({
   id:entityIdSchema,from:traceRefSchema,to:traceRefSchema,kind:z.enum(traceKinds),
   customKind:artifactTitle.optional(),note:artifactText,
@@ -123,3 +130,10 @@ export const traceLinkSchema=z.strictObject({
 export type ArtifactInput=z.infer<typeof artifactInputSchema>;
 export type Artifact=z.infer<typeof artifactSchema>;
 export type TraceLink=z.infer<typeof traceLinkSchema>;
+
+/** Future run output contract only. This slice never creates or stores evaluation results. */
+export const verificationResultSchema=z.strictObject({
+ id:entityIdSchema,assertionId:entityIdSchema,runId:entityIdSchema,sourceHash:z.string().regex(/^[0-9a-f]{64}$/),assertionHash:z.string().regex(/^[0-9a-f]{64}$/),
+ status:z.enum(["pass","fail","unknown","incomplete","truncated","stale"]),complete:z.boolean(),observed:quantitySchema.optional(),
+ evidence:z.array(z.strictObject({ref:traceRefSchema.optional(),description:artifactTitle})).max(1000),evaluatedAt:z.int().nonnegative()
+}).refine(r=>!["pass","fail"].includes(r.status)||r.complete&&!!r.observed&&r.evidence.length>0,"A pass or fail needs complete real evidence and an observed metric.").readonly();

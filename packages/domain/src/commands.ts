@@ -168,6 +168,7 @@ export function previewDelete(document: ArchitectureDocument, target: EntityRef)
       }
     }
   }
-  dependencies.push(...engineeringBlockers(document,[target]).map(description=>({kind:"engineering_reference" as const,description})));
+  const affected=target.kind==="component"?[...Object.values(document.semantic.interfaces??{}).filter(p=>p.ownerComponentId===target.id).map(p=>({kind:"interface" as const,id:p.id})),...Object.values(document.semantic.relationships??{}).filter(e=>e.source.componentId===target.id||e.target.componentId===target.id).map(e=>({kind:"relationship" as const,id:e.id}))]:Object.values(document.semantic.groups??{}).filter(g=>g.scopeId===target.id).map(g=>({kind:"group" as const,id:g.id}));
+  dependencies.push(...engineeringBlockers(document,[target,...affected]).map(description=>({kind:"engineering_reference" as const,description})));
   return { exists: true, dependencies };
 }

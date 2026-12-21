@@ -74,17 +74,22 @@ export function traceRefs(document:ArchitectureDocument):TraceRef[]{
   ] as const).flatMap(([kind,entries])=>Object.keys(entries??{}).map(id=>({kind,id}))),...Object.values(s.artifacts??{}).flatMap(a=>artifactChildren(a).map(c=>c.ref))];
 }
 /** References from authored artifact content, excluding its own identity. */
-export function artifactReferences(artifact:Artifact):TraceRef[]{
-  const refs:TraceRef[]=artifact.ownerRef?[artifact.ownerRef]:[];
-  const fields=artifact.kind==="contract"?artifact.body.operations.flatMap(op=>[...op.request,...op.response,...op.errors]):artifact.kind==="event-contract"?artifact.body.messages.flatMap(m=>[...m.payload,...m.headers]):[];
-  refs.push(...fields.flatMap(f=>f.dataRef?[f.dataRef]:[]));
-  if(artifact.kind==="event-contract")refs.push(...(artifact.body.channels.flatMap(c=>[...c.publishers,...c.subscribers])));
-  if(artifact.kind==="data-model")refs.push(...([...artifact.body.entities,...artifact.body.mappings].flatMap(e=>e.ownerRef?[e.ownerRef]:[])));
-  if(artifact.kind==="flow")refs.push(...(artifact.body.steps.flatMap(s=>s.target?[s.target]:[])));
-  if(artifact.kind==="deployment")refs.push(...(artifact.body.environments.flatMap(e=>e.instances.map(i=>({kind:"component" as const,id:i.componentId})))));
-  if(artifact.kind==="decision")refs.push(...([...artifact.body.affected,...(artifact.body.supersedes?[artifact.body.supersedes]:[])]));
-  return refs;
+export type EngineeringRefEdge={from:TraceRef;to:TraceRef;kind:string};
+export function artifactReferenceEdges(artifact:Artifact):EngineeringRefEdge[]{
+ const from:TraceRef={kind:"artifact",id:artifact.id},rows:EngineeringRefEdge[]=[];
+ const add=(source:TraceRef,to:TraceRef|undefined,kind:string)=>{if(to)rows.push({from:source,to,kind});};
+ add(from,artifact.ownerRef,"owns / owner");
+ const fields=artifact.kind==="contract"?artifact.body.operations.flatMap(op=>[...op.request,...op.response,...op.errors]):artifact.kind==="event-contract"?artifact.body.messages.flatMap(m=>[...m.payload,...m.headers]):[];
+ for(const f of fields)add({kind:"schema-field",id:f.id},f.dataRef,"logical data");
+ if(artifact.kind==="event-contract")for(const c of artifact.body.channels){for(const p of c.publishers)add({kind:"channel",id:c.id},p,"publisher");for(const p of c.subscribers)add({kind:"channel",id:c.id},p,"subscriber");}
+ if(artifact.kind==="data-model"){for(const e of artifact.body.entities)add({kind:"data-entity",id:e.id},e.ownerRef,"data owner");for(const m of artifact.body.mappings)add({kind:"data-mapping",id:m.id},m.ownerRef,"storage owner");}
+ if(artifact.kind==="flow")for(const s of artifact.body.steps)add({kind:"flow-step",id:s.id},s.target,"step target");
+ if(artifact.kind==="deployment")for(const e of artifact.body.environments)for(const i of e.instances)add({kind:"deployment-instance",id:i.id},{kind:"component",id:i.componentId},"deploys");
+ if(artifact.kind==="decision"){add(from,artifact.body.supersedes,"supersedes");for(const r of artifact.body.affected)add(from,r,"affects");}
+ if(artifact.kind==="verification"){add(from,artifact.body.target,"assertion target");for(const r of artifact.body.requirements)add(from,r,"verification definition (not evaluated)");}
+ return rows;
 }
+export function artifactReferences(artifact:Artifact):TraceRef[]{return artifactReferenceEdges(artifact).map(e=>e.to);}
 /** Independently addressable subentities; extended as concrete kinds are activated. */
 export function artifactChildIds(artifact:Artifact):string[]{return artifactChildren(artifact).map(c=>c.ref.id);}
 export function artifactDeleteRefs(artifact:Artifact):TraceRef[]{return [{kind:"artifact",id:artifact.id},...artifactChildren(artifact).map(c=>c.ref)];}
@@ -98,6 +103,7 @@ export function remapArtifact(artifact:Artifact,replace:(id:string)=>string):Art
   if(artifact.kind==="flow")return {...base,kind:artifact.kind,body:{steps:artifact.body.steps.map(s=>({...s,id:replace(s.id),...(s.target&&{target:remapTraceRef(s.target,replace)}),...(s.joinId&&{joinId:replace(s.joinId)})})),edges:artifact.body.edges.map(e=>({...e,id:replace(e.id),fromId:replace(e.fromId),toId:replace(e.toId)}))}};
   if(artifact.kind==="deployment")return {...base,kind:artifact.kind,body:{environments:artifact.body.environments.map(e=>({...e,id:replace(e.id),zones:e.zones.map(z=>({...z,id:replace(z.id)})),resources:e.resources.map(r=>({...r,id:replace(r.id),...(r.zoneId&&{zoneId:replace(r.zoneId)}),capacity:r.capacity.map(c=>({...c,id:replace(c.id)}))})),instances:e.instances.map(i=>({...i,id:replace(i.id),componentId:replace(i.componentId),...(i.resourceId&&{resourceId:replace(i.resourceId)})})),routes:e.routes.map(r=>({...r,id:replace(r.id),fromId:replace(r.fromId),toId:replace(r.toId)}))}))}};
   if(artifact.kind==="decision")return {...base,kind:artifact.kind,body:{...artifact.body,options:artifact.body.options.map(o=>({...o,id:replace(o.id)})),affected:artifact.body.affected.map(r=>remapTraceRef(r,replace)),...(artifact.body.supersedes&&{supersedes:remapTraceRef(artifact.body.supersedes,replace)})}};
+  if(artifact.kind==="verification")return {...base,kind:artifact.kind,body:{...artifact.body,...(artifact.body.target&&{target:remapTraceRef(artifact.body.target,replace)}),requirements:artifact.body.requirements.map(r=>remapTraceRef(r,replace))}};
   return base as Artifact;
 }
 export function remapTraceLink(link:TraceLink,replace:(id:string)=>string):TraceLink{
@@ -201,6 +207,18 @@ export function artifactIssue(document:ArchitectureDocument,artifact:Artifact):s
     const hashes=(artifact.body.attachments??[]).map(a=>a.hash);
     if(new Set(hashes).size!==hashes.length)return "Each image may be attached to a document once.";
   }
+  if(artifact.kind==="verification"){
+
+    const b=artifact.body;
+    if(new Set(b.requirements.map(r=>r.kind+":"+r.id)).size!==b.requirements.length)return "Verification requirements must be unique.";
+    for(const r of b.requirements)if(parentArtifact(document,r)?.kind!=="requirement"||!["criterion","artifact"].includes(r.kind))return "Select a requirement artifact or acceptance criterion.";
+    if(b.target&&b.target.kind==="artifact"&&b.target.id===artifact.id)return "Verification target cannot reference itself.";
+    if(b.metric&&b.threshold&&!verificationMetricFields[b.metric].units.includes(b.threshold.unit))return "Threshold unit does not match the selected metric.";
+    if(b.metric&&b.target&&!verificationMetricFields[b.metric].targets.includes(b.target.kind))return "Target kind does not match the selected metric.";
+    if(b.metric&&verificationMetricFields[b.metric].mode!==b.mode)return "Metric does not match static/dynamic mode.";
+    if(b.readiness==="ready"){const missing=verificationReadiness(artifact,document);if(missing.length)return missing.join(" ");}
+
+  }
   for(const ref of artifactReferences(artifact))if(!resolveTraceRef(document,ref))return "Artifact reference does not exist: "+ref.kind+" "+ref.id;
 }
 export function traceIssue(document:ArchitectureDocument,link:TraceLink):string|undefined{
@@ -288,6 +306,9 @@ export function captureEngineering(document:ArchitectureDocument,contained:Set<s
     changed=false;
     for(const a of all)if(!contained.has(a.id)&&artifactReferences(a).some(ref=>contained.has(ref.id))){
       contained.add(a.id);for(const id of artifactChildIds(a))contained.add(id);artifacts[a.id]=a;changed=true;
+    }
+    for(const a of Object.values(artifacts))for(const ref of artifactReferences(a))if(!contained.has(ref.id)&&!isArchitectureRef(ref)){
+      const dependency=parentArtifact(document,ref);if(dependency&&!contained.has(dependency.id)){contained.add(dependency.id);for(const id of artifactChildIds(dependency))contained.add(id);artifacts[dependency.id]=dependency;changed=true;}
     }
     for(const link of links)if(contained.has(link.from.id)||contained.has(link.to.id)){
       for(const ref of [link.from,link.to])if(!contained.has(ref.id)&&!isArchitectureRef(ref)){
@@ -393,4 +414,46 @@ export function flowReadiness(a:Extract<Artifact,{kind:"flow"}>|Extract<import("
  const unbounded=edges.filter(e=>e.kind!=="loop"||!e.loopMax);
  if(unbounded.some(e=>reachable(e.toId,unbounded).has(e.fromId)))issues.push("Control graph contains a cycle without a bounded loop edge.");
  return [...new Set(issues)];
+}
+
+type Verification=Extract<Artifact,{kind:"verification"}>|Extract<import("./artifact-schema.js").ArtifactInput,{kind:"verification"}>;
+export const verificationMetricFields:Record<NonNullable<Verification["body"]["metric"]>,{mode:"static"|"dynamic";units:string[];targets:TraceRef["kind"][]}> = {
+ "component-count":{mode:"static",units:["count"],targets:["scope","group"]},
+ "relationship-count":{mode:"static",units:["count"],targets:["scope","component"]},
+ "port-count":{mode:"static",units:["count"],targets:["component"]},
+ "replica-count":{mode:"static",units:["count"],targets:["deployment-instance","environment"]},
+ "latency-p95":{mode:"dynamic",units:["ms","s"],targets:["scope","component","relationship","operation","flow-step","artifact"]},
+ "throughput":{mode:"dynamic",units:["requests/s","messages/s"],targets:["scope","component","relationship","channel","artifact"]},
+ "queue-max":{mode:"dynamic",units:["count"],targets:["component","channel","deployment-resource"]},
+ "error-rate":{mode:"dynamic",units:["percent"],targets:["scope","component","relationship","operation","artifact"]},
+ "utilization":{mode:"dynamic",units:["percent"],targets:["component","deployment-resource","deployment-instance"]},
+};
+export function verificationReadiness(a:Verification,document:ArchitectureDocument):string[]{
+ const b=a.body,issues:string[]=[];
+ if(!b.metric)issues.push("Select a metric.");
+ if(!b.target||!resolveTraceRef(document,b.target))issues.push("Select an existing target.");
+ if(!b.comparison||!b.threshold)issues.push("Provide comparison, threshold and unit.");
+ if(!b.requirements.length)issues.push("Link a requirement or acceptance criterion.");
+ if(!b.expectedEvidence.trim())issues.push("Declare expected evidence.");
+ if(b.metric){const f=verificationMetricFields[b.metric];if(f.mode!==b.mode)issues.push("Metric mode mismatch.");if(b.target&&!f.targets.includes(b.target.kind))issues.push("Metric target mismatch.");if(b.threshold&&!f.units.includes(b.threshold.unit))issues.push("Metric unit mismatch.");}
+ return issues;
+}
+/** Rows distinguish explicit user trace links from references embedded in model fields. */
+export function engineeringTraceMatrix(document:ArchitectureDocument){
+ const s=document.semantic;
+ const explicit=Object.values(s.traceLinks??{}).map(l=>({id:l.id,from:l.from,to:l.to,kind:l.customKind??l.kind,note:l.note,source:"trace" as const}));
+ const embedded=Object.values(s.artifacts??{}).flatMap(a=>artifactReferenceEdges(a)).map((r,i)=>({...r,id:"ref-"+i,note:"",source:"reference" as const}));
+ const bound=[...Object.values(s.interfaces??{}).flatMap(p=>p.contractId?[{id:"binding-"+p.id,from:{kind:"interface" as const,id:p.id},to:{kind:"artifact" as const,id:p.contractId},kind:"contract binding",note:"",source:"reference" as const}]:[]),
+ ...Object.values(s.relationships??{}).flatMap(e=>e.contractId?[{id:"binding-"+e.id,from:{kind:"relationship" as const,id:e.id},to:{kind:"artifact" as const,id:e.contractId},kind:"contract binding",note:"",source:"reference" as const}]:[])];
+ const internal:typeof embedded=[];
+ const add=(from:TraceRef,to:TraceRef,kind:string)=>internal.push({id:"internal-"+internal.length,from,to,kind,note:"",source:"reference"});
+ for(const a of Object.values(s.artifacts??{})){
+   for(const c of artifactChildren(a))add({kind:"artifact",id:a.id},c.ref,"artifact member");
+   if(a.kind==="contract")for(const o of a.body.operations)for(const f of [...o.request,...o.response,...o.errors])if(f.parentId)add({kind:"schema-field",id:f.id},{kind:"schema-field",id:f.parentId},"schema parent");
+   if(a.kind==="event-contract"){for(const c of a.body.channels)for(const id of c.messageIds)add({kind:"channel",id:c.id},{kind:"message",id},"channel message");for(const m of a.body.messages)for(const f of [...m.payload,...m.headers])if(f.parentId)add({kind:"schema-field",id:f.id},{kind:"schema-field",id:f.parentId},"schema parent");}
+   if(a.kind==="data-model"){for(const e of a.body.entities)for(const id of e.primaryKeyIds)add({kind:"data-entity",id:e.id},{kind:"data-attribute",id},"primary key");for(const r of a.body.relations)for(const id of [r.fromId,r.toId])add({kind:"data-relation",id:r.id},{kind:"data-entity",id},"cardinality endpoint");for(const m of a.body.mappings){if(m.entityId)add({kind:"data-mapping",id:m.id},{kind:"data-entity",id:m.entityId},"logical mapping");for(const c of m.columns)if(c.attributeId)add({kind:"data-column",id:c.id},{kind:"data-attribute",id:c.attributeId},"logical field");for(const i of m.indexes)for(const id of i.columnIds)add({kind:"data-index",id:i.id},{kind:"data-column",id},"index column");for(const f of m.foreignKeys){add({kind:"data-fk",id:f.id},{kind:"data-mapping",id:f.targetMappingId},"foreign-key target");for(const id of [...f.columnIds,...f.targetColumnIds])add({kind:"data-fk",id:f.id},{kind:"data-column",id},"foreign-key column");}}}
+   if(a.kind==="flow"){for(const step of a.body.steps)if(step.joinId)add({kind:"flow-step",id:step.id},{kind:"flow-step",id:step.joinId},"fork join");for(const e of a.body.edges){add({kind:"flow-edge",id:e.id},{kind:"flow-step",id:e.fromId},"control source");add({kind:"flow-edge",id:e.id},{kind:"flow-step",id:e.toId},"control target");}}
+   if(a.kind==="deployment")for(const e of a.body.environments){for(const r of e.resources)if(r.zoneId)add({kind:"deployment-resource",id:r.id},{kind:"deployment-zone",id:r.zoneId},"zone");for(const i of e.instances)if(i.resourceId)add({kind:"deployment-instance",id:i.id},{kind:"deployment-resource",id:i.resourceId},"placement");for(const r of e.routes)for(const id of [r.fromId,r.toId])add({kind:"deployment-route",id:r.id},{kind:e.resources.some(n=>n.id===id)?"deployment-resource":"deployment-instance",id},"route endpoint");}
+ }
+ return [...explicit,...embedded,...bound,...internal];
 }

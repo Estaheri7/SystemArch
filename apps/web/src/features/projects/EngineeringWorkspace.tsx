@@ -1,3 +1,4 @@
+import { TraceMatrix,VerificationEditor } from "./VerificationEditor.js";
 import { DecisionEditor } from "./DecisionEditor.js";
 import { DeploymentProjection,DeploymentEditor } from "./DeploymentEditor.js";
 import { FlowProjection,FlowEditor } from "./FlowEditor.js";
@@ -6,7 +7,7 @@ import { EventContractEditor } from "./EventContractEditor.js";
 import { ContractEditor } from "./ContractsEditor.js";
 import { RequirementEditor } from "./RequirementsEditor.js";
 import { RequirementCoverage } from "./RequirementsEditor.js";
-import { artifactInputSchema, artifactStatuses, artifactDeleteRefs, isArchitectureRef, parentArtifact, requirementCoverage, engineeringBlockers, relatedTraces, sameTraceRef, traceKinds, traceRefs, traceRefLabel } from "@systemarch/domain";
+import { artifactInputSchema, artifactStatuses, artifactChildren,artifactReferenceEdges, artifactDeleteRefs, isArchitectureRef, parentArtifact, requirementCoverage, engineeringBlockers, relatedTraces, sameTraceRef, traceKinds, traceRefs, traceRefLabel } from "@systemarch/domain";
 import type { ArchitectureDocument, Artifact, ArtifactInput, TraceRef, TraceLink } from "@systemarch/domain";
 import { DocumentationEditor,GeneratedDocumentation } from "./DocumentationEditor.js";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -63,10 +64,10 @@ export function RelatedArtifacts({document,ref,open,create,blocked}:{
   document:ArchitectureDocument;ref:TraceRef;open:(id:string)=>void;create:()=>void;blocked:boolean;
 }){
   const linked=new Map<string,Artifact>();
-  for(const a of Object.values(document.semantic.artifacts??{}))if(a.ownerRef&&sameTraceRef(a.ownerRef,ref))linked.set(a.id,a);
+  for(const a of Object.values(document.semantic.artifacts??{}))if(artifactReferenceEdges(a).some(edge=>sameTraceRef(edge.to,ref)))linked.set(a.id,a);
   for(const l of relatedTraces(document,ref)){
     const other=sameTraceRef(l.from,ref)?l.to:l.from;
-    if(other.kind==="artifact"&&document.semantic.artifacts?.[other.id])linked.set(other.id,document.semantic.artifacts[other.id]!);
+    const parent=parentArtifact(document,other);if(parent)linked.set(parent.id,parent);
   }
   return <section className={styles.managementPanel}><h3>Engineering artifacts</h3>
     {!linked.size&&<p>No related artifacts.</p>}
@@ -74,7 +75,7 @@ export function RelatedArtifacts({document,ref,open,create,blocked}:{
     <button type="button" disabled={blocked} onClick={create}>New documentation note</button>
   </section>;
 }
-export const artifactKinds=["decision","deployment","flow","data-model","event-contract","contract","requirement","documentation"] as const satisfies readonly ArtifactInput["kind"][];
+export const artifactKinds=["verification","decision","deployment","flow","data-model","event-contract","contract","requirement","documentation"] as const satisfies readonly ArtifactInput["kind"][];
 export function newArtifact(kind:ArtifactInput["kind"],ownerRef?:TraceRef):ArtifactInput{
   const base={id:crypto.randomUUID(),title:"",description:"",status:"draft" as const,tags:[],provenance:{source:"authored" as const},...(ownerRef&&{ownerRef})};
   if(kind==="requirement")return {...base,kind,body:{category:"functional",priority:"medium",rationale:"",source:"",criteria:[]}};
@@ -84,6 +85,7 @@ export function newArtifact(kind:ArtifactInput["kind"],ownerRef?:TraceRef):Artif
   if(kind==="flow")return {...base,kind,body:{steps:[],edges:[]}};
   if(kind==="deployment")return {...base,kind,body:{environments:[]}};
   if(kind==="decision")return {...base,kind,body:{decisionStatus:"proposed",context:"",options:[],decision:"",reason:"",consequences:"",affected:[]}};
+  if(kind==="verification")return {...base,kind,body:{mode:"static",readiness:"draft",requirements:[],expectedEvidence:""}};
   return {...base,kind:"documentation",body:{markdown:""}};
 }
 function inputOf(artifact:Artifact):ArtifactInput{
@@ -110,35 +112,40 @@ export function ArtifactBodyEditor({draft,change,disabled,document,projectId}:{d
   if(draft.kind==="flow")return <FlowEditor draft={draft} change={change} disabled={disabled} document={document}/>;
   if(draft.kind==="deployment")return <DeploymentEditor draft={draft} change={change} disabled={disabled} document={document}/>;
   if(draft.kind==="decision")return <DecisionEditor draft={draft} change={change} disabled={disabled} document={document}/>;
+  if(draft.kind==="verification")return <VerificationEditor draft={draft} change={change} disabled={disabled} document={document}/>;
   return <DocumentationEditor draft={draft} change={change} disabled={disabled} projectId={projectId}/>;
 }
 function TraceEditor({document,id,commands,blocked,navigate}:{document:ArchitectureDocument;id:string;commands:Commands;blocked:boolean;navigate:Navigate}){
-  const ref=artifactRef(id),links=relatedTraces(document,ref);
+  const root=artifactRef(id),artifact=document.semantic.artifacts?.[id],sources=artifact?[root,...artifactChildren(artifact).map(c=>c.ref)]:[root];
+  const [source,setSource]=useState(root);
+  const ref=sources.find(r=>sameTraceRef(source,r))??root;
+  const links=Object.values(document.semantic.traceLinks??{}).filter(l=>sources.some(r=>sameTraceRef(r,l.from)||sameTraceRef(r,l.to)));
   const [target,setTarget]=useState<TraceRef>(),[kind,setKind]=useState<TraceLink["kind"]>("documents"),[customKind,setCustomKind]=useState("");
-  const [direction,setDirection]=useState<"out"|"in">("out"),[note,setNote]=useState(""),[remove,setRemove]=useState("");
+  const [direction,setDirection]=useState<"out"|"in">("out"),[note,setNote]=useState(""),[remove,setRemove]=useState(""),[editing,setEditing]=useState("");
   return <section className={styles.engineeringSection}>
     <h3>Trace links</h3>
     {!links.length&&<p>No trace links. Link this artifact to design or another artifact.</p>}
     {links.map(link=>{
-      const outgoing=sameTraceRef(link.from,ref),other=outgoing?link.to:link.from;
+      const outgoing=sources.some(r=>sameTraceRef(r,link.from)),other=outgoing?link.to:link.from;
       return <div key={link.id} className={styles.traceRow}>
-        <div><strong>{outgoing?"→":"←"} {link.customKind??link.kind}</strong><button type="button" onClick={()=>navigate(other)}>{refDescription(document,other)}</button>{link.note&&<small>{link.note}</small>}</div>
-        {remove===link.id?<div className={styles.editorActions}><button type="button" disabled={blocked} onClick={async()=>{if(await commands.dispatch({kind:"trace.delete",payload:{id:link.id}}))setRemove("");}}>Confirm unlink</button><button type="button" onClick={()=>setRemove("")}>Cancel</button></div>:<button type="button" disabled={blocked} onClick={()=>setRemove(link.id)}>Unlink</button>}
+        <div><strong>{traceRefLabel(document,outgoing?link.from:link.to)} {outgoing?"→":"←"} {link.customKind??link.kind}</strong><button type="button" onClick={()=>navigate(other)}>{refDescription(document,other)}</button>{link.note&&<small>{link.note}</small>}</div>
+        {remove===link.id?<div className={styles.editorActions}><button type="button" disabled={blocked} onClick={async()=>{if(await commands.dispatch({kind:"trace.delete",payload:{id:link.id}}))setRemove("");}}>Confirm unlink</button><button type="button" onClick={()=>setRemove("")}>Cancel</button></div>:<div className={styles.editorActions}><button type="button" disabled={blocked} onClick={()=>{setEditing(link.id);setSource(outgoing?link.from:link.to);setTarget(other);setDirection(outgoing?"out":"in");setKind(link.kind);setCustomKind(link.customKind??"");setNote(link.note);}}>Edit link</button><button type="button" disabled={blocked} onClick={()=>setRemove(link.id)}>Unlink</button></div>}
       </div>;
     })}
     <form className={styles.scopeForm} onSubmit={async e=>{
       e.preventDefault();if(blocked||!target)return;
-      const link:TraceLink={id:crypto.randomUUID(),from:direction==="out"?ref:target,to:direction==="out"?target:ref,kind,note,...(kind==="custom"&&{customKind:customKind.trim()})};
-      if(await commands.dispatch({kind:"trace.create",payload:link})){setTarget(undefined);setNote("");}
+      const link:TraceLink={id:editing||crypto.randomUUID(),from:direction==="out"?ref:target,to:direction==="out"?target:ref,kind,note,...(kind==="custom"&&{customKind:customKind.trim()})};
+      if(await commands.dispatch({kind:editing?"trace.update":"trace.create",payload:link})){setEditing("");setTarget(undefined);setNote("");}
     }}>
+      <label>Trace source<select value={keyOf(ref)} onChange={e=>{setSource(sources.find(r=>keyOf(r)===e.target.value)??root);setTarget(undefined);}} disabled={blocked}>{sources.map(r=><option key={keyOf(r)} value={keyOf(r)}>{refDescription(document,r)}</option>)}</select></label>
       <ReferencePicker document={document} value={target} change={setTarget} label="Related object" exclude={ref} disabled={blocked}/>
       <div className={styles.engineeringTwo}>
-        <label>Link direction<select value={direction} onChange={e=>setDirection(e.target.value as typeof direction)} disabled={blocked}><option value="out">This artifact → object</option><option value="in">Object → this artifact</option></select></label>
+        <label>Link direction<select value={direction} onChange={e=>setDirection(e.target.value as typeof direction)} disabled={blocked}><option value="out">Source → object</option><option value="in">Object → source</option></select></label>
         <label>Trace kind<select value={kind} onChange={e=>setKind(e.target.value as TraceLink["kind"])} disabled={blocked}>{traceKinds.map(k=><option key={k}>{k}</option>)}</select></label>
       </div>
       {kind==="custom"&&<label>Custom kind<input value={customKind} maxLength={256} onChange={e=>setCustomKind(e.target.value)} disabled={blocked}/></label>}
       <label>Note<textarea rows={2} value={note} onChange={e=>setNote(e.target.value)} disabled={blocked}/></label>
-      <button type="submit" disabled={blocked||!target||(kind==="custom"&&!customKind.trim())}>Add trace link</button>
+      <button type="submit" disabled={blocked||!target||(kind==="custom"&&!customKind.trim())}>{editing?"Save trace edit":"Add trace link"}</button>{editing&&<button type="button" onClick={()=>{setEditing("");setTarget(undefined);setNote("");}}>Cancel edit</button>}
     </form>
   </section>;
 }
@@ -190,25 +197,25 @@ export function EngineeringWorkspace({commands,blocked,focus,scopeId,close,navig
   const document=commands.working.state;
   const panel=useRef<HTMLElement>(null);useEffect(()=>panel.current?.focus({preventScroll:true}),[]);
   const [selected,setSelected]=useState(focus.id??""),[draft,setDraft]=useState<ArtifactInput|undefined>(()=>focus.owner?newArtifact("documentation",focus.owner):undefined);
-  const [coverage,setCoverage]=useState(false),[generated,setGenerated]=useState(false);
+  const [coverage,setCoverage]=useState(false),[generated,setGenerated]=useState(false),[matrix,setMatrix]=useState(false);
   const [query,setQuery]=useState(""),[status,setStatus]=useState(""),[scope,setScope]=useState(""),[kind,setKind]=useState(""),[owner,setOwner]=useState(""),[newKind,setNewKind]=useState<ArtifactInput["kind"]>("documentation");
   const artifact=document.semantic.artifacts?.[selected];
   const all=Object.values(document.semantic.artifacts??{});
   const filtered=all.filter(a=>(!status||a.status===status)&&(!kind||a.kind===kind)&&(!scope||scopeOf(document,a.ownerRef)===scope)&&
     (!owner||(owner==="unowned"?!a.ownerRef:a.ownerRef&&keyOf(a.ownerRef)===owner))&&[a.title,a.description,...a.tags].join(" ").toLowerCase().includes(query.toLowerCase())).sort((a,b)=>a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
   const owners=[...new Map(all.flatMap(a=>a.ownerRef?[[keyOf(a.ownerRef),a.ownerRef] as const]:[])).values()];
-  const open=(id:string)=>{setGenerated(false);setCoverage(false);setDraft(undefined);setSelected(id);};
+  const open=(id:string)=>{setMatrix(false);setGenerated(false);setCoverage(false);setDraft(undefined);setSelected(id);};
   const go:Navigate=ref=>{const parent=parentArtifact(document,ref);if(parent)open(parent.id);else navigate(ref);};
   return <section ref={panel} tabIndex={-1} className={styles.engineeringWorkspace} aria-label="Engineering workspace" onKeyDown={e=>{if(e.key==="Escape")close();}}>
     <header className={styles.engineeringHeader}><div><h2>Engineering</h2><small>{all.length} artifacts · {Object.keys(document.semantic.traceLinks??{}).length} trace links</small></div>
-      <div className={styles.editorActions}><button type="button" aria-pressed={coverage} onClick={()=>{setGenerated(false);setCoverage(!coverage);}}>Requirement coverage</button><button type="button" aria-pressed={generated} onClick={()=>{setCoverage(false);setGenerated(!generated);}}>Generated documentation</button><button type="button" onClick={close}>↖ Architecture</button></div></header>
+      <div className={styles.editorActions}><button type="button" aria-pressed={coverage} onClick={()=>{setMatrix(false);setGenerated(false);setCoverage(!coverage);}}>Requirement coverage</button><button type="button" aria-pressed={generated} onClick={()=>{setMatrix(false);setCoverage(false);setGenerated(!generated);}}>Generated documentation</button><button type="button" aria-pressed={matrix} onClick={()=>{setCoverage(false);setGenerated(false);setMatrix(!matrix);}}>Trace matrix</button><button type="button" onClick={close}>↖ Architecture</button></div></header>
     {(commands.status.kind==="error"||commands.status.kind==="conflict")&&<div className={styles.commandError} role="alert">{commands.status.message}
       {commands.status.kind==="error"&&commands.status.retryable&&<button type="button" onClick={()=>void commands.retry()}>Retry</button>}
       <button type="button" onClick={()=>void commands.refresh()}>Load latest</button></div>}
     <div className={styles.engineeringGrid}>
       <aside className={styles.engineeringList}>
         <div className={styles.engineeringTwo}><label>New artifact<select value={newKind} onChange={e=>setNewKind(e.target.value as ArtifactInput["kind"])}>{artifactKinds.map(k=><option key={k}>{k}</option>)}</select></label>
-          <button className={styles.primaryAction} type="button" disabled={blocked} onClick={()=>{setGenerated(false);setCoverage(false);setSelected("");setDraft(newArtifact(newKind,{kind:"scope",id:scopeId}));}}>+ Create</button></div>
+          <button className={styles.primaryAction} type="button" disabled={blocked} onClick={()=>{setMatrix(false);setGenerated(false);setCoverage(false);setSelected("");setDraft(newArtifact(newKind,{kind:"scope",id:scopeId}));}}>+ Create</button></div>
         <label>Search<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Title, description, tags"/></label>
         <div className={styles.engineeringTwo}><label>Kind<select value={kind} onChange={e=>setKind(e.target.value)}><option value="">All</option>{artifactKinds.map(k=><option key={k}>{k}</option>)}</select></label>
           <label>Status<select value={status} onChange={e=>setStatus(e.target.value)}><option value="">All</option>{artifactStatuses.map(s=><option key={s}>{s}</option>)}</select></label></div>
@@ -217,7 +224,7 @@ export function EngineeringWorkspace({commands,blocked,focus,scopeId,close,navig
         <div className={styles.engineeringListItems}>{filtered.map(a=><button type="button" key={a.id} aria-pressed={selected===a.id&&!draft} onClick={()=>{setCoverage(false);open(a.id);}}><strong>{a.title}</strong><small>{a.kind} · {a.status}{a.kind==="requirement"?" · "+requirementCoverage(document,a).status:""}</small></button>)}
         {!filtered.length&&<p>{all.length?"No matching artifacts.":"Create a documentation note to start linking engineering decisions to the architecture."}</p>}</div>
       </aside>
-      <div className={styles.engineeringMain} role="region" aria-label="Artifact editor">{generated?<GeneratedDocumentation document={document} workingVersion={commands.working.workingVersion}/>:coverage?<RequirementCoverage document={document} navigate={go}/>:draft||artifact?<ArtifactEditor key={draft?.id??artifact!.id+":"+artifact!.updatedAt} initial={draft??inputOf(artifact!)} saved={draft?undefined:artifact}
+      <div className={styles.engineeringMain} role="region" aria-label="Artifact editor">{matrix?<TraceMatrix document={document} navigate={go}/>:generated?<GeneratedDocumentation document={document} workingVersion={commands.working.workingVersion}/>:coverage?<RequirementCoverage document={document} navigate={go}/>:draft||artifact?<ArtifactEditor key={draft?.id??artifact!.id+":"+artifact!.updatedAt} initial={draft??inputOf(artifact!)} saved={draft?undefined:artifact}
         commands={commands} blocked={blocked} navigate={go} onSave={open} onDelete={()=>{setDraft(undefined);setSelected("");}}/>
         :<div className={styles.engineeringEmpty}><h2>Select an artifact</h2><p>Documentation, ownership and trace links stay with the shared project model.</p></div>}</div>
     </div>
