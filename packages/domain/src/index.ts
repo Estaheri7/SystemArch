@@ -46,3 +46,6 @@ export type { SchemaField } from "./artifact-schema.js";
 export { architectureScope,contractBindingIssue,contractNotices,schemaFieldsIssue } from "./artifacts.js";
 
 export {dataClassifications,dataShapes} from "./artifact-schema.js";
+
+export {flowStepKinds,flowEdgeKinds} from "./artifact-schema.js";
+export {flowReadiness} from "./artifacts.js";

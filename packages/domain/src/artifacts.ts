@@ -14,6 +14,7 @@ export function artifactChildren(artifact:Artifact):ArtifactChild[]{
   if(artifact.kind==="contract")return artifact.body.operations.flatMap(op=>[{ref:{kind:"operation" as const,id:op.id},name:op.name},...[...op.request,...op.response,...op.errors].map(f=>({ref:{kind:"schema-field" as const,id:f.id},name:f.name}))]);
   if(artifact.kind==="event-contract")return [...artifact.body.channels.map(c=>({ref:{kind:"channel" as const,id:c.id},name:c.name})),...artifact.body.messages.flatMap(m=>[{ref:{kind:"message" as const,id:m.id},name:m.name},...[...m.payload,...m.headers].map(f=>({ref:{kind:"schema-field" as const,id:f.id},name:f.name}))])];
   if(artifact.kind==="data-model")return [...artifact.body.entities.flatMap(e=>[{ref:{kind:"data-entity" as const,id:e.id},name:e.name},...e.attributes.map(a=>({ref:{kind:"data-attribute" as const,id:a.id},name:e.name+"."+a.name}))]),...artifact.body.relations.map(r=>({ref:{kind:"data-relation" as const,id:r.id},name:r.name})),...artifact.body.mappings.flatMap(m=>[{ref:{kind:"data-mapping" as const,id:m.id},name:m.name},...m.columns.map(c=>({ref:{kind:"data-column" as const,id:c.id},name:m.name+"."+c.name})),...m.indexes.map(i=>({ref:{kind:"data-index" as const,id:i.id},name:i.name})),...m.foreignKeys.map(f=>({ref:{kind:"data-fk" as const,id:f.id},name:f.name}))])];
+  if(artifact.kind==="flow")return [...artifact.body.steps.map(s=>({ref:{kind:"flow-step" as const,id:s.id},name:s.name})),...artifact.body.edges.map(e=>({ref:{kind:"flow-edge" as const,id:e.id},name:e.label||e.kind}))];
   return [];
 }
 export function parentArtifact(document:ArchitectureDocument,ref:TraceRef):Artifact|undefined{
@@ -42,6 +43,8 @@ export function resolveTraceRef(document:ArchitectureDocument,ref:TraceRef) {
     case "data-column":return artifactChild(document,ref);
     case "data-index":return artifactChild(document,ref);
     case "data-fk":return artifactChild(document,ref);
+    case "flow-step":return artifactChild(document,ref);
+    case "flow-edge":return artifactChild(document,ref);
     case "artifact":return s.artifacts?.[ref.id];
   }
 }
@@ -68,6 +71,7 @@ export function artifactReferences(artifact:Artifact):TraceRef[]{
   refs.push(...fields.flatMap(f=>f.dataRef?[f.dataRef]:[]));
   if(artifact.kind==="event-contract")refs.push(...(artifact.body.channels.flatMap(c=>[...c.publishers,...c.subscribers])));
   if(artifact.kind==="data-model")refs.push(...([...artifact.body.entities,...artifact.body.mappings].flatMap(e=>e.ownerRef?[e.ownerRef]:[])));
+  if(artifact.kind==="flow")refs.push(...(artifact.body.steps.flatMap(s=>s.target?[s.target]:[])));
   return refs;
 }
 /** Independently addressable subentities; extended as concrete kinds are activated. */
@@ -80,6 +84,7 @@ export function remapArtifact(artifact:Artifact,replace:(id:string)=>string):Art
   if(artifact.kind==="contract")return {...base,kind:artifact.kind,body:{...artifact.body,operations:artifact.body.operations.map(op=>({...op,id:replace(op.id),request:remapSchemaFields(op.request,replace),response:remapSchemaFields(op.response,replace),errors:remapSchemaFields(op.errors,replace)}))}};
   if(artifact.kind==="event-contract")return {...base,kind:artifact.kind,body:{...artifact.body,messages:artifact.body.messages.map(m=>({...m,id:replace(m.id),payload:remapSchemaFields(m.payload,replace),headers:remapSchemaFields(m.headers,replace)})),channels:artifact.body.channels.map(c=>({...c,id:replace(c.id),messageIds:c.messageIds.map(replace),publishers:c.publishers.map(r=>({...r,id:replace(r.id)})),subscribers:c.subscribers.map(r=>({...r,id:replace(r.id)}))}))}};
   if(artifact.kind==="data-model")return {...base,kind:artifact.kind,body:{entities:artifact.body.entities.map(e=>({...e,id:replace(e.id),...(e.ownerRef&&{ownerRef:remapTraceRef(e.ownerRef,replace)}),attributes:e.attributes.map(a=>({...a,id:replace(a.id)})),primaryKeyIds:e.primaryKeyIds.map(replace)})),relations:artifact.body.relations.map(r=>({...r,id:replace(r.id),fromId:replace(r.fromId),toId:replace(r.toId)})),mappings:artifact.body.mappings.map(m=>({...m,id:replace(m.id),...(m.entityId&&{entityId:replace(m.entityId)}),...(m.ownerRef&&{ownerRef:remapTraceRef(m.ownerRef,replace)}),columns:m.columns.map(c=>({...c,id:replace(c.id),...(c.attributeId&&{attributeId:replace(c.attributeId)})})),indexes:m.indexes.map(i=>({...i,id:replace(i.id),columnIds:i.columnIds.map(replace)})),foreignKeys:m.foreignKeys.map(f=>({...f,id:replace(f.id),columnIds:f.columnIds.map(replace),targetMappingId:replace(f.targetMappingId),targetColumnIds:f.targetColumnIds.map(replace)}))}))}};
+  if(artifact.kind==="flow")return {...base,kind:artifact.kind,body:{steps:artifact.body.steps.map(s=>({...s,id:replace(s.id),...(s.target&&{target:remapTraceRef(s.target,replace)}),...(s.joinId&&{joinId:replace(s.joinId)})})),edges:artifact.body.edges.map(e=>({...e,id:replace(e.id),fromId:replace(e.fromId),toId:replace(e.toId)}))}};
   return base as Artifact;
 }
 export function remapTraceLink(link:TraceLink,replace:(id:string)=>string):TraceLink{
@@ -146,6 +151,17 @@ export function artifactIssue(document:ArchitectureDocument,artifact:Artifact):s
     }
 
   }
+  if(artifact.kind==="flow"){
+
+    const {steps,edges}=artifact.body;
+    for(const s of steps){
+      if(s.target&&!["component","interface","relationship","operation"].includes(s.target.kind))return "Step target must be an architecture component, port, relationship or contract operation.";
+      if(s.duration&&!["ms","s"].includes(s.duration.unit))return "Step duration must use ms or s.";
+      if(s.joinId&&(s.kind!=="fork"||!steps.some(j=>j.id===s.joinId&&j.kind==="join")))return "Fork join must reference a join step in this flow.";
+    }
+    for(const e of edges)if(![e.fromId,e.toId].every(id=>steps.some(s=>s.id===id)))return "Flow edge refers to a missing step.";
+
+  }
   for(const ref of artifactReferences(artifact))if(!resolveTraceRef(document,ref))return "Artifact reference does not exist: "+ref.kind+" "+ref.id;
 }
 export function traceIssue(document:ArchitectureDocument,link:TraceLink):string|undefined{
@@ -153,7 +169,7 @@ export function traceIssue(document:ArchitectureDocument,link:TraceLink):string|
   if(!resolveTraceRef(document,link.from)||!resolveTraceRef(document,link.to))return "Both trace endpoints must exist.";
   if((link.kind==="custom")!==!!link.customKind)return "A custom trace requires a name; built-in kinds cannot have a custom name.";
 }
-export function engineeringLayoutIds(a:Artifact):string[]{return a.kind==="data-model"?a.body.entities.map(e=>e.id):[];}
+export function engineeringLayoutIds(a:Artifact):string[]{return a.kind==="data-model"?a.body.entities.map(e=>e.id):a.kind==="flow"?a.body.steps.map(s=>s.id):[];}
 export const artifactPayloads={
   "engineering.layout":z.strictObject({id:entityIdSchema,nodeId:entityIdSchema,position:z.strictObject({x:z.number().min(-1000000).max(1000000),y:z.number().min(-1000000).max(1000000)})}),
   "artifact.create":artifactInputSchema,
@@ -305,4 +321,37 @@ export function contractNotices(document:ArchitectureDocument,ref:TraceRef,contr
   }
   const known=(protocol:string)=>a.body.protocol==="http"?["http","https","rest"].includes(protocol.toLowerCase()):a.body.protocol==="rpc"?["rpc","grpc","json-rpc"].includes(protocol.toLowerCase()):a.body.protocol==="graphql"?protocol.toLowerCase()==="graphql":true;
   return ports.flatMap(p=>p?.protocol&&!known(p.protocol)?["Port "+p.name+" declares "+p.protocol+", different from contract "+a.body.protocol+"."]:[]);
+}
+
+/** Descriptive readiness only. No execution or interpretation of authored prose. */
+export function flowReadiness(a:Extract<Artifact,{kind:"flow"}>|Extract<import("./artifact-schema.js").ArtifactInput,{kind:"flow"}>):string[]{
+ const {steps,edges}=a.body,issues:string[]=[];
+ const starts=steps.filter(s=>s.kind==="start"),ends=steps.filter(s=>s.kind==="end");
+ if(starts.length!==1)issues.push("Exactly one start is required.");
+ if(!ends.length)issues.push("At least one end is required.");
+ const reachable=(initial:string,links:typeof edges,reverse=false)=>{const seen=new Set<string>(),queue=[initial];while(queue.length){const id=queue.pop()!;if(seen.has(id))continue;seen.add(id);for(const l of links)if((reverse?l.toId:l.fromId)===id)queue.push(reverse?l.fromId:l.toId);}return seen;};
+ const reached=starts[0]?reachable(starts[0].id,edges):new Set<string>();
+ const finish=new Set(ends.flatMap(s=>[...reachable(s.id,edges,true)]));
+ for(const s of steps){
+   const out=edges.filter(e=>e.fromId===s.id),incoming=edges.filter(e=>e.toId===s.id),normal=out.filter(e=>!["failure","timeout","recovery"].includes(e.kind));
+   if(!reached.has(s.id))issues.push(s.name+": unreachable from start.");
+   if(!finish.has(s.id))issues.push(s.name+": no path to end.");
+   if(s.kind==="start"&&incoming.length)issues.push(s.name+": start cannot have incoming edges.");
+   if(s.kind==="end"&&out.length)issues.push(s.name+": end cannot have outgoing edges.");
+   if(!["end","decision","fork","loop"].includes(s.kind)&&normal.length!==1)issues.push(s.name+": needs exactly one normal successor.");
+   if(["action","send","receive"].includes(s.kind)&&!s.target)issues.push(s.name+": select a concrete target.");
+   if(["wait","timeout"].includes(s.kind)&&!s.duration)issues.push(s.name+": declare duration.");
+   if(s.kind==="decision"){
+     if(normal.length<2||normal.some(e=>!["choice","condition"].includes(e.kind)||!e.choice.trim())||new Set(normal.map(e=>e.choice)).size!==normal.length)issues.push(s.name+": declare distinct branch choices.");
+     if(normal.some(e=>e.probability!==undefined)&&(normal.some(e=>e.probability===undefined)||Math.abs(normal.reduce((n,e)=>n+(e.probability??0),0)-1)>1e-8))issues.push(s.name+": probabilities must total 1.");
+     if(normal.every(e=>e.probability===undefined))issues.push(s.name+": explicit routing probabilities required for simulation readiness.");
+   }
+   if(s.kind==="fork"&&(!s.joinId||normal.length<2||normal.some(e=>e.kind!=="parallel"||!reachable(e.toId,edges).has(s.joinId!))))issues.push(s.name+": declare parallel branches and their reachable join.");
+   if(s.kind==="join"&&(incoming.length<2||steps.filter(f=>f.kind==="fork"&&f.joinId===s.id).length!==1))issues.push(s.name+": needs one matching fork and multiple incoming paths.");
+   if(s.kind==="loop"&&(!normal.some(e=>e.kind==="loop"&&e.loopMax!==undefined)||!normal.some(e=>e.kind!=="loop")))issues.push(s.name+": bounded repeat and exit required.");
+ }
+ for(const e of edges)if(e.kind==="loop"&&!e.loopMax)issues.push((e.label||"Loop")+": declare maximum iterations.");
+ const unbounded=edges.filter(e=>e.kind!=="loop"||!e.loopMax);
+ if(unbounded.some(e=>reachable(e.toId,unbounded).has(e.fromId)))issues.push("Control graph contains a cycle without a bounded loop edge.");
+ return [...new Set(issues)];
 }

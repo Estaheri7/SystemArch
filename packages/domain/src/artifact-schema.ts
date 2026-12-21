@@ -13,6 +13,8 @@ export const traceRefSchema = z.discriminatedUnion("kind",[
   z.strictObject({kind:z.literal("relationship"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("group"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("artifact"),id:entityIdSchema}),
+  z.strictObject({kind:z.literal("flow-edge"),id:entityIdSchema}),
+  z.strictObject({kind:z.literal("flow-step"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("data-fk"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("data-index"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("data-column"),id:entityIdSchema}),
@@ -77,8 +79,16 @@ indexes:z.array(z.strictObject({id:entityIdSchema,name:artifactTitle,columnIds:z
 foreignKeys:z.array(z.strictObject({id:entityIdSchema,name:artifactTitle,columnIds:z.array(entityIdSchema).min(1).max(256),targetMappingId:entityIdSchema,targetColumnIds:z.array(entityIdSchema).min(1).max(256)})).max(100)});
 export const dataModelFields={...artifactFields,kind:z.literal("data-model"),body:z.strictObject({entities:z.array(dataEntity).max(200),relations:z.array(dataRelation).max(1000),mappings:z.array(dataMapping).max(200)})};
 
-export const artifactInputSchema=z.discriminatedUnion("kind",[z.strictObject(documentationFields),z.strictObject(requirementFields),z.strictObject(contractFields),z.strictObject(eventFields),z.strictObject(dataModelFields)]);
-export const artifactSchema=z.discriminatedUnion("kind",[z.strictObject({...documentationFields,...artifactTimes}),z.strictObject({...requirementFields,...artifactTimes}),z.strictObject({...contractFields,...artifactTimes}),z.strictObject({...eventFields,...artifactTimes}),z.strictObject({...dataModelFields,...artifactTimes})]);
+
+export const flowStepKinds=["start","end","action","decision","fork","join","loop","send","receive","wait","timeout","failure","recovery"] as const;
+export const flowEdgeKinds=["next","condition","choice","loop","parallel","timeout","failure","recovery"] as const;
+export const flowFields={...artifactFields,kind:z.literal("flow"),body:z.strictObject({
+  steps:z.array(z.strictObject({id:entityIdSchema,name:artifactTitle,kind:z.enum(flowStepKinds),description:artifactText,target:traceRefSchema.optional(),duration:quantitySchema.optional(),joinId:entityIdSchema.optional()})).max(200),
+  edges:z.array(z.strictObject({id:entityIdSchema,fromId:entityIdSchema,toId:entityIdSchema,label:artifactText,kind:z.enum(flowEdgeKinds),choice:artifactText,probability:z.number().min(0).max(1).optional(),loopMax:z.int().min(1).max(10000).optional()})).max(1000)
+})};
+
+export const artifactInputSchema=z.discriminatedUnion("kind",[z.strictObject(documentationFields),z.strictObject(requirementFields),z.strictObject(contractFields),z.strictObject(eventFields),z.strictObject(dataModelFields),z.strictObject(flowFields)]);
+export const artifactSchema=z.discriminatedUnion("kind",[z.strictObject({...documentationFields,...artifactTimes}),z.strictObject({...requirementFields,...artifactTimes}),z.strictObject({...contractFields,...artifactTimes}),z.strictObject({...eventFields,...artifactTimes}),z.strictObject({...dataModelFields,...artifactTimes}),z.strictObject({...flowFields,...artifactTimes})]);
 export const traceLinkSchema=z.strictObject({
   id:entityIdSchema,from:traceRefSchema,to:traceRefSchema,kind:z.enum(traceKinds),
   customKind:artifactTitle.optional(),note:artifactText,
