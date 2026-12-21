@@ -12,6 +12,7 @@ export type ArtifactChild={ref:TraceRef;name:string};
 export function artifactChildren(artifact:Artifact):ArtifactChild[]{
   if(artifact.kind==="requirement")return artifact.body.criteria.map(c=>({ref:{kind:"criterion",id:c.id},name:c.statement||c.metric||"Untitled criterion"}));
   if(artifact.kind==="contract")return artifact.body.operations.flatMap(op=>[{ref:{kind:"operation" as const,id:op.id},name:op.name},...[...op.request,...op.response,...op.errors].map(f=>({ref:{kind:"schema-field" as const,id:f.id},name:f.name}))]);
+  if(artifact.kind==="event-contract")return [...artifact.body.channels.map(c=>({ref:{kind:"channel" as const,id:c.id},name:c.name})),...artifact.body.messages.flatMap(m=>[{ref:{kind:"message" as const,id:m.id},name:m.name},...[...m.payload,...m.headers].map(f=>({ref:{kind:"schema-field" as const,id:f.id},name:f.name}))])];
   return [];
 }
 export function parentArtifact(document:ArchitectureDocument,ref:TraceRef):Artifact|undefined{
@@ -31,6 +32,8 @@ export function resolveTraceRef(document:ArchitectureDocument,ref:TraceRef) {
     case "criterion":return artifactChild(document,ref);
     case "operation":return artifactChild(document,ref);
     case "schema-field":return artifactChild(document,ref);
+    case "message":return artifactChild(document,ref);
+    case "channel":return artifactChild(document,ref);
     case "artifact":return s.artifacts?.[ref.id];
   }
 }
@@ -53,6 +56,7 @@ export function traceRefs(document:ArchitectureDocument):TraceRef[]{
 /** References from authored artifact content, excluding its own identity. */
 export function artifactReferences(artifact:Artifact):TraceRef[]{
   const refs:TraceRef[]=artifact.ownerRef?[artifact.ownerRef]:[];
+  if(artifact.kind==="event-contract")refs.push(...(artifact.body.channels.flatMap(c=>[...c.publishers,...c.subscribers])));
   return refs;
 }
 /** Independently addressable subentities; extended as concrete kinds are activated. */
@@ -63,6 +67,7 @@ export function remapArtifact(artifact:Artifact,replace:(id:string)=>string):Art
   const base={...artifact,id:replace(artifact.id),...(artifact.ownerRef&&{ownerRef:remapTraceRef(artifact.ownerRef,replace)})};
   if(artifact.kind==="requirement")return {...base,kind:artifact.kind,body:{...artifact.body,criteria:artifact.body.criteria.map(c=>({...c,id:replace(c.id)}))}};
   if(artifact.kind==="contract")return {...base,kind:artifact.kind,body:{...artifact.body,operations:artifact.body.operations.map(op=>({...op,id:replace(op.id),request:remapSchemaFields(op.request,replace),response:remapSchemaFields(op.response,replace),errors:remapSchemaFields(op.errors,replace)}))}};
+  if(artifact.kind==="event-contract")return {...base,kind:artifact.kind,body:{...artifact.body,messages:artifact.body.messages.map(m=>({...m,id:replace(m.id),payload:remapSchemaFields(m.payload,replace),headers:remapSchemaFields(m.headers,replace)})),channels:artifact.body.channels.map(c=>({...c,id:replace(c.id),messageIds:c.messageIds.map(replace),publishers:c.publishers.map(r=>({...r,id:replace(r.id)})),subscribers:c.subscribers.map(r=>({...r,id:replace(r.id)}))}))}};
   return base as Artifact;
 }
 export function remapTraceLink(link:TraceLink,replace:(id:string)=>string):TraceLink{
@@ -95,6 +100,14 @@ export function artifactIssue(document:ArchitectureDocument,artifact:Artifact):s
     for(const op of artifact.body.operations)for(const fields of [op.request,op.response,op.errors]){
       const issue=schemaFieldsIssue(fields);if(issue)return op.name+": "+issue;
     }
+  }
+  if(artifact.kind==="event-contract"){
+    const messages=new Set(artifact.body.messages.map(m=>m.id));
+    for(const c of artifact.body.channels){
+      if(c.messageIds.some(id=>!messages.has(id))||new Set(c.messageIds).size!==c.messageIds.length)return "Channel message references must be unique and belong to this contract.";
+      for(const participants of [c.publishers,c.subscribers])if(new Set(participants.map(r=>r.kind+":"+r.id)).size!==participants.length)return "Channel participants must be unique.";
+    }
+    for(const m of artifact.body.messages)for(const fields of [m.payload,m.headers]){const issue=schemaFieldsIssue(fields);if(issue)return m.name+": "+issue;}
   }
   for(const ref of artifactReferences(artifact))if(!resolveTraceRef(document,ref))return "Artifact reference does not exist: "+ref.kind+" "+ref.id;
 }
@@ -227,15 +240,22 @@ export function architectureScope(document:ArchitectureDocument,ref:TraceRef|und
 }
 export function contractBindingIssue(document:ArchitectureDocument,ref:TraceRef,contractId:string):string|undefined{
   const a=document.semantic.artifacts?.[contractId];
-  if(a?.kind!=="contract")return "Binding requires an interface contract artifact.";
+  if(a?.kind!=="contract"&&a?.kind!=="event-contract")return "Binding requires an interface or event contract artifact.";
+  if(a.kind==="event-contract"&&ref.kind==="relationship"&&!["publishes","consumes"].includes(document.semantic.relationships?.[ref.id]?.kind??""))return "Event contracts bind to publishes or consumes relationships.";
   const scope=architectureScope(document,ref);
   if(!scope||architectureScope(document,a.ownerRef)!==scope)return "Contract owner and binding must be in the same scope.";
 }
 export function contractNotices(document:ArchitectureDocument,ref:TraceRef,contractId:string):string[]{
-  const a=document.semantic.artifacts?.[contractId];if(a?.kind!=="contract")return [];
+  const a=document.semantic.artifacts?.[contractId];if(a?.kind!=="contract"&&a?.kind!=="event-contract")return [];
   const s=document.semantic;
   const ports=ref.kind==="interface"?[s.interfaces?.[ref.id]]:ref.kind==="relationship"?
     [s.interfaces?.[s.relationships?.[ref.id]?.source.interfaceId??""],s.interfaces?.[s.relationships?.[ref.id]?.target.interfaceId??""]]:[];
+  if(a.kind==="event-contract"){
+    const declared=a.body.channels.map(c=>c.protocol.toLowerCase().trim()).filter(Boolean);
+    return [...ports.flatMap(p=>p&&p.interaction&&!["async-message","stream","generic"].includes(p.interaction)?["Port "+p.name+" is not declared asynchronous."]:[]),
+      ...ports.flatMap(p=>p?.protocol&&declared.length&&!declared.includes(p.protocol.toLowerCase())?["Port "+p.name+" protocol differs from declared channel protocols."]:[]),
+      ...a.body.channels.filter(c=>!c.subscribers.length).map(c=>"Channel "+c.name+" has no subscriber.")];
+  }
   const known=(protocol:string)=>a.body.protocol==="http"?["http","https","rest"].includes(protocol.toLowerCase()):a.body.protocol==="rpc"?["rpc","grpc","json-rpc"].includes(protocol.toLowerCase()):a.body.protocol==="graphql"?protocol.toLowerCase()==="graphql":true;
   return ports.flatMap(p=>p?.protocol&&!known(p.protocol)?["Port "+p.name+" declares "+p.protocol+", different from contract "+a.body.protocol+"."]:[]);
 }

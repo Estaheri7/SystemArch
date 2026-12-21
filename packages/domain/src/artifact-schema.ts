@@ -13,6 +13,8 @@ export const traceRefSchema = z.discriminatedUnion("kind",[
   z.strictObject({kind:z.literal("relationship"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("group"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("artifact"),id:entityIdSchema}),
+  z.strictObject({kind:z.literal("channel"),id:entityIdSchema}),
+  z.strictObject({kind:z.literal("message"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("schema-field"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("operation"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("criterion"),id:entityIdSchema}),
@@ -43,8 +45,20 @@ export const contractFields={...artifactFields,kind:z.literal("contract"),body:z
   operations:z.array(z.strictObject({id:entityIdSchema,name:artifactTitle,method:artifactText,path:artifactText,
     request:schemaFieldsSchema,response:schemaFieldsSchema,errors:schemaFieldsSchema})).max(100),
 })};
-export const artifactInputSchema=z.discriminatedUnion("kind",[z.strictObject(documentationFields),z.strictObject(requirementFields),z.strictObject(contractFields)]);
-export const artifactSchema=z.discriminatedUnion("kind",[z.strictObject({...documentationFields,...artifactTimes}),z.strictObject({...requirementFields,...artifactTimes}),z.strictObject({...contractFields,...artifactTimes})]);
+const participantRef=z.discriminatedUnion("kind",[
+  z.strictObject({kind:z.literal("component"),id:entityIdSchema}),
+  z.strictObject({kind:z.literal("interface"),id:entityIdSchema}),
+]);
+export const eventFields={...artifactFields,kind:z.literal("event-contract"),body:z.strictObject({
+  version:artifactTitle,messages:z.array(z.strictObject({id:entityIdSchema,name:artifactTitle,description:artifactText,payload:schemaFieldsSchema,headers:schemaFieldsSchema})).max(100),
+  channels:z.array(z.strictObject({id:entityIdSchema,name:artifactTitle,protocol:artifactText,messageIds:z.array(entityIdSchema).max(100),
+    publishers:z.array(participantRef).max(200),subscribers:z.array(participantRef).max(200),
+    delivery:z.enum(["at-most-once","at-least-once","exactly-once"]).optional(),
+    ordering:artifactText,retention:artifactText,deduplication:artifactText,correlation:artifactText,deadLetter:artifactText,
+  })).max(100),
+})};
+export const artifactInputSchema=z.discriminatedUnion("kind",[z.strictObject(documentationFields),z.strictObject(requirementFields),z.strictObject(contractFields),z.strictObject(eventFields)]);
+export const artifactSchema=z.discriminatedUnion("kind",[z.strictObject({...documentationFields,...artifactTimes}),z.strictObject({...requirementFields,...artifactTimes}),z.strictObject({...contractFields,...artifactTimes}),z.strictObject({...eventFields,...artifactTimes})]);
 export const traceLinkSchema=z.strictObject({
   id:entityIdSchema,from:traceRefSchema,to:traceRefSchema,kind:z.enum(traceKinds),
   customKind:artifactTitle.optional(),note:artifactText,

@@ -50,11 +50,11 @@ export function ContractBinding({commands,target,id,blocked,openArtifact}:{comma
   const valid=Object.values(s.artifacts??{}).filter(a=>!contractBindingIssue(document,{kind:target,id},a.id));
   const value=choice??current??"";
   const notices=current?contractNotices(document,{kind:target,id},current):[];
-  return <section className={styles.managementPanel}><h3>Interface contract</h3>
+  return <section className={styles.managementPanel}><h3>Contract binding</h3>
     {current&&<button type="button" onClick={()=>openArtifact(current)}>Open shared contract · {s.artifacts?.[current]?.title}</button>}
     <label>Binding<select disabled={blocked} value={value} onChange={e=>setChoice(e.target.value)}><option value="">Unbound</option>{valid.map(a=><option key={a.id} value={a.id}>{a.title}</option>)}</select></label>
     <button type="button" disabled={blocked||value===(current??"")||!!value&&!valid.some(a=>a.id===value)} onClick={async()=>{if(await commands.dispatch({kind:"contract.bind",payload:{id,target,contractId:value||null}}))setChoice(undefined);}}>Apply binding</button>
-    {!valid.length&&<small>Create a contract owned by this scope or one of its architecture entities in Engineering.</small>}
+    {!valid.length&&<small>Create a compatible interface or event contract owned by this scope or one of its architecture entities in Engineering.</small>}
     {notices.map((n,i)=><p key={i} role="status">{n}</p>)}
   </section>;
 }

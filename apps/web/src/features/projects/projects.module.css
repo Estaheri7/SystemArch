@@ -596,3 +596,6 @@
 .engineeringTable td[data-status=missing] { color:#ffd2aa; }
 .engineeringTable td[data-status=covered] { color:#9ee3d6; }
 .engineeringSection > label,.engineeringSection > fieldset { margin:8px 0; }
+.eventTopology { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:8px; margin:9px 0; }
+.eventTopology > div { display:grid; gap:4px; background:#16262f; border:1px solid #54777f; border-radius:6px; padding:9px; overflow-wrap:anywhere; }
+.eventTopology > span { color:var(--wb-active); font-size:1.2rem; }
