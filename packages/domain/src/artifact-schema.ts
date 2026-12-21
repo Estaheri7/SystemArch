@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { quantitySchema } from "./definitions.js";
 import { entityIdSchema } from "./identity.js";
 
 export const artifactTitle = z.string().trim().min(1).max(256);
@@ -12,6 +13,7 @@ export const traceRefSchema = z.discriminatedUnion("kind",[
   z.strictObject({kind:z.literal("relationship"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("group"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("artifact"),id:entityIdSchema}),
+  z.strictObject({kind:z.literal("criterion"),id:entityIdSchema}),
 ]);
 export type TraceRef = z.infer<typeof traceRefSchema>;
 export const artifactFields = {
@@ -22,8 +24,14 @@ export const artifactFields = {
 };
 export const artifactTimes={createdAt:z.int().nonnegative(),updatedAt:z.int().nonnegative()};
 export const documentationFields={...artifactFields,kind:z.literal("documentation"),body:z.strictObject({markdown:artifactText})};
-export const artifactInputSchema=z.discriminatedUnion("kind",[z.strictObject(documentationFields)]);
-export const artifactSchema=z.discriminatedUnion("kind",[z.strictObject({...documentationFields,...artifactTimes})]);
+export const comparisonKinds=["lt","lte","eq","gte","gt"] as const;
+export const requirementFields={...artifactFields,kind:z.literal("requirement"),body:z.strictObject({
+  category:z.enum(["functional","nonfunctional","custom"]),customCategory:artifactTitle.optional(),
+  rationale:artifactText,priority:z.enum(["low","medium","high","critical"]),source:artifactText,
+  criteria:z.array(z.strictObject({id:entityIdSchema,statement:artifactText,metric:artifactText,comparison:z.enum(comparisonKinds).optional(),threshold:quantitySchema.optional()})).max(100),
+})};
+export const artifactInputSchema=z.discriminatedUnion("kind",[z.strictObject(documentationFields),z.strictObject(requirementFields)]);
+export const artifactSchema=z.discriminatedUnion("kind",[z.strictObject({...documentationFields,...artifactTimes}),z.strictObject({...requirementFields,...artifactTimes})]);
 export const traceLinkSchema=z.strictObject({
   id:entityIdSchema,from:traceRefSchema,to:traceRefSchema,kind:z.enum(traceKinds),
   customKind:artifactTitle.optional(),note:artifactText,

@@ -590,3 +590,9 @@
 .engineeringEmpty { padding:48px 24px; text-align:center; color:var(--wb-muted); }
 @media(max-width:850px){.engineeringGrid{grid-template-columns:215px minmax(0,1fr)}.engineeringBody,.engineeringTwo{grid-template-columns:1fr}}
 @media(max-width:620px){.engineeringWorkspace{position:fixed;inset:0}.engineeringGrid{grid-template-columns:1fr;grid-template-rows:minmax(100px,36vh) minmax(0,1fr)}.engineeringList{border-right:0;border-bottom:1px solid var(--wb-line)}.engineeringDetail{padding:10px}}
+.engineeringTable { width:100%; border-collapse:collapse; text-align:left; font-size:.8rem; }
+.engineeringTable th,.engineeringTable td { border-bottom:1px solid var(--wb-line); padding:8px; vertical-align:top; overflow-wrap:anywhere; }
+.engineeringTable th { color:var(--wb-muted); }
+.engineeringTable td[data-status=missing] { color:#ffd2aa; }
+.engineeringTable td[data-status=covered] { color:#9ee3d6; }
+.engineeringSection > label,.engineeringSection > fieldset { margin:8px 0; }

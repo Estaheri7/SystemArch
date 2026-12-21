@@ -12,7 +12,9 @@ const constraintsSchema=z.strictObject({
   itemType:z.enum(["string","number","boolean","reference"]).optional(),
 });
 const base = { key, label, description, required: z.boolean(), constraints:constraintsSchema.optional() };
-const quantityUnit = z.enum(["ms", "s", "bytes", "MiB", "GiB"]);
+export const quantityUnits = ["ms", "s", "bytes", "MiB", "GiB", "count", "percent", "requests/s", "cores", "messages/s", "MiB/s"] as const;
+export const quantityUnit = z.enum(quantityUnits);
+export const quantitySchema=z.strictObject({value:z.number().nonnegative(),unit:quantityUnit});
 const scalar = z.union([z.string().max(4096), z.number(), z.boolean(), entityRefSchema]);
 
 export const propertySchema = z.discriminatedUnion("type", [

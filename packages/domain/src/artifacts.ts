@@ -6,6 +6,19 @@ import type { ArchitectureDocument } from "./schema.js";
 import { editFailure, editSuccess } from "./edit-result.js";
 
 export const sameTraceRef=(a:TraceRef,b:TraceRef)=>a.kind===b.kind&&a.id===b.id;
+export const architectureRefKinds=["scope","component","interface","relationship","group"] as const;
+export function isArchitectureRef(ref:TraceRef){return (architectureRefKinds as readonly string[]).includes(ref.kind);}
+export type ArtifactChild={ref:TraceRef;name:string};
+export function artifactChildren(artifact:Artifact):ArtifactChild[]{
+  if(artifact.kind==="requirement")return artifact.body.criteria.map(c=>({ref:{kind:"criterion",id:c.id},name:c.statement||c.metric||"Untitled criterion"}));
+  return [];
+}
+export function parentArtifact(document:ArchitectureDocument,ref:TraceRef):Artifact|undefined{
+  if(ref.kind==="artifact")return document.semantic.artifacts?.[ref.id];
+  if(isArchitectureRef(ref))return;
+  return Object.values(document.semantic.artifacts??{}).find(a=>artifactChildren(a).some(child=>sameTraceRef(child.ref,ref)));
+}
+function artifactChild(document:ArchitectureDocument,ref:TraceRef){return parentArtifact(document,ref)&&artifactChildren(parentArtifact(document,ref)!).find(c=>sameTraceRef(c.ref,ref));}
 export function resolveTraceRef(document:ArchitectureDocument,ref:TraceRef) {
   const s=document.semantic;
   switch(ref.kind){
@@ -14,12 +27,14 @@ export function resolveTraceRef(document:ArchitectureDocument,ref:TraceRef) {
     case "interface":return s.interfaces?.[ref.id];
     case "relationship":return s.relationships?.[ref.id];
     case "group":return s.groups?.[ref.id];
+    case "criterion":return artifactChild(document,ref);
     case "artifact":return s.artifacts?.[ref.id];
   }
 }
 export function traceRefLabel(document:ArchitectureDocument,ref:TraceRef):string {
   const entity=resolveTraceRef(document,ref);
   if(!entity)return "Missing "+ref.kind;
+  if("ref" in entity)return entity.name;
   if("title" in entity)return entity.title;
   if("name" in entity)return entity.name;
   if("source" in entity)return entity.label||entity.kind;
@@ -27,20 +42,24 @@ export function traceRefLabel(document:ArchitectureDocument,ref:TraceRef):string
 }
 export function traceRefs(document:ArchitectureDocument):TraceRef[]{
   const s=document.semantic;
-  return ([
+  return [...([
     ["scope",s.scopes],["component",s.components],["interface",s.interfaces],
     ["relationship",s.relationships],["group",s.groups],["artifact",s.artifacts],
-  ] as const).flatMap(([kind,entries])=>Object.keys(entries??{}).map(id=>({kind,id})));
+  ] as const).flatMap(([kind,entries])=>Object.keys(entries??{}).map(id=>({kind,id}))),...Object.values(s.artifacts??{}).flatMap(a=>artifactChildren(a).map(c=>c.ref))];
 }
 /** References from authored artifact content, excluding its own identity. */
 export function artifactReferences(artifact:Artifact):TraceRef[]{
-  return artifact.ownerRef?[artifact.ownerRef]:[];
+  const refs:TraceRef[]=artifact.ownerRef?[artifact.ownerRef]:[];
+  return refs;
 }
 /** Independently addressable subentities; extended as concrete kinds are activated. */
-export function artifactChildIds(_artifact:Artifact):string[]{return [];}
+export function artifactChildIds(artifact:Artifact):string[]{return artifactChildren(artifact).map(c=>c.ref.id);}
+export function artifactDeleteRefs(artifact:Artifact):TraceRef[]{return [{kind:"artifact",id:artifact.id},...artifactChildren(artifact).map(c=>c.ref)];}
 export function remapTraceRef(ref:TraceRef,replace:(id:string)=>string):TraceRef{return {...ref,id:replace(ref.id)};}
 export function remapArtifact(artifact:Artifact,replace:(id:string)=>string):Artifact{
-  return {...artifact,id:replace(artifact.id),...(artifact.ownerRef&&{ownerRef:remapTraceRef(artifact.ownerRef,replace)})};
+  const base={...artifact,id:replace(artifact.id),...(artifact.ownerRef&&{ownerRef:remapTraceRef(artifact.ownerRef,replace)})};
+  if(artifact.kind==="requirement")return {...base,kind:artifact.kind,body:{...artifact.body,criteria:artifact.body.criteria.map(c=>({...c,id:replace(c.id)}))}};
+  return base as Artifact;
 }
 export function remapTraceLink(link:TraceLink,replace:(id:string)=>string):TraceLink{
   return {...link,id:replace(link.id),from:remapTraceRef(link.from,replace),to:remapTraceRef(link.to,replace)};
@@ -60,7 +79,11 @@ export function engineeringBlockers(document:ArchitectureDocument,refs:TraceRef[
 }
 export function artifactIssue(document:ArchitectureDocument,artifact:Artifact):string|undefined{
   if(artifact.updatedAt<artifact.createdAt)return "Artifact timestamps are inconsistent.";
-  if(artifact.ownerRef?.kind==="artifact")return "Choose an architecture entity as owner, not another artifact. Use a trace for artifact-to-artifact links.";
+  if(artifact.ownerRef&&!isArchitectureRef(artifact.ownerRef))return "Choose an architecture entity as owner, not another artifact. Use a trace for artifact-to-artifact links.";
+  if(artifact.kind==="requirement"){
+    if((artifact.body.category==="custom")!==!!artifact.body.customCategory)return "Custom requirements need a category name.";
+    for(const c of artifact.body.criteria)if(c.threshold&&!c.comparison)return "Numeric threshold needs a comparison.";
+  }
   for(const ref of artifactReferences(artifact))if(!resolveTraceRef(document,ref))return "Artifact reference does not exist: "+ref.kind+" "+ref.id;
 }
 export function traceIssue(document:ArchitectureDocument,link:TraceLink):string|undefined{
@@ -88,6 +111,11 @@ export function reduceArtifact(document:ArchitectureDocument,command:ArtifactCom
       if(creating?!!current:!current)return editFailure("artifact_identity","Artifact already exists or is missing.");
       if(current&&current.kind!==command.payload.kind)return editFailure("artifact_kind","Artifact kind cannot change.");
       const next:Artifact={...command.payload,createdAt:current?.createdAt??now,updatedAt:Math.max(now,current?.updatedAt??now)};
+      if(current){
+        const nextIds=new Set(artifactChildIds(next));
+        const removed=artifactChildren(current).filter(c=>!nextIds.has(c.ref.id)).map(c=>c.ref);
+        if(removed.length&&engineeringBlockers(document,removed).length)return editFailure("artifact_child_referenced","Clear references to removed artifact children before saving.");
+      }
       artifacts[id]=next;
       const issue=artifactIssue({...document,semantic:{...document.semantic,artifacts}},next);
       if(issue)return editFailure("invalid_artifact",issue);
@@ -95,7 +123,7 @@ export function reduceArtifact(document:ArchitectureDocument,command:ArtifactCom
     }
     case "artifact.delete":{
       if(!artifacts[id])return editFailure("artifact_missing","Artifact no longer exists.");
-      if(engineeringBlockers(document,[{kind:"artifact",id}]).length)return editFailure("artifact_referenced","Remove or repair the listed artifact and trace references first.");
+      if(engineeringBlockers(document,artifactDeleteRefs(artifacts[id]!)).length)return editFailure("artifact_referenced","Remove or repair the listed artifact and trace references first.");
       delete artifacts[id];return success("Delete artifact");
     }
     case "trace.create":
@@ -121,8 +149,8 @@ export function captureEngineering(document:ArchitectureDocument,contained:Set<s
       contained.add(a.id);for(const id of artifactChildIds(a))contained.add(id);artifacts[a.id]=a;changed=true;
     }
     for(const link of links)if(contained.has(link.from.id)||contained.has(link.to.id)){
-      for(const ref of [link.from,link.to])if(!contained.has(ref.id)&&ref.kind==="artifact"){
-        const a=document.semantic.artifacts?.[ref.id];if(a){contained.add(a.id);for(const id of artifactChildIds(a))contained.add(id);artifacts[a.id]=a;changed=true;}
+      for(const ref of [link.from,link.to])if(!contained.has(ref.id)&&!isArchitectureRef(ref)){
+        const a=parentArtifact(document,ref);if(a){contained.add(a.id);for(const id of artifactChildIds(a))contained.add(id);artifacts[a.id]=a;changed=true;}
       }
       traceLinks[link.id]=link;
     }
@@ -130,4 +158,11 @@ export function captureEngineering(document:ArchitectureDocument,contained:Set<s
   for(const a of Object.values(artifacts))if(artifactReferences(a).some(ref=>!contained.has(ref.id)))throw Error("Artifact “"+a.title+"” references an entity outside the captured interior.");
   for(const link of Object.values(traceLinks))if(!contained.has(link.from.id)||!contained.has(link.to.id))throw Error("An engineering trace crosses the captured interior boundary. Repair it before capture.");
   return {artifacts,traceLinks};
+}
+
+export function requirementCoverage(document:ArchitectureDocument,requirement:Extract<Artifact,{kind:"requirement"}>){
+  const refs=artifactDeleteRefs(requirement);
+  const links=Object.values(document.semantic.traceLinks??{}).filter(l=>["implements","satisfies","verifies"].includes(l.kind)&&refs.some(ref=>sameTraceRef(ref,l.from)||sameTraceRef(ref,l.to)));
+  const incomplete=requirement.body.criteria.filter(c=>!c.statement.trim()||!!c.metric.trim()&&(!c.threshold||!c.comparison)||!!c.threshold&&!c.metric.trim()).length;
+  return {status:links.length?"covered" as const:"missing" as const,links,incomplete,total:requirement.body.criteria.length};
 }
