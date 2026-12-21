@@ -5,6 +5,7 @@ import { branchListSchema, preferencesSchema, projectMetadataSchema, projectSche
 import type { Branch, Preferences, Project, ProjectMetadata } from "@systemarch/local-http";
 import type Database from "better-sqlite3";
 
+import { assetRepository } from "./assets.js";
 import { ProjectProblem } from "./project-problem.js";
 import { maxStateBytes, workingBranches } from "./working-branches.js";
 
@@ -23,6 +24,7 @@ export function projectRepository(db: Database.Database, resolve: Parameters<typ
   const branches = db.prepare<[string], Branch>(
     "SELECT id, project_id AS projectId, name, working_version AS workingVersion FROM branches WHERE project_id = ? ORDER BY name",
   );
+  const assets=assetRepository(db);
   const working = workingBranches(db, resolve);
   const addProject = db.prepare("INSERT INTO projects (id, metadata_json, meta_version) VALUES (?, ?, 0)");
   const addMain = db.prepare(`
@@ -82,7 +84,9 @@ export function projectRepository(db: Database.Database, resolve: Parameters<typ
     const source = expectVersion(id, version);
     const main = branchListSchema.parse(branches.all(id)).find((branch) => branch.name === "main");
     if (!main) throw new ProjectProblem(500, "missing_main_branch", "The project's main branch is unavailable.");
-    return insert(name, source.description, duplicateDocument(working.readState(id, main.id).state, randomUUID));
+    const copy=insert(name, source.description, duplicateDocument(working.readState(id, main.id).state, randomUUID));
+    db.prepare("INSERT INTO project_assets(project_id,hash) SELECT ?,hash FROM project_assets WHERE project_id=?").run(copy.id,id);
+    return copy;
   });
   const writePreferences = db.transaction((preferences: Preferences) => {
     if (!setPreferences.run(canonicalJson(preferences)).changes) {
@@ -92,6 +96,7 @@ export function projectRepository(db: Database.Database, resolve: Parameters<typ
   });
 
   return {
+    assets,
     list: () => projects.all().map(decode).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id)),
     get,
     create: create.immediate,

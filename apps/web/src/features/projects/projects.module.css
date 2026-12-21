@@ -600,3 +600,5 @@
 .eventTopology > div { display:grid; gap:4px; background:#16262f; border:1px solid #54777f; border-radius:6px; padding:9px; overflow-wrap:anywhere; }
 .eventTopology > span { color:var(--wb-active); font-size:1.2rem; }
 .engineeringGraph{height:460px;min-height:320px;position:relative;background:#14252f;border:1px solid #47616b;border-radius:8px;overflow:hidden}
+.localAttachment{display:block;max-width:100%;max-height:300px;object-fit:contain;border:1px solid #47616b;border-radius:6px}
+.markdownPreview pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;background:#101d27;padding:3px 8px}

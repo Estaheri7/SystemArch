@@ -4,6 +4,7 @@ import type { ArchitectureDocument, BranchCommand } from "@systemarch/domain";
 import { commandResponseSchema } from "@systemarch/local-http";
 import type { BranchState, CommandResponse } from "@systemarch/local-http";
 import type Database from "better-sqlite3";
+import { assetRepository } from "./assets.js";
 import { ProjectProblem } from "./project-problem.js";
 
 export const maxStateBytes = 20 * 1024 * 1024;
@@ -38,6 +39,7 @@ function validPins(document: ArchitectureDocument) {
 }
 
 export function workingBranches(db: Database.Database, resolve: Parameters<typeof reduceEdit>[2]) {
+  const assets=assetRepository(db);
   const state = db.prepare<[string, string], StateRow>(`
     SELECT working_version, schema_version, semantic_json, presentation_json,
       EXISTS(SELECT 1 FROM undo_entries WHERE branch_id = branches.id AND undone = 0) AS can_undo,
@@ -100,7 +102,7 @@ export function workingBranches(db: Database.Database, resolve: Parameters<typeo
       semantic: JSON.parse(row.semantic_json) as unknown,
       presentation: JSON.parse(row.presentation_json) as unknown,
     });
-    if (!result.ok || !validPins(result.document) || !Number.isSafeInteger(row.working_version) || row.working_version < 0) {
+    if (!result.ok || !validPins(result.document) || !assets.validAttachments(projectId,result.document) || !Number.isSafeInteger(row.working_version) || row.working_version < 0) {
       throw new ProjectProblem(500, "invalid_saved_state", "The saved branch could not be validated. Its data was preserved.");
     }
     return {
@@ -118,9 +120,9 @@ export function workingBranches(db: Database.Database, resolve: Parameters<typeo
     return { ...plan, workingVersion, fingerprint };
   }
 
-  function renderCandidate(input: unknown, fromHistory: boolean) {
+  function renderCandidate(projectId:string,input: unknown, fromHistory: boolean) {
     const candidate = validateDocument(input);
-    if (!candidate.ok || !validPins(candidate.document)) {
+    if (!candidate.ok || !validPins(candidate.document)||!assets.validAttachments(projectId,candidate.document)) {
       throw fromHistory
         ? new ProjectProblem(500, "invalid_history", "The saved history entry could not be validated.")
         : new ProjectProblem(422, "invalid_model", "This edit would make the model invalid.");
@@ -165,7 +167,7 @@ export function workingBranches(db: Database.Database, resolve: Parameters<typeo
         throw new ProjectProblem(409, "history_empty", undoing ? "There is no edit to undo." : "There is no edit to redo.");
       }
       const snapshot = undoing ? entry.before_json : entry.after_json;
-      candidate = renderCandidate(JSON.parse(snapshot) as unknown, true);
+      candidate = renderCandidate(projectId,JSON.parse(snapshot) as unknown, true);
       moveHistory.run(undoing ? 1 : 0, branchId, entry.position);
     } else {
       if (command.kind === "scope.delete" &&
@@ -174,7 +176,7 @@ export function workingBranches(db: Database.Database, resolve: Parameters<typeo
       }
       const result = reduceEdit(current.state, command, resolve, randomUUID, now);
       if (!result.ok) throw new ProjectProblem(422, result.code, result.message);
-      candidate = renderCandidate(result.document, false);
+      candidate = renderCandidate(projectId,result.document, false);
       const before = canonicalJson(current.state);
       const after = canonicalJson(candidate.document);
       if (before !== after) {

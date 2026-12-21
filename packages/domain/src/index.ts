@@ -49,3 +49,5 @@ export {dataClassifications,dataShapes} from "./artifact-schema.js";
 
 export {flowStepKinds,flowEdgeKinds} from "./artifact-schema.js";
 export {flowReadiness} from "./artifacts.js";
+
+export {decisionStatuses,assetMimeTypes,assetMetaSchema,attachmentSchema} from "./artifact-schema.js";

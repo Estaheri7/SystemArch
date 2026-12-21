@@ -63,6 +63,19 @@ const migrations = [
       PRIMARY KEY (id, version)
     ) STRICT;
   `,
+  `
+    CREATE TABLE assets (
+      hash TEXT PRIMARY KEY NOT NULL CHECK(length(hash)=64),
+      mime TEXT NOT NULL CHECK(mime IN ('image/png','image/jpeg','image/webp')),
+      size INTEGER NOT NULL CHECK(size BETWEEN 1 AND 10485760),
+      bytes BLOB NOT NULL CHECK(length(bytes)=size)
+    ) STRICT;
+    CREATE TABLE project_assets (
+      project_id TEXT NOT NULL REFERENCES projects(id),
+      hash TEXT NOT NULL REFERENCES assets(hash),
+      PRIMARY KEY(project_id,hash)
+    ) STRICT;
+  `,
 ];
 
 function checkDatabase(db: Database.Database) {

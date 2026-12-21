@@ -1,5 +1,5 @@
 import { catalogPath, catalogSchema, catalogEntrySchema } from "@systemarch/catalog";
-import { validateDocument } from "@systemarch/domain";
+import { assetMetaSchema,validateDocument } from "@systemarch/domain";
 import type { BranchCommand } from "@systemarch/domain";
 import {
   branchListSchema, branchStateSchema, commandResponseSchema, preferencesPath, preferencesSchema, projectListSchema,
@@ -156,4 +156,24 @@ export function previewScopeDelete(projectId: string, branchId: string, id: stri
 
 export function saveDefinition(definition:object){
   return request(catalogPath,catalogEntrySchema,undefined,{method:"POST",body:definition});
+}
+
+export function assetUrl(projectId:string,hash:string){return projectPath(projectId)+"/assets/"+encodeURIComponent(hash);}
+export async function uploadAsset(projectId:string,file:File){
+  const {token}=await request(sessionPath,sessionResponse);
+  const response=await fetch(projectPath(projectId)+"/assets",{method:"POST",mode:"same-origin",redirect:"error",cache:"no-store",headers:{"Content-Type":file.type,[sessionHeader]:token},body:file});
+  const data:unknown=await response.json().catch(()=>undefined);
+  if(!response.ok)throw new Error((data as {error?:{message?:string}})?.error?.message??"Image upload failed.");
+  const parsed=assetMetaSchema.safeParse(data);if(!parsed.success)throw new Error("Invalid image upload response.");return parsed.data;
+}
+export async function listAssets(projectId:string){
+  const response=await fetch(projectPath(projectId)+"/assets",{mode:"same-origin",redirect:"error",cache:"no-store"});
+  if(!response.ok)throw new Error("Could not list project images.");
+  const items:unknown=await response.json();if(!Array.isArray(items))throw new Error("Invalid image list.");
+  return items.map(x=>assetMetaSchema.parse(x));
+}
+export async function releaseAsset(projectId:string,hash:string){
+ const {token}=await request(sessionPath,sessionResponse);
+ const response=await fetch(assetUrl(projectId,hash),{method:"DELETE",mode:"same-origin",redirect:"error",cache:"no-store",headers:{[sessionHeader]:token}});
+ if(!response.ok){const data=await response.json().catch(()=>undefined) as {error?:{message?:string}}|undefined;throw new Error(data?.error?.message??"Image is still retained.");}
 }

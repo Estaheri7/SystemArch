@@ -1,3 +1,4 @@
+import { assetMimeTypes } from "@systemarch/domain";
 import { engineeringBlockers } from "@systemarch/domain";
 import { branchCommandSchema, portRelationships, mappingParents } from "@systemarch/domain";
 import {
@@ -51,6 +52,22 @@ export function registerProjects(app: FastifyInstance, repository: ProjectReposi
     });
 
     const one = `${projectsPath}/:pid`;
+    routes.addContentTypeParser([...assetMimeTypes],{parseAs:"buffer",bodyLimit:10*1024*1024},(_req,body,done)=>done(null,body));
+    routes.get(`${one}/assets`,request=>store().assets.list(parse(projectParamsSchema,request.params).pid));
+    routes.post(`${one}/assets`,{bodyLimit:10*1024*1024},(request,reply)=>{
+      const {pid}=parse(projectParamsSchema,request.params);
+      if(!Buffer.isBuffer(request.body))throw new ProjectProblem(415,"invalid_image","Upload a PNG, JPEG or WebP image.");
+      return reply.code(201).send(store().assets.put(pid,request.headers["content-type"]??"",request.body));
+    });
+    routes.get<{Params:{pid:string;hash:string}}>(`${one}/assets/:hash`,(request,reply)=>{
+      const {pid,hash}=request.params;
+      const image=store().assets.get(pid,hash);
+      return reply.type(image.mime).header("Content-Disposition","inline").send(image.bytes);
+    });
+    routes.delete<{Params:{pid:string;hash:string}}>(`${one}/assets/:hash`,(request,reply)=>{
+      store().assets.release(request.params.pid,request.params.hash);
+      return reply.code(204).send();
+    });
     routes.get(projectsPath, async () => store().list());
     routes.post(projectsPath, async (request, reply) => {
       const input = parse(createProjectSchema, request.body);

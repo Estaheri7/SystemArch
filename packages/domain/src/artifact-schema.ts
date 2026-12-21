@@ -13,6 +13,7 @@ export const traceRefSchema = z.discriminatedUnion("kind",[
   z.strictObject({kind:z.literal("relationship"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("group"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("artifact"),id:entityIdSchema}),
+  z.strictObject({kind:z.literal("decision-option"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("deployment-capacity"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("deployment-route"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("deployment-instance"),id:entityIdSchema}),
@@ -42,7 +43,10 @@ export const artifactFields = {
   provenance:z.strictObject({source:z.literal("authored"),note:artifactText.optional()}),
 };
 export const artifactTimes={createdAt:z.int().nonnegative(),updatedAt:z.int().nonnegative()};
-export const documentationFields={...artifactFields,kind:z.literal("documentation"),body:z.strictObject({markdown:artifactText})};
+export const assetMimeTypes=["image/png","image/jpeg","image/webp"] as const;
+export const assetMetaSchema=z.strictObject({hash:z.string().regex(/^[0-9a-f]{64}$/),mime:z.enum(assetMimeTypes),size:z.int().min(1).max(10*1024*1024)});
+export const attachmentSchema=assetMetaSchema.extend({alt:artifactTitle});
+export const documentationFields={...artifactFields,kind:z.literal("documentation"),body:z.strictObject({markdown:artifactText,attachments:z.array(attachmentSchema).max(50).optional()})};
 export const comparisonKinds=["lt","lte","eq","gte","gt"] as const;
 export const requirementFields={...artifactFields,kind:z.literal("requirement"),body:z.strictObject({
   category:z.enum(["functional","nonfunctional","custom"]),customCategory:artifactTitle.optional(),
@@ -103,8 +107,15 @@ export const deploymentFields={...artifactFields,kind:z.literal("deployment"),bo
  })).max(50)
 })};
 
-export const artifactInputSchema=z.discriminatedUnion("kind",[z.strictObject(documentationFields),z.strictObject(requirementFields),z.strictObject(contractFields),z.strictObject(eventFields),z.strictObject(dataModelFields),z.strictObject(flowFields),z.strictObject(deploymentFields)]);
-export const artifactSchema=z.discriminatedUnion("kind",[z.strictObject({...documentationFields,...artifactTimes}),z.strictObject({...requirementFields,...artifactTimes}),z.strictObject({...contractFields,...artifactTimes}),z.strictObject({...eventFields,...artifactTimes}),z.strictObject({...dataModelFields,...artifactTimes}),z.strictObject({...flowFields,...artifactTimes}),z.strictObject({...deploymentFields,...artifactTimes})]);
+
+export const decisionStatuses=["proposed","accepted","superseded"] as const;
+export const decisionFields={...artifactFields,kind:z.literal("decision"),body:z.strictObject({
+ decisionStatus:z.enum(decisionStatuses),context:artifactText,options:z.array(z.strictObject({id:entityIdSchema,name:artifactTitle,description:artifactText})).max(100),
+ decision:artifactText,reason:artifactText,consequences:artifactText,supersedes:traceRefSchema.optional(),affected:z.array(traceRefSchema).max(200)
+})};
+
+export const artifactInputSchema=z.discriminatedUnion("kind",[z.strictObject(documentationFields),z.strictObject(requirementFields),z.strictObject(contractFields),z.strictObject(eventFields),z.strictObject(dataModelFields),z.strictObject(flowFields),z.strictObject(deploymentFields),z.strictObject(decisionFields)]);
+export const artifactSchema=z.discriminatedUnion("kind",[z.strictObject({...documentationFields,...artifactTimes}),z.strictObject({...requirementFields,...artifactTimes}),z.strictObject({...contractFields,...artifactTimes}),z.strictObject({...eventFields,...artifactTimes}),z.strictObject({...dataModelFields,...artifactTimes}),z.strictObject({...flowFields,...artifactTimes}),z.strictObject({...deploymentFields,...artifactTimes}),z.strictObject({...decisionFields,...artifactTimes})]);
 export const traceLinkSchema=z.strictObject({
   id:entityIdSchema,from:traceRefSchema,to:traceRefSchema,kind:z.enum(traceKinds),
   customKind:artifactTitle.optional(),note:artifactText,

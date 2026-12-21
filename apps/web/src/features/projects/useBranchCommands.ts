@@ -92,7 +92,7 @@ export function useBranchCommands(projectId: string, branchId: string, initial: 
     }
   }
 
-  return { working, status, dispatch, retry, refresh,
+  return { projectId, working, status, dispatch, retry, refresh,
     previewScopeDelete: (id: string, signal: AbortSignal) => previewScopeDelete(projectId, branchId, id, signal),
     previewPortDelete: (id: string, signal: AbortSignal) => previewPortDelete(projectId, branchId, id, signal),
   };
