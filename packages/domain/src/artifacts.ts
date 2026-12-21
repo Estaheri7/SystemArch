@@ -13,6 +13,7 @@ export function artifactChildren(artifact:Artifact):ArtifactChild[]{
   if(artifact.kind==="requirement")return artifact.body.criteria.map(c=>({ref:{kind:"criterion",id:c.id},name:c.statement||c.metric||"Untitled criterion"}));
   if(artifact.kind==="contract")return artifact.body.operations.flatMap(op=>[{ref:{kind:"operation" as const,id:op.id},name:op.name},...[...op.request,...op.response,...op.errors].map(f=>({ref:{kind:"schema-field" as const,id:f.id},name:f.name}))]);
   if(artifact.kind==="event-contract")return [...artifact.body.channels.map(c=>({ref:{kind:"channel" as const,id:c.id},name:c.name})),...artifact.body.messages.flatMap(m=>[{ref:{kind:"message" as const,id:m.id},name:m.name},...[...m.payload,...m.headers].map(f=>({ref:{kind:"schema-field" as const,id:f.id},name:f.name}))])];
+  if(artifact.kind==="data-model")return [...artifact.body.entities.flatMap(e=>[{ref:{kind:"data-entity" as const,id:e.id},name:e.name},...e.attributes.map(a=>({ref:{kind:"data-attribute" as const,id:a.id},name:e.name+"."+a.name}))]),...artifact.body.relations.map(r=>({ref:{kind:"data-relation" as const,id:r.id},name:r.name})),...artifact.body.mappings.flatMap(m=>[{ref:{kind:"data-mapping" as const,id:m.id},name:m.name},...m.columns.map(c=>({ref:{kind:"data-column" as const,id:c.id},name:m.name+"."+c.name})),...m.indexes.map(i=>({ref:{kind:"data-index" as const,id:i.id},name:i.name})),...m.foreignKeys.map(f=>({ref:{kind:"data-fk" as const,id:f.id},name:f.name}))])];
   return [];
 }
 export function parentArtifact(document:ArchitectureDocument,ref:TraceRef):Artifact|undefined{
@@ -34,6 +35,13 @@ export function resolveTraceRef(document:ArchitectureDocument,ref:TraceRef) {
     case "schema-field":return artifactChild(document,ref);
     case "message":return artifactChild(document,ref);
     case "channel":return artifactChild(document,ref);
+    case "data-entity":return artifactChild(document,ref);
+    case "data-attribute":return artifactChild(document,ref);
+    case "data-relation":return artifactChild(document,ref);
+    case "data-mapping":return artifactChild(document,ref);
+    case "data-column":return artifactChild(document,ref);
+    case "data-index":return artifactChild(document,ref);
+    case "data-fk":return artifactChild(document,ref);
     case "artifact":return s.artifacts?.[ref.id];
   }
 }
@@ -56,7 +64,10 @@ export function traceRefs(document:ArchitectureDocument):TraceRef[]{
 /** References from authored artifact content, excluding its own identity. */
 export function artifactReferences(artifact:Artifact):TraceRef[]{
   const refs:TraceRef[]=artifact.ownerRef?[artifact.ownerRef]:[];
+  const fields=artifact.kind==="contract"?artifact.body.operations.flatMap(op=>[...op.request,...op.response,...op.errors]):artifact.kind==="event-contract"?artifact.body.messages.flatMap(m=>[...m.payload,...m.headers]):[];
+  refs.push(...fields.flatMap(f=>f.dataRef?[f.dataRef]:[]));
   if(artifact.kind==="event-contract")refs.push(...(artifact.body.channels.flatMap(c=>[...c.publishers,...c.subscribers])));
+  if(artifact.kind==="data-model")refs.push(...([...artifact.body.entities,...artifact.body.mappings].flatMap(e=>e.ownerRef?[e.ownerRef]:[])));
   return refs;
 }
 /** Independently addressable subentities; extended as concrete kinds are activated. */
@@ -68,6 +79,7 @@ export function remapArtifact(artifact:Artifact,replace:(id:string)=>string):Art
   if(artifact.kind==="requirement")return {...base,kind:artifact.kind,body:{...artifact.body,criteria:artifact.body.criteria.map(c=>({...c,id:replace(c.id)}))}};
   if(artifact.kind==="contract")return {...base,kind:artifact.kind,body:{...artifact.body,operations:artifact.body.operations.map(op=>({...op,id:replace(op.id),request:remapSchemaFields(op.request,replace),response:remapSchemaFields(op.response,replace),errors:remapSchemaFields(op.errors,replace)}))}};
   if(artifact.kind==="event-contract")return {...base,kind:artifact.kind,body:{...artifact.body,messages:artifact.body.messages.map(m=>({...m,id:replace(m.id),payload:remapSchemaFields(m.payload,replace),headers:remapSchemaFields(m.headers,replace)})),channels:artifact.body.channels.map(c=>({...c,id:replace(c.id),messageIds:c.messageIds.map(replace),publishers:c.publishers.map(r=>({...r,id:replace(r.id)})),subscribers:c.subscribers.map(r=>({...r,id:replace(r.id)}))}))}};
+  if(artifact.kind==="data-model")return {...base,kind:artifact.kind,body:{entities:artifact.body.entities.map(e=>({...e,id:replace(e.id),...(e.ownerRef&&{ownerRef:remapTraceRef(e.ownerRef,replace)}),attributes:e.attributes.map(a=>({...a,id:replace(a.id)})),primaryKeyIds:e.primaryKeyIds.map(replace)})),relations:artifact.body.relations.map(r=>({...r,id:replace(r.id),fromId:replace(r.fromId),toId:replace(r.toId)})),mappings:artifact.body.mappings.map(m=>({...m,id:replace(m.id),...(m.entityId&&{entityId:replace(m.entityId)}),...(m.ownerRef&&{ownerRef:remapTraceRef(m.ownerRef,replace)}),columns:m.columns.map(c=>({...c,id:replace(c.id),...(c.attributeId&&{attributeId:replace(c.attributeId)})})),indexes:m.indexes.map(i=>({...i,id:replace(i.id),columnIds:i.columnIds.map(replace)})),foreignKeys:m.foreignKeys.map(f=>({...f,id:replace(f.id),columnIds:f.columnIds.map(replace),targetMappingId:replace(f.targetMappingId),targetColumnIds:f.targetColumnIds.map(replace)}))}))}};
   return base as Artifact;
 }
 export function remapTraceLink(link:TraceLink,replace:(id:string)=>string):TraceLink{
@@ -109,6 +121,31 @@ export function artifactIssue(document:ArchitectureDocument,artifact:Artifact):s
     }
     for(const m of artifact.body.messages)for(const fields of [m.payload,m.headers]){const issue=schemaFieldsIssue(fields);if(issue)return m.name+": "+issue;}
   }
+  if(artifact.kind==="data-model"){
+
+    const {entities,relations,mappings}=artifact.body;
+    const valid=(ids:string[],available:string[])=>new Set(ids).size===ids.length&&ids.every(id=>available.includes(id));
+    for(const e of entities){
+      if(e.ownerRef&&!isArchitectureRef(e.ownerRef))return "Entity owner must be an architecture reference.";
+      if(!valid(e.primaryKeyIds,e.attributes.map(a=>a.id)))return e.name+": invalid primary key.";
+      if(e.attributes.some(a=>a.nullable&&e.primaryKeyIds.includes(a.id)))return e.name+": primary key attributes cannot be nullable.";
+    }
+    for(const r of relations)if(![r.fromId,r.toId].every(id=>entities.some(e=>e.id===id)))return r.name+": invalid relationship endpoint.";
+    for(const m of mappings){
+      if(m.ownerRef&&!isArchitectureRef(m.ownerRef))return "Mapping owner must be an architecture reference.";
+      const entity=entities.find(e=>e.id===m.entityId),columns=m.columns.map(c=>c.id);
+      if(m.entityId&&!entity)return m.name+": missing logical entity.";
+      if(m.columns.some(c=>c.attributeId&&!entity?.attributes.some(a=>a.id===c.attributeId)))return m.name+": missing logical attribute.";
+      for(const i of m.indexes)if(!valid(i.columnIds,columns))return i.name+": invalid index columns.";
+      for(const f of m.foreignKeys){
+        const target=mappings.find(t=>t.id===f.targetMappingId);
+        if(m.shape!=="relational"||target?.shape!=="relational"||f.columnIds.length!==f.targetColumnIds.length||!valid(f.columnIds,columns)||!valid(f.targetColumnIds,target.columns.map(c=>c.id)))return f.name+": invalid foreign-key mapping.";
+        if(!target.indexes.some(i=>i.unique&&i.columnIds.join()===f.targetColumnIds.join()))return f.name+": target must have a matching unique index.";
+        if(f.columnIds.some((id,i)=>m.columns.find(c=>c.id===id)?.type!==target.columns.find(c=>c.id===f.targetColumnIds[i])?.type))return f.name+": foreign-key column types must match.";
+      }
+    }
+
+  }
   for(const ref of artifactReferences(artifact))if(!resolveTraceRef(document,ref))return "Artifact reference does not exist: "+ref.kind+" "+ref.id;
 }
 export function traceIssue(document:ArchitectureDocument,link:TraceLink):string|undefined{
@@ -116,7 +153,9 @@ export function traceIssue(document:ArchitectureDocument,link:TraceLink):string|
   if(!resolveTraceRef(document,link.from)||!resolveTraceRef(document,link.to))return "Both trace endpoints must exist.";
   if((link.kind==="custom")!==!!link.customKind)return "A custom trace requires a name; built-in kinds cannot have a custom name.";
 }
+export function engineeringLayoutIds(a:Artifact):string[]{return a.kind==="data-model"?a.body.entities.map(e=>e.id):[];}
 export const artifactPayloads={
+  "engineering.layout":z.strictObject({id:entityIdSchema,nodeId:entityIdSchema,position:z.strictObject({x:z.number().min(-1000000).max(1000000),y:z.number().min(-1000000).max(1000000)})}),
   "artifact.create":artifactInputSchema,
   "artifact.update":artifactInputSchema,
   "artifact.delete":z.strictObject({id:entityIdSchema}),
@@ -129,8 +168,14 @@ type ArtifactCommand={[K in keyof typeof artifactPayloads]:{kind:K;payload:z.inf
 export function reduceArtifact(document:ArchitectureDocument,command:ArtifactCommand,now:number) {
   const artifacts={...document.semantic.artifacts},traceLinks={...document.semantic.traceLinks};
   const {id}=command.payload;
-  const success=(summary:string)=>editSuccess({...document,semantic:{...document.semantic,artifacts,traceLinks}},summary);
+  const layouts={...document.presentation.engineeringLayouts};
+  const success=(summary:string)=>editSuccess({...document,semantic:{...document.semantic,artifacts,traceLinks},presentation:{...document.presentation,...(document.presentation.engineeringLayouts&&{engineeringLayouts:layouts})}},summary);
   switch(command.kind){
+    case "engineering.layout":{
+      const a=artifacts[id],{nodeId,position}=command.payload;
+      if(!a||!engineeringLayoutIds(a).includes(nodeId))return editFailure("invalid_layout","Layout node no longer exists.");
+      return editSuccess({...document,presentation:{...document.presentation,engineeringLayouts:{...layouts,[id]:{...layouts[id],[nodeId]:position}}}},"Move engineering node");
+    }
     case "contract.bind":{
       const target=command.payload.target,ref={kind:target,id};
       const current=target==="interface"?document.semantic.interfaces?.[id]:document.semantic.relationships?.[id];
@@ -155,6 +200,7 @@ export function reduceArtifact(document:ArchitectureDocument,command:ArtifactCom
         if(removed.length&&engineeringBlockers(document,removed).length)return editFailure("artifact_child_referenced","Clear references to removed artifact children before saving.");
       }
       artifacts[id]=next;
+      if(layouts[id])layouts[id]=Object.fromEntries(Object.entries(layouts[id]!).filter(([nodeId])=>engineeringLayoutIds(next).includes(nodeId)));
       const issue=artifactIssue({...document,semantic:{...document.semantic,artifacts}},next);
       if(issue)return editFailure("invalid_artifact",issue);
       return success(creating?"Create artifact":"Update artifact");
@@ -162,7 +208,7 @@ export function reduceArtifact(document:ArchitectureDocument,command:ArtifactCom
     case "artifact.delete":{
       if(!artifacts[id])return editFailure("artifact_missing","Artifact no longer exists.");
       if(engineeringBlockers(document,artifactDeleteRefs(artifacts[id]!)).length)return editFailure("artifact_referenced","Remove or repair the listed artifact and trace references first.");
-      delete artifacts[id];return success("Delete artifact");
+      delete layouts[id];delete artifacts[id];return success("Delete artifact");
     }
     case "trace.create":
     case "trace.update":{
@@ -208,6 +254,7 @@ export function requirementCoverage(document:ArchitectureDocument,requirement:Ex
 }
 
 export function schemaFieldsIssue(fields:SchemaField[]):string|undefined{
+  if(fields.some(f=>f.dataRef&&!["data-entity","data-attribute"].includes(f.dataRef.kind)))return "Schema data reference must be a logical entity or attribute.";
   const byId=new Map(fields.map(f=>[f.id,f]));
   const siblingNames=new Set<string>();
   for(const field of fields){
@@ -224,7 +271,7 @@ export function schemaFieldsIssue(fields:SchemaField[]):string|undefined{
   }
 }
 export function remapSchemaFields(fields:SchemaField[],replace:(id:string)=>string):SchemaField[]{
-  return fields.map(f=>({...f,id:replace(f.id),...(f.parentId&&{parentId:replace(f.parentId)})}));
+  return fields.map(f=>({...f,id:replace(f.id),...(f.parentId&&{parentId:replace(f.parentId)}),...(f.dataRef&&{dataRef:remapTraceRef(f.dataRef,replace)})}));
 }
 export function architectureScope(document:ArchitectureDocument,ref:TraceRef|undefined):string|undefined{
   if(!ref)return;

@@ -1,4 +1,4 @@
-import { contractBindingIssue, artifactChildIds, artifactIssue, resolveTraceRef, relatedTraces, traceIssue } from "./artifacts.js";
+import { engineeringLayoutIds,contractBindingIssue, artifactChildIds, artifactIssue, resolveTraceRef, relatedTraces, traceIssue } from "./artifacts.js";
 import type { TraceRef, TraceLink } from "./artifact-schema.js";
 import { mappingIssue } from "./boundaries.js";
 import { relationshipIssue } from "./links.js";
@@ -170,6 +170,10 @@ export function validateDocument(input: unknown): DocumentValidation {
     if(allIds.has(id))report("duplicate_id",["traceLinks",id],"Trace ID already in use.");
     allIds.add(id);
     const message=traceIssue(document,link);if(message)report("missing_reference",["traceLinks",id],message);
+  }
+  for(const [id,positions] of Object.entries(document.presentation.engineeringLayouts??{})){
+    const a=document.semantic.artifacts?.[id];
+    if(!a||Object.keys(positions).some(node=>!engineeringLayoutIds(a).includes(node)))report("missing_reference",["presentation","engineeringLayouts",id],"Engineering layout refers to a missing graph node.");
   }
   for (const [id, view] of Object.entries(document.presentation.views ?? {})) {
     const issue = (code: IntegrityIssue["code"], path: string[], message: string) =>

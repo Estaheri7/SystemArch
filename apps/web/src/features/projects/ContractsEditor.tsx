@@ -1,5 +1,6 @@
 import { contractProtocols,schemaFieldTypes,contractBindingIssue,contractNotices,engineeringBlockers,schemaFieldsIssue } from "@systemarch/domain";
 import type { ArchitectureDocument,ArtifactInput,SchemaField } from "@systemarch/domain";
+import { ReferencePicker } from "./EngineeringWorkspace.js";
 import {useState} from "react";
 import type {useBranchCommands} from "./useBranchCommands.js";
 import styles from "./projects.module.css";
@@ -15,6 +16,7 @@ export function SchemaFieldsEditor({fields,change,disabled,document,label}:{fiel
       <label className={styles.checkbox}><input type="checkbox" checked={f.required} onChange={e=>edit(f.id,{required:e.target.checked})}/>Required</label>
       <label>Description<input value={f.description} onChange={e=>edit(f.id,{description:e.target.value})}/></label>
       <label>External schema reference (descriptive)<input value={f.externalRef??""} onChange={e=>edit(f.id,{externalRef:e.target.value||undefined})}/></label>
+      <ReferencePicker document={document} label="Logical data reference" value={f.dataRef} change={dataRef=>edit(f.id,{dataRef})} allowedKinds={["data-entity","data-attribute"]} disabled={disabled}/>
       {blockers.map((b,i)=><small key={i}>{b}</small>)}
       <button type="button" disabled={disabled||!!blockers.length||fields.some(p=>p.parentId===f.id)} onClick={()=>change(fields.filter(x=>x.id!==f.id))}>Remove field</button>
     </fieldset>;})}

@@ -44,3 +44,5 @@ export { artifactChildren,artifactDeleteRefs,parentArtifact,isArchitectureRef,re
 export { contractProtocols,schemaFieldTypes,schemaFieldSchema } from "./artifact-schema.js";
 export type { SchemaField } from "./artifact-schema.js";
 export { architectureScope,contractBindingIssue,contractNotices,schemaFieldsIssue } from "./artifacts.js";
+
+export {dataClassifications,dataShapes} from "./artifact-schema.js";

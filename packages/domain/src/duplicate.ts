@@ -85,14 +85,14 @@ export function duplicateDocument(
           ...(entry.mapping&&{mapping:{interfaceId:replaced(entry.mapping.interfaceId)}}),...(entry.contractId&&{contractId:replaced(entry.contractId)}) }];
       })) }),
     },
-    presentation: presentation.views ? { views: Object.fromEntries(Object.values(presentation.views).map((view) => {
+    presentation: { ...(presentation.engineeringLayouts&&{engineeringLayouts:Object.fromEntries(Object.entries(presentation.engineeringLayouts).map(([id,nodes])=>[replaced(id),Object.fromEntries(Object.entries(nodes).map(([node,p])=>[replaced(node),p]))]))}), ...(presentation.views&&{views: Object.fromEntries(Object.values(presentation.views).map((view) => {
       const id = replaced(view.id);
       return [id, { ...view, id, scopeId: replaced(view.scopeId), layoutByEntityId: Object.fromEntries(
         Object.entries(view.layoutByEntityId).map(([componentId, point]) => [replaced(componentId), point]),
       ), ...(view.groupStateById&&{groupStateById:Object.fromEntries(Object.entries(view.groupStateById).map(([id,state])=>[replaced(id),state]))}), ...(view.routeByRelationshipId && { routeByRelationshipId: Object.fromEntries(
         Object.entries(view.routeByRelationshipId).map(([edgeId, route]) => [replaced(edgeId), route]),
       ) }) }];
-    })) } : presentation,
+    })) }) },
   });
   if (!copy.ok) throw new Error("Duplicated document did not pass integrity checks.");
   return copy.document;

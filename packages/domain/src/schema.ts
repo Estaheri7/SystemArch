@@ -90,7 +90,7 @@ export const documentSchema = z.strictObject({
     artifacts: entityMap(artifactSchema,5000).optional(),
     traceLinks: entityMap(traceLinkSchema,10000).optional(),
   }).readonly(),
-  presentation: z.strictObject({ views: entityMap(viewSchema, maxViews).optional() }).readonly(),
+  presentation: z.strictObject({ views: entityMap(viewSchema, maxViews).optional(), engineeringLayouts:entityMap(entityMap(pointSchema,2000),5000).optional() }).readonly(),
 }).readonly();
 
 export type EntityId = z.infer<typeof entityIdSchema>;
