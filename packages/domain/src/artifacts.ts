@@ -15,6 +15,7 @@ export function artifactChildren(artifact:Artifact):ArtifactChild[]{
   if(artifact.kind==="event-contract")return [...artifact.body.channels.map(c=>({ref:{kind:"channel" as const,id:c.id},name:c.name})),...artifact.body.messages.flatMap(m=>[{ref:{kind:"message" as const,id:m.id},name:m.name},...[...m.payload,...m.headers].map(f=>({ref:{kind:"schema-field" as const,id:f.id},name:f.name}))])];
   if(artifact.kind==="data-model")return [...artifact.body.entities.flatMap(e=>[{ref:{kind:"data-entity" as const,id:e.id},name:e.name},...e.attributes.map(a=>({ref:{kind:"data-attribute" as const,id:a.id},name:e.name+"."+a.name}))]),...artifact.body.relations.map(r=>({ref:{kind:"data-relation" as const,id:r.id},name:r.name})),...artifact.body.mappings.flatMap(m=>[{ref:{kind:"data-mapping" as const,id:m.id},name:m.name},...m.columns.map(c=>({ref:{kind:"data-column" as const,id:c.id},name:m.name+"."+c.name})),...m.indexes.map(i=>({ref:{kind:"data-index" as const,id:i.id},name:i.name})),...m.foreignKeys.map(f=>({ref:{kind:"data-fk" as const,id:f.id},name:f.name}))])];
   if(artifact.kind==="flow")return [...artifact.body.steps.map(s=>({ref:{kind:"flow-step" as const,id:s.id},name:s.name})),...artifact.body.edges.map(e=>({ref:{kind:"flow-edge" as const,id:e.id},name:e.label||e.kind}))];
+  if(artifact.kind==="deployment")return artifact.body.environments.flatMap(e=>[{ref:{kind:"environment" as const,id:e.id},name:e.name},...e.zones.map(z=>({ref:{kind:"deployment-zone" as const,id:z.id},name:z.name})),...e.resources.flatMap(r=>[{ref:{kind:"deployment-resource" as const,id:r.id},name:r.name},...r.capacity.map(c=>({ref:{kind:"deployment-capacity" as const,id:c.id},name:r.name+" · "+c.name}))]),...e.instances.map(i=>({ref:{kind:"deployment-instance" as const,id:i.id},name:i.name})),...e.routes.map(r=>({ref:{kind:"deployment-route" as const,id:r.id},name:r.name}))]);
   return [];
 }
 export function parentArtifact(document:ArchitectureDocument,ref:TraceRef):Artifact|undefined{
@@ -45,6 +46,12 @@ export function resolveTraceRef(document:ArchitectureDocument,ref:TraceRef) {
     case "data-fk":return artifactChild(document,ref);
     case "flow-step":return artifactChild(document,ref);
     case "flow-edge":return artifactChild(document,ref);
+    case "environment":return artifactChild(document,ref);
+    case "deployment-zone":return artifactChild(document,ref);
+    case "deployment-resource":return artifactChild(document,ref);
+    case "deployment-instance":return artifactChild(document,ref);
+    case "deployment-route":return artifactChild(document,ref);
+    case "deployment-capacity":return artifactChild(document,ref);
     case "artifact":return s.artifacts?.[ref.id];
   }
 }
@@ -72,6 +79,7 @@ export function artifactReferences(artifact:Artifact):TraceRef[]{
   if(artifact.kind==="event-contract")refs.push(...(artifact.body.channels.flatMap(c=>[...c.publishers,...c.subscribers])));
   if(artifact.kind==="data-model")refs.push(...([...artifact.body.entities,...artifact.body.mappings].flatMap(e=>e.ownerRef?[e.ownerRef]:[])));
   if(artifact.kind==="flow")refs.push(...(artifact.body.steps.flatMap(s=>s.target?[s.target]:[])));
+  if(artifact.kind==="deployment")refs.push(...(artifact.body.environments.flatMap(e=>e.instances.map(i=>({kind:"component" as const,id:i.componentId})))));
   return refs;
 }
 /** Independently addressable subentities; extended as concrete kinds are activated. */
@@ -85,6 +93,7 @@ export function remapArtifact(artifact:Artifact,replace:(id:string)=>string):Art
   if(artifact.kind==="event-contract")return {...base,kind:artifact.kind,body:{...artifact.body,messages:artifact.body.messages.map(m=>({...m,id:replace(m.id),payload:remapSchemaFields(m.payload,replace),headers:remapSchemaFields(m.headers,replace)})),channels:artifact.body.channels.map(c=>({...c,id:replace(c.id),messageIds:c.messageIds.map(replace),publishers:c.publishers.map(r=>({...r,id:replace(r.id)})),subscribers:c.subscribers.map(r=>({...r,id:replace(r.id)}))}))}};
   if(artifact.kind==="data-model")return {...base,kind:artifact.kind,body:{entities:artifact.body.entities.map(e=>({...e,id:replace(e.id),...(e.ownerRef&&{ownerRef:remapTraceRef(e.ownerRef,replace)}),attributes:e.attributes.map(a=>({...a,id:replace(a.id)})),primaryKeyIds:e.primaryKeyIds.map(replace)})),relations:artifact.body.relations.map(r=>({...r,id:replace(r.id),fromId:replace(r.fromId),toId:replace(r.toId)})),mappings:artifact.body.mappings.map(m=>({...m,id:replace(m.id),...(m.entityId&&{entityId:replace(m.entityId)}),...(m.ownerRef&&{ownerRef:remapTraceRef(m.ownerRef,replace)}),columns:m.columns.map(c=>({...c,id:replace(c.id),...(c.attributeId&&{attributeId:replace(c.attributeId)})})),indexes:m.indexes.map(i=>({...i,id:replace(i.id),columnIds:i.columnIds.map(replace)})),foreignKeys:m.foreignKeys.map(f=>({...f,id:replace(f.id),columnIds:f.columnIds.map(replace),targetMappingId:replace(f.targetMappingId),targetColumnIds:f.targetColumnIds.map(replace)}))}))}};
   if(artifact.kind==="flow")return {...base,kind:artifact.kind,body:{steps:artifact.body.steps.map(s=>({...s,id:replace(s.id),...(s.target&&{target:remapTraceRef(s.target,replace)}),...(s.joinId&&{joinId:replace(s.joinId)})})),edges:artifact.body.edges.map(e=>({...e,id:replace(e.id),fromId:replace(e.fromId),toId:replace(e.toId)}))}};
+  if(artifact.kind==="deployment")return {...base,kind:artifact.kind,body:{environments:artifact.body.environments.map(e=>({...e,id:replace(e.id),zones:e.zones.map(z=>({...z,id:replace(z.id)})),resources:e.resources.map(r=>({...r,id:replace(r.id),...(r.zoneId&&{zoneId:replace(r.zoneId)}),capacity:r.capacity.map(c=>({...c,id:replace(c.id)}))})),instances:e.instances.map(i=>({...i,id:replace(i.id),componentId:replace(i.componentId),...(i.resourceId&&{resourceId:replace(i.resourceId)})})),routes:e.routes.map(r=>({...r,id:replace(r.id),fromId:replace(r.fromId),toId:replace(r.toId)}))}))}};
   return base as Artifact;
 }
 export function remapTraceLink(link:TraceLink,replace:(id:string)=>string):TraceLink{
@@ -162,6 +171,16 @@ export function artifactIssue(document:ArchitectureDocument,artifact:Artifact):s
     for(const e of edges)if(![e.fromId,e.toId].every(id=>steps.some(s=>s.id===id)))return "Flow edge refers to a missing step.";
 
   }
+  if(artifact.kind==="deployment"){
+
+    for(const e of artifact.body.environments){
+      const ids=new Set([...e.resources,...e.instances].map(n=>n.id));
+      for(const r of e.resources)if(r.zoneId&&!e.zones.some(z=>z.id===r.zoneId))return r.name+": zone must be in the same environment.";
+      for(const i of e.instances)if(i.resourceId&&!e.resources.some(r=>r.id===i.resourceId))return i.name+": resource must be in the same environment.";
+      for(const r of e.routes)if(!ids.has(r.fromId)||!ids.has(r.toId)||r.fromId===r.toId)return r.name+": route needs distinct endpoints in the same environment.";
+    }
+
+  }
   for(const ref of artifactReferences(artifact))if(!resolveTraceRef(document,ref))return "Artifact reference does not exist: "+ref.kind+" "+ref.id;
 }
 export function traceIssue(document:ArchitectureDocument,link:TraceLink):string|undefined{
@@ -169,7 +188,7 @@ export function traceIssue(document:ArchitectureDocument,link:TraceLink):string|
   if(!resolveTraceRef(document,link.from)||!resolveTraceRef(document,link.to))return "Both trace endpoints must exist.";
   if((link.kind==="custom")!==!!link.customKind)return "A custom trace requires a name; built-in kinds cannot have a custom name.";
 }
-export function engineeringLayoutIds(a:Artifact):string[]{return a.kind==="data-model"?a.body.entities.map(e=>e.id):a.kind==="flow"?a.body.steps.map(s=>s.id):[];}
+export function engineeringLayoutIds(a:Artifact):string[]{return a.kind==="data-model"?a.body.entities.map(e=>e.id):a.kind==="flow"?a.body.steps.map(s=>s.id):a.kind==="deployment"?a.body.environments.flatMap(e=>[...e.resources,...e.instances].map(n=>n.id)):[];}
 export const artifactPayloads={
   "engineering.layout":z.strictObject({id:entityIdSchema,nodeId:entityIdSchema,position:z.strictObject({x:z.number().min(-1000000).max(1000000),y:z.number().min(-1000000).max(1000000)})}),
   "artifact.create":artifactInputSchema,
