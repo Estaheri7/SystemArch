@@ -1,3 +1,4 @@
+import { ContractEditor } from "./ContractsEditor.js";
 import { RequirementEditor } from "./RequirementsEditor.js";
 import { RequirementCoverage } from "./RequirementsEditor.js";
 import { artifactInputSchema, artifactStatuses, artifactDeleteRefs, isArchitectureRef, parentArtifact, requirementCoverage, engineeringBlockers, relatedTraces, sameTraceRef, traceKinds, traceRefs, traceRefLabel } from "@systemarch/domain";
@@ -41,7 +42,7 @@ export function ReferencePicker({document,value,change,label,allowArtifact=true,
     <legend>{label}</legend>
     <div className={styles.engineeringTwo}>
       <label>Kind<select value={kind} onChange={e=>{setKind(e.target.value as TraceRef["kind"]);setQuery("");change(undefined);}}>
-        {(["scope","component","interface","relationship","group","artifact","criterion"] as const).filter(k=>allowArtifact||isArchitectureRef({kind:k,id:""})).map(k=><option key={k}>{k}</option>)}
+        {(["scope","component","interface","relationship","group","artifact","schema-field","operation","criterion"] as const).filter(k=>allowArtifact||isArchitectureRef({kind:k,id:""})).map(k=><option key={k}>{k}</option>)}
       </select></label>
       <label>Find<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name or ID"/></label>
     </div>
@@ -67,10 +68,11 @@ export function RelatedArtifacts({document,ref,open,create,blocked}:{
     <button type="button" disabled={blocked} onClick={create}>New documentation note</button>
   </section>;
 }
-export const artifactKinds=["requirement","documentation"] as const satisfies readonly ArtifactInput["kind"][];
+export const artifactKinds=["contract","requirement","documentation"] as const satisfies readonly ArtifactInput["kind"][];
 export function newArtifact(kind:ArtifactInput["kind"],ownerRef?:TraceRef):ArtifactInput{
   const base={id:crypto.randomUUID(),title:"",description:"",status:"draft" as const,tags:[],provenance:{source:"authored" as const},...(ownerRef&&{ownerRef})};
   if(kind==="requirement")return {...base,kind,body:{category:"functional",priority:"medium",rationale:"",source:"",criteria:[]}};
+  if(kind==="contract")return {...base,kind,body:{protocol:"http",version:"1.0",auth:"",operations:[]}};
   return {...base,kind:"documentation",body:{markdown:""}};
 }
 function inputOf(artifact:Artifact):ArtifactInput{
@@ -86,6 +88,7 @@ export function MarkdownPreview({text}:{text:string}){
 }
 export function ArtifactBodyEditor({draft,change,disabled,document}:{draft:ArtifactInput;change:(next:ArtifactInput)=>void;disabled:boolean;document:ArchitectureDocument}){
   if(draft.kind==="requirement")return <RequirementEditor draft={draft} change={change} disabled={disabled} document={document}/>;
+  if(draft.kind==="contract")return <ContractEditor draft={draft} change={change} disabled={disabled} document={document}/>;
   return <div className={styles.engineeringBody}>
     <label>Markdown note<textarea rows={10} value={draft.body.markdown} onChange={e=>change({...draft,body:{markdown:e.target.value}})} disabled={disabled}/></label>
     <div><h3>Safe preview</h3><MarkdownPreview text={draft.body.markdown}/></div>

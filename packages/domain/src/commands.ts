@@ -49,6 +49,7 @@ export const branchCommandSchema = z.discriminatedUnion("kind", [
   z.strictObject({ ...envelope, kind: z.literal("group.delete"), payload: groupPayloads["group.delete"] }),
   z.strictObject({ ...envelope, kind: z.literal("group.collapse"), payload: groupPayloads["group.collapse"] }),
   z.strictObject({ ...envelope, kind: z.literal("component.tags"), payload: groupPayloads["component.tags"] }),
+  z.strictObject({ ...envelope, kind: z.literal("contract.bind"), payload: artifactPayloads["contract.bind"] }),
   z.strictObject({ ...envelope, kind: z.literal("artifact.create"), payload: artifactPayloads["artifact.create"] }),
   z.strictObject({ ...envelope, kind: z.literal("artifact.update"), payload: artifactPayloads["artifact.update"] }),
   z.strictObject({ ...envelope, kind: z.literal("artifact.delete"), payload: artifactPayloads["artifact.delete"] }),
@@ -97,6 +98,7 @@ export function reduceEdit(document: ArchitectureDocument, command: EditCommand,
   resolve: Parameters<typeof reduceStructural>[2], newId: () => string, now:number,
 ): EditResult {
   switch (command.kind) {
+    case "contract.bind":
     case "artifact.create":
     case "artifact.update":
     case "artifact.delete":

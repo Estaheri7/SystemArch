@@ -98,6 +98,7 @@ export function reduceLink(document: ArchitectureDocument, command: LinkCommand)
       if (!current) return fail("interface_not_found", "This port no longer exists.");
       const port = { ...command.payload, ownerComponentId: current.ownerComponentId,
         ...(current.templateKey === undefined ? {} : { templateKey: current.templateKey }),
+        ...(current.contractId&&{contractId:current.contractId}),
         ...(current.mapping && {mapping:current.mapping}) };
       return success({ interfaces: { ...interfaces, [id]: port } }, "Update port");
     }
@@ -134,7 +135,8 @@ export function reduceLink(document: ArchitectureDocument, command: LinkCommand)
       if (!creating && !relationships[id]) return fail("relationship_not_found", "This relationship no longer exists.");
       const issue = relationshipIssue(semantic, command.payload);
       if (issue) return fail("invalid_endpoint", issue);
-      return success({ relationships: { ...relationships, [id]: command.payload } },
+      const previous=relationships[id];
+      return success({ relationships: { ...relationships, [id]: {...command.payload,...(previous?.contractId&&{contractId:previous.contractId})} } },
         creating ? "Add relationship" : "Update relationship",
         creating ? document.presentation : removeChangedRoute(document, relationships[id], command.payload));
     }

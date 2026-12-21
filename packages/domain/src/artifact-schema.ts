@@ -13,6 +13,8 @@ export const traceRefSchema = z.discriminatedUnion("kind",[
   z.strictObject({kind:z.literal("relationship"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("group"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("artifact"),id:entityIdSchema}),
+  z.strictObject({kind:z.literal("schema-field"),id:entityIdSchema}),
+  z.strictObject({kind:z.literal("operation"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("criterion"),id:entityIdSchema}),
 ]);
 export type TraceRef = z.infer<typeof traceRefSchema>;
@@ -30,8 +32,19 @@ export const requirementFields={...artifactFields,kind:z.literal("requirement"),
   rationale:artifactText,priority:z.enum(["low","medium","high","critical"]),source:artifactText,
   criteria:z.array(z.strictObject({id:entityIdSchema,statement:artifactText,metric:artifactText,comparison:z.enum(comparisonKinds).optional(),threshold:quantitySchema.optional()})).max(100),
 })};
-export const artifactInputSchema=z.discriminatedUnion("kind",[z.strictObject(documentationFields),z.strictObject(requirementFields)]);
-export const artifactSchema=z.discriminatedUnion("kind",[z.strictObject({...documentationFields,...artifactTimes}),z.strictObject({...requirementFields,...artifactTimes})]);
+export const schemaFieldTypes=["object","array","string","number","integer","boolean","null","reference"] as const;
+export const schemaFieldSchema=z.strictObject({id:entityIdSchema,name:artifactTitle,parentId:entityIdSchema.optional(),
+  type:z.enum(schemaFieldTypes),required:z.boolean(),description:artifactText,externalRef:artifactText.optional()});
+export const schemaFieldsSchema=z.array(schemaFieldSchema).max(256);
+export type SchemaField=z.infer<typeof schemaFieldSchema>;
+export const contractProtocols=["http","rpc","graphql","generic-data","stream"] as const;
+export const contractFields={...artifactFields,kind:z.literal("contract"),body:z.strictObject({
+  protocol:z.enum(contractProtocols),version:artifactTitle,auth:artifactText,timeout:quantitySchema.optional(),
+  operations:z.array(z.strictObject({id:entityIdSchema,name:artifactTitle,method:artifactText,path:artifactText,
+    request:schemaFieldsSchema,response:schemaFieldsSchema,errors:schemaFieldsSchema})).max(100),
+})};
+export const artifactInputSchema=z.discriminatedUnion("kind",[z.strictObject(documentationFields),z.strictObject(requirementFields),z.strictObject(contractFields)]);
+export const artifactSchema=z.discriminatedUnion("kind",[z.strictObject({...documentationFields,...artifactTimes}),z.strictObject({...requirementFields,...artifactTimes}),z.strictObject({...contractFields,...artifactTimes})]);
 export const traceLinkSchema=z.strictObject({
   id:entityIdSchema,from:traceRefSchema,to:traceRefSchema,kind:z.enum(traceKinds),
   customKind:artifactTitle.optional(),note:artifactText,

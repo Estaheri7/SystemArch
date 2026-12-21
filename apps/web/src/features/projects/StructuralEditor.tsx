@@ -281,11 +281,11 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
         <div className={styles.railScroll}>
           <div hidden={rightPanel!=="component"}>
             <InteriorBoundary document={document} scopeId={scopeId} select={select}/>
-            {selected ? <ComponentInspector key={selected.id} component={selected} definition={definition} view={view} commands={commands} blocked={blocked} enter={enter} portFocus={portFocus} onCatalogSaved={()=>{setCatalogRevision(n=>n+1);setLeftPanel("catalog");}}/>
+            {selected ? <ComponentInspector key={selected.id} component={selected} definition={definition} view={view} commands={commands} blocked={blocked} enter={enter} portFocus={portFocus} openArtifact={id=>openEngineering({id})} onCatalogSaved={()=>{setCatalogRevision(n=>n+1);setLeftPanel("catalog");}}/>
               :<div className={styles.inspectorEmpty}><span aria-hidden="true">◈</span><h3>No component selected</h3><p>Select a building on the canvas or a component in Navigator to inspect its properties, ports and layout.</p></div>}
           </div>
           <div hidden={rightPanel!=="links"}>
-            <RelationshipEditor key={scopeId} scopeId={scopeId} commands={commands} components={components} selectedId={selectedId} openedEdge={openedEdge} setOpenedEdge={selectEdge} selectComponent={select} blocked={blocked}/>
+            <RelationshipEditor key={scopeId} scopeId={scopeId} commands={commands} components={components} selectedId={selectedId} openedEdge={openedEdge} setOpenedEdge={selectEdge} selectComponent={select} blocked={blocked} openArtifact={id=>openEngineering({id})}/>
             {view?.kind==="world"&&<RouteEditor view={view} links={worldLinks} selected={openedEdge} choose={selectEdge} commands={commands} blocked={blocked}/>}
           </div>
           <RelatedArtifacts document={document} ref={contextRef} open={id=>openEngineering({id})} create={()=>openEngineering({owner:contextRef})} blocked={blocked}/>
@@ -564,9 +564,9 @@ function parseValue(property: Property, text: string): PropertyValue | undefined
   }
 }
 
-function ComponentInspector({ component, definition, view, commands, blocked, enter,onCatalogSaved,portFocus }: {
+function ComponentInspector({ component, definition, view, commands, blocked, enter,onCatalogSaved,portFocus,openArtifact }: {
   component: Component; definition?: Definition; view?: View; commands: Commands; blocked: boolean;
-  enter: (id: string) => void; onCatalogSaved:()=>void; portFocus?:{id:string;request:number};
+  enter: (id: string) => void; onCatalogSaved:()=>void; portFocus?:{id:string;request:number}; openArtifact:(id:string)=>void;
 }) {
   const [draftName, setDraftName] = useState<string>();
   const [draftValues, setDraftValues] = useState<Record<string, string>>({});
@@ -596,7 +596,7 @@ function ComponentInspector({ component, definition, view, commands, blocked, en
       <UpgradeEditor component={component} commands={commands} blocked={blocked}/>
       <TagsEditor key={JSON.stringify(component.tags??[])} component={component} commands={commands} blocked={blocked}/>
       <InteriorAction component={component} commands={commands} blocked={blocked} enter={enter} />
-      <PortEditor componentId={component.id} commands={commands} blocked={blocked} focus={portFocus} />
+      <PortEditor componentId={component.id} commands={commands} blocked={blocked} focus={portFocus} openArtifact={openArtifact} />
       <form className={styles.scopeForm} onSubmit={async (event) => {
         event.preventDefault();
         setError("");

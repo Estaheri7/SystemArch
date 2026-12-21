@@ -1,3 +1,4 @@
+import { ContractBinding } from "./ContractsEditor.js";
 import { interfaceDirections, interfaceInteractions } from "@systemarch/domain";
 import type { Port } from "@systemarch/domain";
 import { useEffect, useRef, useState } from "react";
@@ -9,8 +10,8 @@ import styles from "./projects.module.css";
 
 type Commands = ReturnType<typeof useBranchCommands>;
 
-export function PortEditor({ componentId, commands, blocked, focus }: {
-  componentId: string; commands: Commands; blocked: boolean; focus?:{id:string;request:number};
+export function PortEditor({ componentId, commands, blocked, focus,openArtifact }: {
+  componentId: string; commands: Commands; blocked: boolean; focus?:{id:string;request:number};openArtifact:(id:string)=>void;
 }) {
   const ports = Object.values(commands.working.state.semantic.interfaces ?? {})
     .filter((entry) => entry.ownerComponentId === componentId);
@@ -30,13 +31,13 @@ export function PortEditor({ componentId, commands, blocked, focus }: {
       </ul>
       <button type="button" disabled={blocked} onClick={() => setEditing("new")}>Add port</button>
       {(port || editing === "new") && <PortForm key={port ? JSON.stringify(port) : editing} port={port} componentId={componentId}
-        commands={commands} blocked={blocked} close={() => setEditing(undefined)} />}
+        commands={commands} blocked={blocked} openArtifact={openArtifact} close={() => setEditing(undefined)} />}
     </section>
   );
 }
 
-function PortForm({ port, componentId, commands, blocked, close }: {
-  port?: Port; componentId: string; commands: Commands; blocked: boolean; close: () => void;
+function PortForm({ port, componentId, commands, blocked, close,openArtifact }: {
+  port?: Port; componentId: string; commands: Commands; blocked: boolean; close: () => void;openArtifact:(id:string)=>void;
 }) {
   const [name, setName] = useState(port?.name ?? "");
   const [direction, setDirection] = useState<Port["direction"]>(port?.direction ?? "in");
@@ -102,6 +103,7 @@ function PortForm({ port, componentId, commands, blocked, close }: {
           </button>}
         </div>
       </form>
+      {port&&<ContractBinding commands={commands} target="interface" id={port.id} blocked={blocked} openArtifact={openArtifact}/>}
       {port&&<PublicPortMapping key={port.id+JSON.stringify(port.mapping)} port={port} commands={commands} blocked={blocked} />}
       {error && <p role="alert">{error}</p>}
       {preview && !currentPreview && <p role="status">The saved branch changed. Open the delete preview again.</p>}

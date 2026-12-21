@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { artifactInputSchema, traceLinkSchema } from "./artifact-schema.js";
-import type { Artifact, TraceRef, TraceLink } from "./artifact-schema.js";
+import type { Artifact, TraceRef, TraceLink, SchemaField } from "./artifact-schema.js";
 import { entityIdSchema } from "./identity.js";
 import type { ArchitectureDocument } from "./schema.js";
 import { editFailure, editSuccess } from "./edit-result.js";
@@ -11,6 +11,7 @@ export function isArchitectureRef(ref:TraceRef){return (architectureRefKinds as 
 export type ArtifactChild={ref:TraceRef;name:string};
 export function artifactChildren(artifact:Artifact):ArtifactChild[]{
   if(artifact.kind==="requirement")return artifact.body.criteria.map(c=>({ref:{kind:"criterion",id:c.id},name:c.statement||c.metric||"Untitled criterion"}));
+  if(artifact.kind==="contract")return artifact.body.operations.flatMap(op=>[{ref:{kind:"operation" as const,id:op.id},name:op.name},...[...op.request,...op.response,...op.errors].map(f=>({ref:{kind:"schema-field" as const,id:f.id},name:f.name}))]);
   return [];
 }
 export function parentArtifact(document:ArchitectureDocument,ref:TraceRef):Artifact|undefined{
@@ -28,6 +29,8 @@ export function resolveTraceRef(document:ArchitectureDocument,ref:TraceRef) {
     case "relationship":return s.relationships?.[ref.id];
     case "group":return s.groups?.[ref.id];
     case "criterion":return artifactChild(document,ref);
+    case "operation":return artifactChild(document,ref);
+    case "schema-field":return artifactChild(document,ref);
     case "artifact":return s.artifacts?.[ref.id];
   }
 }
@@ -59,6 +62,7 @@ export function remapTraceRef(ref:TraceRef,replace:(id:string)=>string):TraceRef
 export function remapArtifact(artifact:Artifact,replace:(id:string)=>string):Artifact{
   const base={...artifact,id:replace(artifact.id),...(artifact.ownerRef&&{ownerRef:remapTraceRef(artifact.ownerRef,replace)})};
   if(artifact.kind==="requirement")return {...base,kind:artifact.kind,body:{...artifact.body,criteria:artifact.body.criteria.map(c=>({...c,id:replace(c.id)}))}};
+  if(artifact.kind==="contract")return {...base,kind:artifact.kind,body:{...artifact.body,operations:artifact.body.operations.map(op=>({...op,id:replace(op.id),request:remapSchemaFields(op.request,replace),response:remapSchemaFields(op.response,replace),errors:remapSchemaFields(op.errors,replace)}))}};
   return base as Artifact;
 }
 export function remapTraceLink(link:TraceLink,replace:(id:string)=>string):TraceLink{
@@ -71,6 +75,8 @@ export function engineeringBlockers(document:ArchitectureDocument,refs:TraceRef[
   const keys=new Set(refs.map(ref=>ref.kind+":"+ref.id));
   const has=(ref:TraceRef)=>keys.has(ref.kind+":"+ref.id);
   return [
+    ...Object.values(document.semantic.interfaces??{}).filter(p=>p.contractId&&has({kind:"artifact",id:p.contractId})).map(p=>"Bound port “"+p.name+"” ("+p.id+")"),
+    ...Object.values(document.semantic.relationships??{}).filter(e=>e.contractId&&has({kind:"artifact",id:e.contractId})).map(e=>"Bound relationship “"+(e.label||e.kind)+"” ("+e.id+")"),
     ...Object.values(document.semantic.artifacts??{}).filter(a=>!has({kind:"artifact",id:a.id})&&artifactReferences(a).some(has))
       .map(a=>"Artifact “"+a.title+"” ("+a.id+")"),
     ...Object.values(document.semantic.traceLinks??{}).filter(l=>has(l.from)||has(l.to))
@@ -83,6 +89,12 @@ export function artifactIssue(document:ArchitectureDocument,artifact:Artifact):s
   if(artifact.kind==="requirement"){
     if((artifact.body.category==="custom")!==!!artifact.body.customCategory)return "Custom requirements need a category name.";
     for(const c of artifact.body.criteria)if(c.threshold&&!c.comparison)return "Numeric threshold needs a comparison.";
+  }
+  if(artifact.kind==="contract"){
+    if(artifact.body.timeout&&!["ms","s"].includes(artifact.body.timeout.unit))return "Contract timeout must use ms or s.";
+    for(const op of artifact.body.operations)for(const fields of [op.request,op.response,op.errors]){
+      const issue=schemaFieldsIssue(fields);if(issue)return op.name+": "+issue;
+    }
   }
   for(const ref of artifactReferences(artifact))if(!resolveTraceRef(document,ref))return "Artifact reference does not exist: "+ref.kind+" "+ref.id;
 }
@@ -98,6 +110,7 @@ export const artifactPayloads={
   "trace.create":traceLinkSchema,
   "trace.update":traceLinkSchema,
   "trace.delete":z.strictObject({id:entityIdSchema}),
+  "contract.bind":z.strictObject({id:entityIdSchema,target:z.enum(["interface","relationship"]),contractId:entityIdSchema.nullable()}),
 };
 type ArtifactCommand={[K in keyof typeof artifactPayloads]:{kind:K;payload:z.infer<typeof artifactPayloads[K]>}}[keyof typeof artifactPayloads];
 export function reduceArtifact(document:ArchitectureDocument,command:ArtifactCommand,now:number) {
@@ -105,6 +118,18 @@ export function reduceArtifact(document:ArchitectureDocument,command:ArtifactCom
   const {id}=command.payload;
   const success=(summary:string)=>editSuccess({...document,semantic:{...document.semantic,artifacts,traceLinks}},summary);
   switch(command.kind){
+    case "contract.bind":{
+      const target=command.payload.target,ref={kind:target,id};
+      const current=target==="interface"?document.semantic.interfaces?.[id]:document.semantic.relationships?.[id];
+      if(!current)return editFailure("binding_missing","Port or relationship no longer exists.");
+      if(command.payload.contractId){const issue=contractBindingIssue(document,ref,command.payload.contractId);if(issue)return editFailure("invalid_binding",issue);}
+      if(target==="interface"){
+        const {contractId:_old,...entry}=document.semantic.interfaces![id]!;
+        return editSuccess({...document,semantic:{...document.semantic,interfaces:{...document.semantic.interfaces,[id]:{...entry,...(command.payload.contractId&&{contractId:command.payload.contractId})}}}},"Bind port contract");
+      }
+      const {contractId:_old,...entry}=document.semantic.relationships![id]!;
+      return editSuccess({...document,semantic:{...document.semantic,relationships:{...document.semantic.relationships,[id]:{...entry,...(command.payload.contractId&&{contractId:command.payload.contractId})}}}},"Bind relationship contract");
+    }
     case "artifact.create":
     case "artifact.update":{
       const current=artifacts[id],creating=command.kind==="artifact.create";
@@ -143,6 +168,8 @@ export function captureEngineering(document:ArchitectureDocument,contained:Set<s
   let changed=true;
   const links=Object.values(document.semantic.traceLinks??{});
   const all=Object.values(document.semantic.artifacts??{});
+  const contractIds=new Set([...Object.values(document.semantic.interfaces??{}),...Object.values(document.semantic.relationships??{})].filter(e=>contained.has(e.id)&&e.contractId).map(e=>e.contractId!));
+  for(const id of contractIds){const a=document.semantic.artifacts?.[id];if(a){contained.add(id);for(const child of artifactChildIds(a))contained.add(child);artifacts[id]=a;}}
   while(changed){
     changed=false;
     for(const a of all)if(!contained.has(a.id)&&artifactReferences(a).some(ref=>contained.has(ref.id))){
@@ -165,4 +192,50 @@ export function requirementCoverage(document:ArchitectureDocument,requirement:Ex
   const links=Object.values(document.semantic.traceLinks??{}).filter(l=>["implements","satisfies","verifies"].includes(l.kind)&&refs.some(ref=>sameTraceRef(ref,l.from)||sameTraceRef(ref,l.to)));
   const incomplete=requirement.body.criteria.filter(c=>!c.statement.trim()||!!c.metric.trim()&&(!c.threshold||!c.comparison)||!!c.threshold&&!c.metric.trim()).length;
   return {status:links.length?"covered" as const:"missing" as const,links,incomplete,total:requirement.body.criteria.length};
+}
+
+export function schemaFieldsIssue(fields:SchemaField[]):string|undefined{
+  const byId=new Map(fields.map(f=>[f.id,f]));
+  const siblingNames=new Set<string>();
+  for(const field of fields){
+    const key=(field.parentId??"root")+":"+field.name;
+    if(siblingNames.has(key))return "Field names must be unique within their parent.";
+    siblingNames.add(key);
+    const visited=new Set([field.id]);let parent=field.parentId,depth=0;
+    while(parent){
+      const entry=byId.get(parent);
+      if(!entry||!["object","array"].includes(entry.type))return "Field parent must be an object or array in this schema.";
+      if(visited.has(parent)||++depth>12)return "Schema fields contain a cycle or exceed depth 12.";
+      visited.add(parent);parent=entry.parentId;
+    }
+  }
+}
+export function remapSchemaFields(fields:SchemaField[],replace:(id:string)=>string):SchemaField[]{
+  return fields.map(f=>({...f,id:replace(f.id),...(f.parentId&&{parentId:replace(f.parentId)})}));
+}
+export function architectureScope(document:ArchitectureDocument,ref:TraceRef|undefined):string|undefined{
+  if(!ref)return;
+  const s=document.semantic;
+  switch(ref.kind){
+    case "scope":return ref.id;
+    case "component":return s.components[ref.id]?.scopeId;
+    case "interface":return s.components[s.interfaces?.[ref.id]?.ownerComponentId??""]?.scopeId;
+    case "relationship":return s.components[s.relationships?.[ref.id]?.source.componentId??""]?.scopeId;
+    case "group":return s.groups?.[ref.id]?.scopeId;
+    default:return architectureScope(document,parentArtifact(document,ref)?.ownerRef&&isArchitectureRef(parentArtifact(document,ref)!.ownerRef!)?parentArtifact(document,ref)!.ownerRef:undefined);
+  }
+}
+export function contractBindingIssue(document:ArchitectureDocument,ref:TraceRef,contractId:string):string|undefined{
+  const a=document.semantic.artifacts?.[contractId];
+  if(a?.kind!=="contract")return "Binding requires an interface contract artifact.";
+  const scope=architectureScope(document,ref);
+  if(!scope||architectureScope(document,a.ownerRef)!==scope)return "Contract owner and binding must be in the same scope.";
+}
+export function contractNotices(document:ArchitectureDocument,ref:TraceRef,contractId:string):string[]{
+  const a=document.semantic.artifacts?.[contractId];if(a?.kind!=="contract")return [];
+  const s=document.semantic;
+  const ports=ref.kind==="interface"?[s.interfaces?.[ref.id]]:ref.kind==="relationship"?
+    [s.interfaces?.[s.relationships?.[ref.id]?.source.interfaceId??""],s.interfaces?.[s.relationships?.[ref.id]?.target.interfaceId??""]]:[];
+  const known=(protocol:string)=>a.body.protocol==="http"?["http","https","rest"].includes(protocol.toLowerCase()):a.body.protocol==="rpc"?["rpc","grpc","json-rpc"].includes(protocol.toLowerCase()):a.body.protocol==="graphql"?protocol.toLowerCase()==="graphql":true;
+  return ports.flatMap(p=>p?.protocol&&!known(p.protocol)?["Port "+p.name+" declares "+p.protocol+", different from contract "+a.body.protocol+"."]:[]);
 }

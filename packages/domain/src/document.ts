@@ -1,4 +1,4 @@
-import { artifactChildIds, artifactIssue, resolveTraceRef, relatedTraces, traceIssue } from "./artifacts.js";
+import { contractBindingIssue, artifactChildIds, artifactIssue, resolveTraceRef, relatedTraces, traceIssue } from "./artifacts.js";
 import type { TraceRef, TraceLink } from "./artifact-schema.js";
 import { mappingIssue } from "./boundaries.js";
 import { relationshipIssue } from "./links.js";
@@ -126,6 +126,8 @@ export function validateDocument(input: unknown): DocumentValidation {
     if (id !== entry.id) report("id_mismatch", ["interfaces", id], "Interface ID must match its map key.");
     if (allIds.has(id)) report("duplicate_id", ["interfaces", id], "Interface ID is already in use.");
     allIds.add(id);
+    const invalidBinding=entry.contractId&&contractBindingIssue(document,{kind:"interface",id},entry.contractId);
+    if(invalidBinding)report("missing_reference",["interfaces",id,"contractId"],invalidBinding);
     const invalidMapping=mappingIssue(document.semantic, entry);
     if(invalidMapping)report("missing_reference",["interfaces",id,"mapping"],invalidMapping);
     if (!componentById.has(entry.ownerComponentId)) {
@@ -141,6 +143,8 @@ export function validateDocument(input: unknown): DocumentValidation {
     }
   }
   for (const edge of Object.values(document.semantic.relationships ?? {})) {
+    const invalidBinding=edge.contractId&&contractBindingIssue(document,{kind:"relationship",id:edge.id},edge.contractId);
+    if(invalidBinding)report("missing_reference",["relationships",edge.id,"contractId"],invalidBinding);
     const message = relationshipIssue(document.semantic, edge);
     if (message) report("missing_reference", ["relationships", edge.id], message);
   }

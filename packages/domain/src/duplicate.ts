@@ -77,12 +77,12 @@ export function duplicateDocument(
         .map((edge) => {
           const id = replaced(edge.id);
           return [id, { ...edge, id, source: remapEndpoint(edge.source), target: remapEndpoint(edge.target),
-            ...(edge.vocabularyId && { vocabularyId: replaced(edge.vocabularyId) }) }];
+            ...(edge.vocabularyId && { vocabularyId: replaced(edge.vocabularyId) }),...(edge.contractId&&{contractId:replaced(edge.contractId)}) }];
         })) }),
       ...(semantic.interfaces && { interfaces: Object.fromEntries(Object.values(semantic.interfaces).map((entry) => {
         const id = replaced(entry.id);
         return [id, { ...entry, id, ownerComponentId: replaced(entry.ownerComponentId),
-          ...(entry.mapping&&{mapping:{interfaceId:replaced(entry.mapping.interfaceId)}}) }];
+          ...(entry.mapping&&{mapping:{interfaceId:replaced(entry.mapping.interfaceId)}}),...(entry.contractId&&{contractId:replaced(entry.contractId)}) }];
       })) }),
     },
     presentation: presentation.views ? { views: Object.fromEntries(Object.values(presentation.views).map((view) => {

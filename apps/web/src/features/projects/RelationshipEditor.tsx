@@ -1,3 +1,4 @@
+import { ContractBinding } from "./ContractsEditor.js";
 import { engineeringBlockers } from "@systemarch/domain";
 import { relationshipKinds, relationshipNotices, resolveRelationshipPaths } from "@systemarch/domain";
 import type { ArchitectureDocument, Component, Endpoint, Relationship } from "@systemarch/domain";
@@ -12,9 +13,9 @@ export function relationshipName(document: ArchitectureDocument, edge: Relations
   return edge.vocabularyId ? document.semantic.relationshipKinds?.[edge.vocabularyId]?.name ?? edge.kind : edge.kind;
 }
 
-export function RelationshipEditor({ scopeId, commands, components, selectedId, openedEdge, setOpenedEdge, selectComponent, blocked }: {
+export function RelationshipEditor({ scopeId, commands, components, selectedId, openedEdge, setOpenedEdge, selectComponent, blocked,openArtifact }: {
   scopeId: string; commands: Commands; components: Component[]; selectedId: string; openedEdge: string;
-  setOpenedEdge: (id: string) => void; selectComponent: (id: string) => void; blocked: boolean;
+  setOpenedEdge: (id: string) => void; selectComponent: (id: string) => void; blocked: boolean;openArtifact:(id:string)=>void;
 }) {
   const { state } = commands.working;
   const edges = Object.values(state.semantic.relationships ?? {}).filter(({ source }) =>
@@ -36,7 +37,7 @@ export function RelationshipEditor({ scopeId, commands, components, selectedId, 
       </ul>}
       {(selected || openedEdge === "new") && <RelationshipForm key={selected ? JSON.stringify(selected) : openedEdge} edge={selected} context={state}
         components={components} selectedId={selectedId} commands={commands} blocked={blocked} open={setOpenedEdge}
-        selectComponent={selectComponent} />}
+        selectComponent={selectComponent} openArtifact={openArtifact} />}
       <VocabularyEditor commands={commands} blocked={blocked} />
     </section>
   );
@@ -68,9 +69,9 @@ function EndpointFields({ label, endpoint, change, context, components }: {
   );
 }
 
-function RelationshipForm({ edge, context, components, selectedId, commands, blocked, open, selectComponent }: {
+function RelationshipForm({ edge, context, components, selectedId, commands, blocked, open, selectComponent,openArtifact }: {
   edge?: Relationship; context: ArchitectureDocument; components: Component[]; selectedId: string;
-  commands: Commands; blocked: boolean; open: (id: string) => void; selectComponent: (id: string) => void;
+  commands: Commands; blocked: boolean; open: (id: string) => void; selectComponent: (id: string) => void;openArtifact:(id:string)=>void;
 }) {
   const [source, setSource] = useState<Endpoint>(edge?.source ?? { componentId: selectedId });
   const [target, setTarget] = useState<Endpoint>(edge?.target ?? { componentId: "" });
@@ -138,6 +139,7 @@ function RelationshipForm({ edge, context, components, selectedId, commands, blo
           {edge && <button type="button" disabled={blocked} onClick={() => setDeleting(!deleting)}>Preview relationship deletion</button>}
         </div>
       </form>
+      {edge&&<ContractBinding commands={commands} target="relationship" id={edge.id} blocked={blocked} openArtifact={openArtifact}/>}
       {edge && deleting && <div>
         <p>Remove this relationship and its saved routes? The endpoints and their ports will stay available.</p>
         {!!blockers.length&&<><p>Clear these engineering references first:</p><ul>{blockers.map((ref,i)=><li key={i}>{ref}</li>)}</ul></>}

@@ -40,3 +40,7 @@ export { resolveTraceRef,traceRefs,traceRefLabel,relatedTraces,engineeringBlocke
 export { quantityUnits,quantitySchema } from "./definitions.js";
 export { comparisonKinds } from "./artifact-schema.js";
 export { artifactChildren,artifactDeleteRefs,parentArtifact,isArchitectureRef,requirementCoverage } from "./artifacts.js";
+
+export { contractProtocols,schemaFieldTypes,schemaFieldSchema } from "./artifact-schema.js";
+export type { SchemaField } from "./artifact-schema.js";
+export { architectureScope,contractBindingIssue,contractNotices,schemaFieldsIssue } from "./artifacts.js";
