@@ -1,0 +1,33 @@
+import { z } from "zod";
+import { entityIdSchema } from "./identity.js";
+
+export const artifactTitle = z.string().trim().min(1).max(256);
+export const artifactText = z.string().max(65536).refine(v=>new TextEncoder().encode(v).length<=65536,"Text must fit within 64 KiB of UTF-8.");
+export const artifactStatuses = ["draft","reviewed","accepted","deprecated"] as const;
+export const traceKinds = ["implements","depends-on","satisfies","verifies","documents","refines","impacts","related","custom"] as const;
+export const traceRefSchema = z.discriminatedUnion("kind",[
+  z.strictObject({kind:z.literal("scope"),id:entityIdSchema}),
+  z.strictObject({kind:z.literal("component"),id:entityIdSchema}),
+  z.strictObject({kind:z.literal("interface"),id:entityIdSchema}),
+  z.strictObject({kind:z.literal("relationship"),id:entityIdSchema}),
+  z.strictObject({kind:z.literal("group"),id:entityIdSchema}),
+  z.strictObject({kind:z.literal("artifact"),id:entityIdSchema}),
+]);
+export type TraceRef = z.infer<typeof traceRefSchema>;
+export const artifactFields = {
+  id:entityIdSchema,title:artifactTitle,ownerRef:traceRefSchema.optional(),
+  description:artifactText,status:z.enum(artifactStatuses),
+  tags:z.array(z.string().trim().min(1).max(64)).max(32).refine(v=>new Set(v).size===v.length,"Tags must be unique."),
+  provenance:z.strictObject({source:z.literal("authored"),note:artifactText.optional()}),
+};
+export const artifactTimes={createdAt:z.int().nonnegative(),updatedAt:z.int().nonnegative()};
+export const documentationFields={...artifactFields,kind:z.literal("documentation"),body:z.strictObject({markdown:artifactText})};
+export const artifactInputSchema=z.discriminatedUnion("kind",[z.strictObject(documentationFields)]);
+export const artifactSchema=z.discriminatedUnion("kind",[z.strictObject({...documentationFields,...artifactTimes})]);
+export const traceLinkSchema=z.strictObject({
+  id:entityIdSchema,from:traceRefSchema,to:traceRefSchema,kind:z.enum(traceKinds),
+  customKind:artifactTitle.optional(),note:artifactText,
+});
+export type ArtifactInput=z.infer<typeof artifactInputSchema>;
+export type Artifact=z.infer<typeof artifactSchema>;
+export type TraceLink=z.infer<typeof traceLinkSchema>;

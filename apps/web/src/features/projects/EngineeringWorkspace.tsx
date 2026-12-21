@@ -1,0 +1,194 @@
+import { artifactInputSchema, artifactStatuses, engineeringBlockers, relatedTraces, sameTraceRef, traceKinds, traceRefs, traceRefLabel } from "@systemarch/domain";
+import type { ArchitectureDocument, Artifact, ArtifactInput, TraceRef, TraceLink } from "@systemarch/domain";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { useBranchCommands } from "./useBranchCommands.js";
+import styles from "./projects.module.css";
+
+type Commands=ReturnType<typeof useBranchCommands>;
+export type EngineeringFocus={id?:string;owner?:TraceRef};
+type Navigate=(ref:TraceRef)=>void;
+const keyOf=(ref:TraceRef)=>ref.kind+":"+ref.id;
+const artifactRef=(id:string):TraceRef=>({kind:"artifact",id});
+function scopeOf(document:ArchitectureDocument,ref:TraceRef|undefined):string|undefined{
+  if(!ref)return;
+  const s=document.semantic;
+  switch(ref.kind){
+    case "scope":return ref.id;
+    case "component":return s.components[ref.id]?.scopeId;
+    case "interface":return s.components[s.interfaces?.[ref.id]?.ownerComponentId??""]?.scopeId;
+    case "relationship":return s.components[s.relationships?.[ref.id]?.source.componentId??""]?.scopeId;
+    case "group":return s.groups?.[ref.id]?.scopeId;
+    case "artifact":return scopeOf(document,s.artifacts?.[ref.id]?.ownerRef?.kind==="artifact"?undefined:s.artifacts?.[ref.id]?.ownerRef);
+  }
+}
+function refDescription(document:ArchitectureDocument,ref:TraceRef){
+  return traceRefLabel(document,ref)+" · "+ref.kind+" · "+ref.id.slice(0,8);
+}
+export function ReferencePicker({document,value,change,label,allowArtifact=true,exclude,disabled=false}:{
+  document:ArchitectureDocument;value?:TraceRef;change:(ref:TraceRef|undefined)=>void;label:string;
+  allowArtifact?:boolean;exclude?:TraceRef;disabled?:boolean;
+}){
+  const [kind,setKind]=useState<TraceRef["kind"]>(value?.kind??"component"),[query,setQuery]=useState("");
+  const all=useMemo(()=>traceRefs(document).filter(ref=>(allowArtifact||ref.kind!=="artifact")&&(!exclude||!sameTraceRef(ref,exclude))),[document,allowArtifact,exclude?.id,exclude?.kind]);
+  const options=all.filter(ref=>ref.kind===kind&&refDescription(document,ref).toLowerCase().includes(query.toLowerCase()));
+  const retained=value&&all.find(ref=>sameTraceRef(ref,value));
+  const shown=options.slice(0,100);
+  if(retained&&!shown.some(ref=>sameTraceRef(ref,retained)))shown.unshift(retained);
+  return <fieldset className={styles.engineeringPicker} disabled={disabled}>
+    <legend>{label}</legend>
+    <div className={styles.engineeringTwo}>
+      <label>Kind<select value={kind} onChange={e=>{setKind(e.target.value as TraceRef["kind"]);setQuery("");change(undefined);}}>
+        {(["scope","component","interface","relationship","group","artifact"] as const).filter(k=>allowArtifact||k!=="artifact").map(k=><option key={k}>{k}</option>)}
+      </select></label>
+      <label>Find<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name or ID"/></label>
+    </div>
+    <label>Reference<select value={retained?keyOf(retained):""} onChange={e=>change(all.find(ref=>keyOf(ref)===e.target.value))}>
+      <option value="">None selected</option>
+      {shown.map(ref=><option key={keyOf(ref)} value={keyOf(ref)}>{refDescription(document,ref)}</option>)}
+    </select></label>
+    {options.length>100&&<small>Showing the first 100 of {options.length} matching references. Narrow your search.</small>}
+  </fieldset>;
+}
+export function RelatedArtifacts({document,ref,open,create,blocked}:{
+  document:ArchitectureDocument;ref:TraceRef;open:(id:string)=>void;create:()=>void;blocked:boolean;
+}){
+  const linked=new Map<string,Artifact>();
+  for(const a of Object.values(document.semantic.artifacts??{}))if(a.ownerRef&&sameTraceRef(a.ownerRef,ref))linked.set(a.id,a);
+  for(const l of relatedTraces(document,ref)){
+    const other=sameTraceRef(l.from,ref)?l.to:l.from;
+    if(other.kind==="artifact"&&document.semantic.artifacts?.[other.id])linked.set(other.id,document.semantic.artifacts[other.id]!);
+  }
+  return <section className={styles.managementPanel}><h3>Engineering artifacts</h3>
+    {!linked.size&&<p>No related artifacts.</p>}
+    {[...linked.values()].map(a=><button type="button" className={styles.engineeringRelated} key={a.id} onClick={()=>open(a.id)}>{a.title} <small>{a.kind} · {a.status}</small></button>)}
+    <button type="button" disabled={blocked} onClick={create}>New documentation note</button>
+  </section>;
+}
+export const artifactKinds=["documentation"] as const satisfies readonly ArtifactInput["kind"][];
+export function newArtifact(kind:ArtifactInput["kind"],ownerRef?:TraceRef):ArtifactInput{
+  return {id:crypto.randomUUID(),kind,title:"",description:"",status:"draft",tags:[],provenance:{source:"authored"},...(ownerRef&&{ownerRef}),body:{markdown:""}};
+}
+function inputOf(artifact:Artifact):ArtifactInput{
+  const {createdAt:_created,updatedAt:_updated,...input}=artifact;return input;
+}
+/** Safe text-only Markdown preview: no HTML injection, remote images or network fetch. */
+export function MarkdownPreview({text}:{text:string}){
+  return <div className={styles.markdownPreview}>{text.split("\n").map((line,i)=>{
+    const heading=/^(#{1,3})\s+(.+)$/.exec(line);
+    if(heading)return <strong key={i} className={styles.markdownHeading}>{heading[2]}</strong>;
+    return <div key={i}>{line||"\u00a0"}</div>;
+  })}</div>;
+}
+export function ArtifactBodyEditor({draft,change,disabled,document}:{draft:ArtifactInput;change:(next:ArtifactInput)=>void;disabled:boolean;document:ArchitectureDocument}){
+  return <div className={styles.engineeringBody}>
+    <label>Markdown note<textarea rows={10} value={draft.body.markdown} onChange={e=>change({...draft,body:{markdown:e.target.value}})} disabled={disabled}/></label>
+    <div><h3>Safe preview</h3><MarkdownPreview text={draft.body.markdown}/></div>
+  </div>;
+}
+function TraceEditor({document,id,commands,blocked,navigate}:{document:ArchitectureDocument;id:string;commands:Commands;blocked:boolean;navigate:Navigate}){
+  const ref=artifactRef(id),links=relatedTraces(document,ref);
+  const [target,setTarget]=useState<TraceRef>(),[kind,setKind]=useState<TraceLink["kind"]>("documents"),[customKind,setCustomKind]=useState("");
+  const [direction,setDirection]=useState<"out"|"in">("out"),[note,setNote]=useState(""),[remove,setRemove]=useState("");
+  return <section className={styles.engineeringSection}>
+    <h3>Trace links</h3>
+    {!links.length&&<p>No trace links. Link this artifact to design or another artifact.</p>}
+    {links.map(link=>{
+      const outgoing=sameTraceRef(link.from,ref),other=outgoing?link.to:link.from;
+      return <div key={link.id} className={styles.traceRow}>
+        <div><strong>{outgoing?"→":"←"} {link.customKind??link.kind}</strong><button type="button" onClick={()=>navigate(other)}>{refDescription(document,other)}</button>{link.note&&<small>{link.note}</small>}</div>
+        {remove===link.id?<div className={styles.editorActions}><button type="button" disabled={blocked} onClick={async()=>{if(await commands.dispatch({kind:"trace.delete",payload:{id:link.id}}))setRemove("");}}>Confirm unlink</button><button type="button" onClick={()=>setRemove("")}>Cancel</button></div>:<button type="button" disabled={blocked} onClick={()=>setRemove(link.id)}>Unlink</button>}
+      </div>;
+    })}
+    <form className={styles.scopeForm} onSubmit={async e=>{
+      e.preventDefault();if(blocked||!target)return;
+      const link:TraceLink={id:crypto.randomUUID(),from:direction==="out"?ref:target,to:direction==="out"?target:ref,kind,note,...(kind==="custom"&&{customKind:customKind.trim()})};
+      if(await commands.dispatch({kind:"trace.create",payload:link})){setTarget(undefined);setNote("");}
+    }}>
+      <ReferencePicker document={document} value={target} change={setTarget} label="Related object" exclude={ref} disabled={blocked}/>
+      <div className={styles.engineeringTwo}>
+        <label>Link direction<select value={direction} onChange={e=>setDirection(e.target.value as typeof direction)} disabled={blocked}><option value="out">This artifact → object</option><option value="in">Object → this artifact</option></select></label>
+        <label>Trace kind<select value={kind} onChange={e=>setKind(e.target.value as TraceLink["kind"])} disabled={blocked}>{traceKinds.map(k=><option key={k}>{k}</option>)}</select></label>
+      </div>
+      {kind==="custom"&&<label>Custom kind<input value={customKind} maxLength={256} onChange={e=>setCustomKind(e.target.value)} disabled={blocked}/></label>}
+      <label>Note<textarea rows={2} value={note} onChange={e=>setNote(e.target.value)} disabled={blocked}/></label>
+      <button type="submit" disabled={blocked||!target||(kind==="custom"&&!customKind.trim())}>Add trace link</button>
+    </form>
+  </section>;
+}
+
+function ArtifactEditor({initial,saved,commands,blocked,navigate,onSave,onDelete}:{initial:ArtifactInput;saved?:Artifact;commands:Commands;blocked:boolean;navigate:Navigate;onSave:(id:string)=>void;onDelete:()=>void}){
+  const document=commands.working.state,[draft,setDraft]=useState(initial),[tags,setTags]=useState(initial.tags.join(", ")),[error,setError]=useState(""),[deleting,setDeleting]=useState(false);
+  const blockers=saved?engineeringBlockers(document,[artifactRef(saved.id)]):[];
+  return <div className={styles.engineeringDetail}>
+    <form className={styles.scopeForm} onSubmit={async e=>{
+      e.preventDefault();if(blocked)return;setError("");
+      const parsed=artifactInputSchema.safeParse({...draft,tags:[...new Set(tags.split(",").map(t=>t.trim()).filter(Boolean))]});
+      if(!parsed.success){setError(parsed.error.issues.map(i=>i.path.join(".")+": "+i.message).join("; "));return;}
+      if(await commands.dispatch({kind:saved?"artifact.update":"artifact.create",payload:parsed.data}))onSave(draft.id);
+    }}>
+      <div className={styles.engineeringDetailHeading}><div><small>{saved?draft.kind:"New "+draft.kind}</small><h2>{saved?saved.title:"New artifact"}</h2></div>
+        <button className={styles.primaryAction} type="submit" disabled={blocked||!draft.title.trim()}>Save artifact</button></div>
+      <fieldset className={styles.engineeringFields} disabled={blocked}>
+        <div className={styles.engineeringTwo}><label>Title<input required maxLength={256} value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label>
+          <label>Status<select value={draft.status} onChange={e=>setDraft({...draft,status:e.target.value as Artifact["status"]})}>{artifactStatuses.map(s=><option key={s}>{s}</option>)}</select></label></div>
+        <label>Description<textarea rows={2} value={draft.description} onChange={e=>setDraft({...draft,description:e.target.value})}/></label>
+        <ReferencePicker document={document} label="Owner (optional)" allowArtifact={false} value={draft.ownerRef} change={ownerRef=>setDraft({...draft,ownerRef})}/>
+        <label>Tags (comma-separated)<input value={tags} onChange={e=>setTags(e.target.value)}/></label>
+        <label>Provenance note<textarea rows={2} value={draft.provenance.note??""} onChange={e=>setDraft({...draft,provenance:{source:"authored",note:e.target.value}})}/></label>
+        <ArtifactBodyEditor draft={draft} change={setDraft} disabled={blocked} document={document}/>
+      </fieldset>
+      {error&&<p role="alert">{error}</p>}
+    </form>
+    {saved&&<>
+      <section className={styles.engineeringSection}><h3>Identity and owner</h3><code>{saved.id}</code>
+        <p>Created {new Date(saved.createdAt).toLocaleString()} · Updated {new Date(saved.updatedAt).toLocaleString()}</p>
+        {saved.ownerRef&&<button type="button" onClick={()=>navigate(saved.ownerRef!)}>Open owner: {refDescription(document,saved.ownerRef)}</button>}
+      </section>
+      <TraceEditor document={document} id={saved.id} commands={commands} blocked={blocked} navigate={navigate}/>
+      <section className={styles.engineeringSection}>
+        <button type="button" disabled={blocked} onClick={()=>setDeleting(!deleting)}>Preview artifact deletion</button>
+        {deleting&&<><p>{blockers.length?"Remove or repair these references before deleting:":"Delete “"+saved.title+"”? This can be undone."}</p>
+          {!!blockers.length&&<ul>{blockers.map((b,i)=><li key={i}>{b}</li>)}</ul>}
+          <button type="button" disabled={blocked||!!blockers.length} onClick={async()=>{if(await commands.dispatch({kind:"artifact.delete",payload:{id:saved.id}}))onDelete();}}>Delete artifact</button>
+          <button type="button" onClick={()=>setDeleting(false)}>Cancel</button></>}
+      </section>
+    </>}
+  </div>;
+}
+
+export function EngineeringWorkspace({commands,blocked,focus,scopeId,close,navigate}:{commands:Commands;blocked:boolean;focus:EngineeringFocus;scopeId:string;close:()=>void;navigate:Navigate}){
+  const document=commands.working.state;
+  const panel=useRef<HTMLElement>(null);useEffect(()=>panel.current?.focus({preventScroll:true}),[]);
+  const [selected,setSelected]=useState(focus.id??""),[draft,setDraft]=useState<ArtifactInput|undefined>(()=>focus.owner?newArtifact("documentation",focus.owner):undefined);
+  const [query,setQuery]=useState(""),[status,setStatus]=useState(""),[scope,setScope]=useState(""),[kind,setKind]=useState(""),[owner,setOwner]=useState(""),[newKind,setNewKind]=useState<ArtifactInput["kind"]>("documentation");
+  const artifact=document.semantic.artifacts?.[selected];
+  const all=Object.values(document.semantic.artifacts??{});
+  const filtered=all.filter(a=>(!status||a.status===status)&&(!kind||a.kind===kind)&&(!scope||scopeOf(document,a.ownerRef)===scope)&&
+    (!owner||(owner==="unowned"?!a.ownerRef:a.ownerRef&&keyOf(a.ownerRef)===owner))&&[a.title,a.description,...a.tags].join(" ").toLowerCase().includes(query.toLowerCase())).sort((a,b)=>a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
+  const owners=[...new Map(all.flatMap(a=>a.ownerRef?[[keyOf(a.ownerRef),a.ownerRef] as const]:[])).values()];
+  const open=(id:string)=>{setDraft(undefined);setSelected(id);};
+  const go:Navigate=ref=>{if(ref.kind==="artifact")open(ref.id);else navigate(ref);};
+  return <section ref={panel} tabIndex={-1} className={styles.engineeringWorkspace} aria-label="Engineering workspace" onKeyDown={e=>{if(e.key==="Escape")close();}}>
+    <header className={styles.engineeringHeader}><div><h2>Engineering</h2><small>{all.length} artifacts · {Object.keys(document.semantic.traceLinks??{}).length} trace links</small></div>
+      <button type="button" onClick={close}>↖ Architecture</button></header>
+    {(commands.status.kind==="error"||commands.status.kind==="conflict")&&<div className={styles.commandError} role="alert">{commands.status.message}
+      {commands.status.kind==="error"&&commands.status.retryable&&<button type="button" onClick={()=>void commands.retry()}>Retry</button>}
+      <button type="button" onClick={()=>void commands.refresh()}>Load latest</button></div>}
+    <div className={styles.engineeringGrid}>
+      <aside className={styles.engineeringList}>
+        <div className={styles.engineeringTwo}><label>New artifact<select value={newKind} onChange={e=>setNewKind(e.target.value as ArtifactInput["kind"])}>{artifactKinds.map(k=><option key={k}>{k}</option>)}</select></label>
+          <button className={styles.primaryAction} type="button" disabled={blocked} onClick={()=>{setSelected("");setDraft(newArtifact(newKind,{kind:"scope",id:scopeId}));}}>+ Create</button></div>
+        <label>Search<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Title, description, tags"/></label>
+        <div className={styles.engineeringTwo}><label>Kind<select value={kind} onChange={e=>setKind(e.target.value)}><option value="">All</option>{artifactKinds.map(k=><option key={k}>{k}</option>)}</select></label>
+          <label>Status<select value={status} onChange={e=>setStatus(e.target.value)}><option value="">All</option>{artifactStatuses.map(s=><option key={s}>{s}</option>)}</select></label></div>
+        <label>Scope<select value={scope} onChange={e=>setScope(e.target.value)}><option value="">All scopes</option>{Object.values(document.semantic.scopes).map(s=><option key={s.id} value={s.id}>{s.name} · {s.id.slice(0,8)}</option>)}</select></label>
+        <label>Owner<select value={owner} onChange={e=>setOwner(e.target.value)}><option value="">All owners</option><option value="unowned">Unowned</option>{owners.map(ref=><option key={keyOf(ref)} value={keyOf(ref)}>{refDescription(document,ref)}</option>)}</select></label>
+        <div className={styles.engineeringListItems}>{filtered.map(a=><button type="button" key={a.id} aria-pressed={selected===a.id&&!draft} onClick={()=>open(a.id)}><strong>{a.title}</strong><small>{a.kind} · {a.status}</small></button>)}
+        {!filtered.length&&<p>{all.length?"No matching artifacts.":"Create a documentation note to start linking engineering decisions to the architecture."}</p>}</div>
+      </aside>
+      <div className={styles.engineeringMain} role="region" aria-label="Artifact editor">{draft||artifact?<ArtifactEditor key={draft?.id??artifact!.id+":"+artifact!.updatedAt} initial={draft??inputOf(artifact!)} saved={draft?undefined:artifact}
+        commands={commands} blocked={blocked} navigate={go} onSave={open} onDelete={()=>{setDraft(undefined);setSelected("");}}/>
+        :<div className={styles.engineeringEmpty}><h2>Select an artifact</h2><p>Documentation, ownership and trace links stay with the shared project model.</p></div>}</div>
+    </div>
+  </section>;
+}

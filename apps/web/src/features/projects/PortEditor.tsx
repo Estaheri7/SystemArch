@@ -9,12 +9,13 @@ import styles from "./projects.module.css";
 
 type Commands = ReturnType<typeof useBranchCommands>;
 
-export function PortEditor({ componentId, commands, blocked }: {
-  componentId: string; commands: Commands; blocked: boolean;
+export function PortEditor({ componentId, commands, blocked, focus }: {
+  componentId: string; commands: Commands; blocked: boolean; focus?:{id:string;request:number};
 }) {
   const ports = Object.values(commands.working.state.semantic.interfaces ?? {})
     .filter((entry) => entry.ownerComponentId === componentId);
   const [editing, setEditing] = useState<string>();
+  useEffect(()=>{if(focus)setEditing(focus.id);},[focus]);
   const port = ports.find(({ id }) => id === editing);
   return (
     <section aria-label="Ports">
@@ -112,7 +113,8 @@ function PortForm({ port, componentId, commands, blocked, close }: {
           </li>)}</ul>
         </> : <p>No relationships use this port.</p>}
         {currentPreview.mappingParents.length>0&&<><p>Clear these public mappings before deleting this port:</p><ul>{currentPreview.mappingParents.map(p=><li key={p.id}>{p.name} · <code>{p.id}</code></li>)}</ul></>}
-        <button type="button" disabled={blocked||currentPreview.mappingParents.length>0} onClick={async () => {
+        {!!currentPreview.engineeringReferences.length&&<><p>Clear engineering references first:</p><ul>{currentPreview.engineeringReferences.map((ref,i)=><li key={i}>{ref}</li>)}</ul></>}
+        <button type="button" disabled={blocked||currentPreview.mappingParents.length>0||!!currentPreview.engineeringReferences.length} onClick={async () => {
           const result = await commands.dispatch({ kind: "interface.delete", payload: {
             id: port.id, removeRelationshipIds: currentPreview.relationships.map(({ id }) => id),
           } });

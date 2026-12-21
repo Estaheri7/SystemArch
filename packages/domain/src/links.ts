@@ -1,3 +1,4 @@
+import { engineeringBlockers } from "./artifacts.js";
 import { mappingIssue, mappingParents, resolveRelationshipPaths } from "./boundaries.js";
 import { z } from "zod";
 import { entityIdSchema } from "./identity.js";
@@ -113,6 +114,7 @@ export function reduceLink(document: ArchitectureDocument, command: LinkCommand)
       if (!interfaces[id]) return fail("interface_not_found", "This port no longer exists.");
       if(mappingParents(document,id).length)return fail("interface_mapped","Clear public mappings to this port before deleting it.");
       const affected = portRelationships(document, id);
+      if(engineeringBlockers(document,[{kind:"interface",id},...affected.map(edge=>({kind:"relationship" as const,id:edge.id}))]).length)return fail("engineering_reference","Remove engineering references to this port and its relationships first.");
       const approved = new Set(command.payload.removeRelationshipIds ?? []);
       if (affected.length !== approved.size || affected.some((edge) => !approved.has(edge.id)) ||
           approved.size !== (command.payload.removeRelationshipIds?.length ?? 0)) {
@@ -138,6 +140,7 @@ export function reduceLink(document: ArchitectureDocument, command: LinkCommand)
     }
     case "relationship.delete": {
       if (!relationships[id]) return fail("relationship_not_found", "This relationship no longer exists.");
+      if(engineeringBlockers(document,[{kind:"relationship",id}]).length)return fail("engineering_reference","Remove engineering references to this relationship first.");
       const remaining = { ...relationships };
       delete remaining[id];
       return success({ relationships: remaining }, "Delete relationship", removeRoutes(document, new Set([id])));

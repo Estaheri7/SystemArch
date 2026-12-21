@@ -1,3 +1,5 @@
+import { artifactChildIds, artifactIssue, resolveTraceRef, relatedTraces, traceIssue } from "./artifacts.js";
+import type { TraceRef, TraceLink } from "./artifact-schema.js";
 import { mappingIssue } from "./boundaries.js";
 import { relationshipIssue } from "./links.js";
 import { definitionKey, propertyMatches, propertyReferences } from "./definitions.js";
@@ -5,7 +7,8 @@ import { documentSchema, entityIdSchema, maxNestedScopes } from "./schema.js";
 import type { ArchitectureDocument, Component, EntityId, EntityRef, Scope } from "./schema.js";
 
 export interface ReferenceIndex {
-  resolve(ref: EntityRef): Scope | Component | undefined;
+  resolve(ref: TraceRef): ReturnType<typeof resolveTraceRef>;
+  traces(ref: TraceRef): TraceLink[];
   childScope(componentId: EntityId): Scope | undefined;
 }
 
@@ -150,6 +153,20 @@ export function validateDocument(input: unknown): DocumentValidation {
     for(const memberId of group.memberIds)if(componentById.get(memberId)?.scopeId!==group.scopeId)
       report("missing_reference",["groups",id,"memberIds"],"Group members must be components in the same scope.");
   }
+  for(const [id,artifact] of Object.entries(document.semantic.artifacts??{})){
+    if(id!==artifact.id)report("id_mismatch",["artifacts",id],"Artifact ID must match key.");
+    for(const used of [id,...artifactChildIds(artifact)]){
+      if(allIds.has(used))report("duplicate_id",["artifacts",id],"Artifact or child ID already in use.");
+      allIds.add(used);
+    }
+    const message=artifactIssue(document,artifact);if(message)report("missing_reference",["artifacts",id],message);
+  }
+  for(const [id,link] of Object.entries(document.semantic.traceLinks??{})){
+    if(id!==link.id)report("id_mismatch",["traceLinks",id],"Trace ID must match key.");
+    if(allIds.has(id))report("duplicate_id",["traceLinks",id],"Trace ID already in use.");
+    allIds.add(id);
+    const message=traceIssue(document,link);if(message)report("missing_reference",["traceLinks",id],message);
+  }
   for (const [id, view] of Object.entries(document.presentation.views ?? {})) {
     const issue = (code: IntegrityIssue["code"], path: string[], message: string) =>
       issues.push({ kind: "integrity", code, path: ["presentation", "views", id, ...path], message });
@@ -196,7 +213,8 @@ export function validateDocument(input: unknown): DocumentValidation {
     ok: true,
     document,
     references: {
-      resolve: (ref) => ref.kind === "scope" ? scopeById.get(ref.id) : componentById.get(ref.id),
+      resolve: (ref) => resolveTraceRef(document,ref),
+      traces: (ref)=>relatedTraces(document,ref),
       childScope: (componentId) => scopeByOwner.get(componentId),
     },
   };

@@ -1,3 +1,4 @@
+import { artifactChildIds,remapArtifact,remapTraceLink } from "./artifacts.js";
 import type { Endpoint } from "./link-schema.js";
 import { entityRefSchema } from "./identity.js";
 import type { PropertyValue } from "./definitions.js";
@@ -16,6 +17,7 @@ export function duplicateDocument(
   const { semantic, presentation, schemaVersion } = validated.document;
   const originalIds = [...Object.keys(semantic.scopes), ...Object.keys(semantic.components),
     ...Object.keys(semantic.interfaces ?? {}), ...Object.keys(semantic.relationships ?? {}),
+    ...Object.keys(semantic.artifacts??{}),...Object.values(semantic.artifacts??{}).flatMap(artifactChildIds),...Object.keys(semantic.traceLinks??{}),
     ...Object.keys(semantic.relationshipKinds ?? {}), ...Object.keys(semantic.groups??{}), ...Object.keys(presentation.views ?? {})];
   const used = new Set(originalIds);
   const replacements = new Map<EntityId, EntityId>();
@@ -66,6 +68,8 @@ export function duplicateDocument(
   const copy = validateDocument({
     schemaVersion,
     semantic: { ...semantic, rootScopeId: replaced(semantic.rootScopeId), scopes, components,
+      ...(semantic.artifacts&&{artifacts:Object.fromEntries(Object.values(semantic.artifacts).map(a=>[replaced(a.id),remapArtifact(a,replaced)]))}),
+      ...(semantic.traceLinks&&{traceLinks:Object.fromEntries(Object.values(semantic.traceLinks).map(l=>[replaced(l.id),remapTraceLink(l,replaced)]))}),
       ...(semantic.groups&&{groups:Object.fromEntries(Object.values(semantic.groups).map(g=>[replaced(g.id),{...g,id:replaced(g.id),scopeId:replaced(g.scopeId),memberIds:g.memberIds.map(replaced)}]))}),
       ...(semantic.relationshipKinds && { relationshipKinds: Object.fromEntries(Object.values(semantic.relationshipKinds)
         .map((entry) => [replaced(entry.id), { ...entry, id: replaced(entry.id) }])) }),

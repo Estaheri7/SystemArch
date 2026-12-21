@@ -3,6 +3,7 @@ import { z } from "zod";
 import { entityIdSchema, definitionRefSchema, entityRefSchema } from "./identity.js";
 import { interfaceSchema, relationshipSchema, vocabularySchema } from "./link-schema.js";
 import { pinSchema, propertyValuesSchema } from "./definitions.js";
+import { artifactSchema, traceLinkSchema } from "./artifact-schema.js";
 
 export { entityIdSchema, definitionRefSchema, entityRefSchema } from "./identity.js";
 
@@ -86,6 +87,8 @@ export const documentSchema = z.strictObject({
     relationships: entityMap(relationshipSchema, 10_000).optional(),
     relationshipKinds: entityMap(vocabularySchema, 1_000).optional(),
     definitions: z.array(pinSchema).max(1000).optional(),
+    artifacts: entityMap(artifactSchema,5000).optional(),
+    traceLinks: entityMap(traceLinkSchema,10000).optional(),
   }).readonly(),
   presentation: z.strictObject({ views: entityMap(viewSchema, maxViews).optional() }).readonly(),
 }).readonly();

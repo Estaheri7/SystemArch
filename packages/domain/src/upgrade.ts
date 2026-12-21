@@ -1,3 +1,4 @@
+import { engineeringBlockers } from "./artifacts.js";
 import { z } from "zod";
 import { definitionRefSchema, entityIdSchema } from "./identity.js";
 import { definitionKey,propertyMatches,propertyValuesSchema } from "./definitions.js";
@@ -27,6 +28,7 @@ export function previewUpgrade(document:ArchitectureDocument,id:string,target:De
   const mappings=Object.values(document.semantic.interfaces??{}).filter(p=>p.mapping&&(portIds.has(p.mapping.interfaceId)||portIds.has(p.id)));
   const added=def.defaultInterfaces.filter(t=>!ports.some(p=>p.templateKey===t.key));
   return {values,removed,missing:def.properties.filter(p=>p.required&&!Object.hasOwn(values,p.key)).map(p=>p.key),
+    engineeringReferences:engineeringBlockers(document,[...removedPorts.map(p=>({kind:"interface" as const,id:p.id})),...removedEdges.map(e=>({kind:"relationship" as const,id:e.id}))]),
     removedPorts,removedEdges,mappings,added,retained:ports.filter(p=>!portIds.has(p.id))};
 }
 
@@ -38,6 +40,7 @@ export function reduceUpgrade(document:ArchitectureDocument,payload:z.infer<type
   const plan=previewUpgrade(document,c.id,pin)!;
   const approved=new Set(payload.removeRelationshipIds);
   if(approved.size!==plan.removedEdges.length||plan.removedEdges.some(e=>!approved.has(e.id)))return editFailure("upgrade_dependencies","Review and approve the exact relationships to remove.");
+  if(plan.engineeringReferences.length)return editFailure("engineering_reference","Repair affected engineering references before upgrading.");
   if(plan.mappings.length)return editFailure("upgrade_mapping","Clear affected public mappings before upgrading.");
   const values={...plan.values,...payload.values};
   for(const [key,value] of Object.entries(values)){

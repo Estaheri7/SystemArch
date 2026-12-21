@@ -1,3 +1,4 @@
+import { engineeringBlockers } from "./artifacts.js";
 import { z } from "zod";
 import { definitionKey, propertyMatches, propertyReferences, propertyValuesSchema } from "./definitions.js";
 import type { DefinitionPin, PropertyValues } from "./definitions.js";
@@ -23,6 +24,7 @@ type StructuralCommand = {
 export function componentBlockers(document: ArchitectureDocument, id: string) {
   const { components, scopes } = document.semantic;
   return [
+    ...engineeringBlockers(document,[{kind:"component",id},...Object.values(document.semantic.interfaces??{}).filter(p=>p.ownerComponentId===id).map(p=>({kind:"interface" as const,id:p.id}))]),
     ...Object.values(document.semantic.interfaces??{}).filter(port=>port.mapping&&
       document.semantic.interfaces?.[port.mapping.interfaceId]?.ownerComponentId===id && port.ownerComponentId!==id)
       .map(port=>`Public port “${port.name}” (${port.id}) maps to this component`),

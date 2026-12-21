@@ -559,3 +559,34 @@
 .diagramNode[data-connection=origin],.diagramNode[data-connection=target] { outline:2px solid #9fffe9; outline-offset:3px; }
 .diagramWirePreview { position:absolute; height:0; border-top:2px dashed #9fffe9; transform-origin:0 0; pointer-events:none; z-index:5; }
 .diagramWirePreview::after { content:""; position:absolute; right:0; top:-5px; border-left:8px solid #9fffe9; border-top:4px solid transparent; border-bottom:4px solid transparent; }
+
+/* Dedicated engineering surface; preserves mounted World/Diagram and their cameras. */
+.workbenchGrid { position:relative; }
+.engineeringWorkspace { position:absolute; inset:0; z-index:20; background:#172730; display:flex; flex-direction:column; min-height:0; }
+.engineeringHeader { display:flex; align-items:center; justify-content:space-between; padding:12px 18px; border-bottom:1px solid var(--wb-line); background:#243640; }
+.engineeringHeader h2 { font-size:1.12rem; margin:0; }
+.engineeringGrid { display:grid; grid-template-columns:minmax(230px,300px) minmax(0,1fr); min-height:0; flex:1; }
+.engineeringList { overflow:auto; scrollbar-gutter:stable; display:flex; flex-direction:column; gap:10px; padding:14px; background:#202f39; border-right:1px solid var(--wb-line); }
+.engineeringList label,.engineeringDetail label { display:grid; gap:4px; min-width:0; }
+.engineeringTwo { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; align-items:end; }
+.engineeringListItems { display:flex; flex-direction:column; gap:6px; }
+.engineeringListItems button,.engineeringRelated { text-align:left; overflow-wrap:anywhere; }
+.engineeringListItems small,.engineeringRelated small { display:block; }
+.engineeringRelated { width:100%; margin-bottom:5px; }
+.engineeringMain { overflow:auto; min-width:0; scrollbar-gutter:stable; }
+.engineeringDetail { max-width:1100px; margin:auto; padding:20px; }
+.engineeringDetailHeading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.engineeringDetailHeading h2 { font-size:1.25rem; overflow-wrap:anywhere; }
+.engineeringFields { display:grid; border:0; padding:0; margin:0; gap:12px; min-width:0; }
+.engineeringPicker { padding:9px; margin:0; border:1px solid var(--wb-line); border-radius:6px; display:grid; gap:8px; min-width:0; }
+.engineeringPicker legend { color:var(--wb-muted); font-size:.8rem; }
+.engineeringBody { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.markdownPreview { white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid var(--wb-line); border-radius:6px; padding:12px; background:#16262f; min-height:120px; max-height:420px; overflow:auto; }
+.markdownHeading { display:block; font-size:1rem; margin:6px 0; }
+.engineeringSection { margin-top:16px; padding:14px; background:#202f39; border:1px solid var(--wb-line); border-radius:7px; }
+.traceRow { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--wb-line); }
+.traceRow > div:first-child { display:grid; gap:4px; overflow-wrap:anywhere; }
+.traceRow button { text-align:left; }
+.engineeringEmpty { padding:48px 24px; text-align:center; color:var(--wb-muted); }
+@media(max-width:850px){.engineeringGrid{grid-template-columns:215px minmax(0,1fr)}.engineeringBody,.engineeringTwo{grid-template-columns:1fr}}
+@media(max-width:620px){.engineeringWorkspace{position:fixed;inset:0}.engineeringGrid{grid-template-columns:1fr;grid-template-rows:minmax(100px,36vh) minmax(0,1fr)}.engineeringList{border-right:0;border-bottom:1px solid var(--wb-line)}.engineeringDetail{padding:10px}}

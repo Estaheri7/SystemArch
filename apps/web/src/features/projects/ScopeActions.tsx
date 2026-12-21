@@ -53,7 +53,7 @@ export function ScopeDeletion({ scope, commands, blocked }: {
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
   const current = preview?.workingVersion === commands.working.workingVersion ? preview : undefined;
-  const canDelete = current && !current.isRoot && !current.components.length && !current.references.length;
+  const canDelete = current && !current.isRoot && !current.components.length && !current.references.length && !current.engineeringReferences.length;
 
   async function inspect() {
     if (request.current) return;
@@ -89,6 +89,7 @@ export function ScopeDeletion({ scope, commands, blocked }: {
         <p>Clear references to this scope from these components:</p>
         <ul>{current.references.map(({ id, name }) => <li key={id}>{name} · <code>{id}</code></li>)}</ul>
       </>}
+      {!!current.engineeringReferences.length&&<><p>Clear engineering references before deletion:</p><ul>{current.engineeringReferences.map((ref,i)=><li key={i}>{ref}</li>)}</ul></>}
       {current.groups.length>0&&<><p>Deletion removes these empty-scope group annotations:</p><ul>{current.groups.map(g=><li key={g.id}>{g.name} · <code>{g.id}</code></li>)}</ul></>}
       {current.views.length > 0 && <>
         <p>Deleting the scope also removes these saved views:</p>

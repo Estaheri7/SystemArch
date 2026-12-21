@@ -1,3 +1,6 @@
+import { EngineeringWorkspace, RelatedArtifacts } from "./EngineeringWorkspace.js";
+import type { EngineeringFocus } from "./EngineeringWorkspace.js";
+import type { TraceRef } from "@systemarch/domain";
 import { CompositeCapture } from "./CompositeCapture.js";
 import { UpgradeEditor } from "./UpgradeEditor.js";
 import { Background, BackgroundVariant, BaseEdge, Handle, MarkerType, MiniMap, NodeChangeset, Position, ReactFlow, useNodesState, ViewportPortal } from "@xyflow/react";
@@ -33,6 +36,8 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
   const { scopes, rootScopeId } = document.semantic;
   const [placement,setPlacement] = useState<{viewId:string;name:string;category:string;definitionRef:DefinitionRef;values?:PropertyValues}>();
   const [catalogRevision,setCatalogRevision]=useState(0);
+  const [engineering,setEngineering]=useState<EngineeringFocus>();
+  const [portFocus,setPortFocus]=useState<{id:string;request:number}>();
   const [connection,setConnection]=useState<ConnectionDraft>();
   const creatingConnection=useRef(false);
   const [leftPanel,setLeftPanel]=useState<"catalog"|"navigator">("catalog");
@@ -150,6 +155,20 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
     setEdgeSelection((previous) => ({ ...previous, [scopeId]: id }));
   }
 
+  function openEngineering(focus:EngineeringFocus){setConnection(undefined);setPlacement(undefined);setViewMenu(false);setEngineering(focus);}
+  function navigateEngineering(ref:TraceRef){
+    const s=document.semantic;
+    setEngineering(undefined);setConnection(undefined);
+    switch(ref.kind){
+      case "scope": enter(ref.id);break;
+      case "component": {const c=s.components[ref.id];if(c)revealSearch(c);break;}
+      case "interface": {const p=s.interfaces?.[ref.id],c=p&&s.components[p.ownerComponentId];if(c&&p){revealSearch(c);setPortFocus(prev=>({id:p.id,request:(prev?.request??0)+1}));}break;}
+      case "relationship": {const e=s.relationships?.[ref.id],c=e&&s.components[e.source.componentId];if(c){revealSearch(c);setEdgeSelection(prev=>({...prev,[c.scopeId]:ref.id}));setRightPanel("links");}break;}
+      case "group": {const g=s.groups?.[ref.id];if(g){enter(g.scopeId);setRightPanel("groups");}break;}
+      case "artifact":setEngineering({id:ref.id});break;
+    }
+  }
+  const contextRef:TraceRef=rightPanel==="links"&&document.semantic.relationships?.[openedEdge]?{kind:"relationship",id:openedEdge}:selected?{kind:"component",id:selected.id}:{kind:"scope",id:scopeId};
   if (!scope) return null;
   const chooseView=(id:string|null)=>{setPlacement(undefined);setConnection(undefined);setViewChoices(previous=>({...previous,[scopeId]:id}));setViewMenu(false);};
   const openKind=async(kind:View["kind"])=>{
@@ -165,7 +184,7 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
   const selectedInterior=selected&&Object.values(scopes).find(s=>s.ownerComponentId===selected.id);
   return (
     <div className={styles.workbenchGrid} aria-label="Architecture workbench">
-      <aside className={styles.leftRail} aria-label="Catalog and navigation">
+      <aside className={styles.leftRail} inert={!!engineering} aria-label="Catalog and navigation">
         <div className={styles.railHeading}><h2>Workspace</h2><small>{components.length} components</small></div>
         <div className={styles.railTabs} role="group" aria-label="Left panel">
           <button type="button" aria-pressed={leftPanel==="catalog"} onClick={()=>setLeftPanel("catalog")}>Catalog</button>
@@ -193,12 +212,13 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
         </div>
         <div className={styles.railFooter}>{view?.kind==="world"?"Choose a component and place it on the grid.":"Select a catalog definition to inspect its details."}</div>
       </aside>
-      <section className={styles.centerStage} aria-label="Architecture canvas">
+      <section className={styles.centerStage} inert={!!engineering} aria-label="Architecture canvas">
         <div className={styles.sceneHeader}>
           <ScopeBreadcrumb document={document} scopeId={scopeId} enter={enter}/>
           <div className={styles.sceneTabs} role="group" aria-label="Representation">
             <button type="button" aria-pressed={view?.kind==="world"} disabled={blocked&&!scopedViews.some(v=>v.kind==="world")} onClick={()=>void openKind("world")}>◈ World</button>
             <button type="button" aria-pressed={view?.kind==="structural"} disabled={blocked&&!scopedViews.some(v=>v.kind==="structural")} onClick={()=>void openKind("structural")}>▤ Diagram</button>
+            <button type="button" onClick={()=>openEngineering({})}>Engineering</button>
             <button type="button" aria-expanded={viewMenu} onClick={()=>setViewMenu(!viewMenu)}>Views ▾</button>
           </div>
         </div>
@@ -251,7 +271,7 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
         </div>
         <div className={styles.statusBar}><span>{components.length} components · {connections} relationships</span><span>{view?.name??"No active view"} · {mode==="explore"?"Read-only":"Build"}</span><span>Working v{working.workingVersion}</span></div>
       </section>
-      <aside className={styles.rightRail} aria-label="Architecture inspector">
+      <aside className={styles.rightRail} inert={!!engineering} aria-label="Architecture inspector">
         <div className={styles.railHeading}><h2>Inspector</h2><small>{selected?selected.name:"No selection"}</small></div>
         <div className={styles.railTabs} role="group" aria-label="Inspector tab">
           <button type="button" aria-pressed={rightPanel==="component"} onClick={()=>setRightPanel("component")}>Component</button>
@@ -261,19 +281,21 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
         <div className={styles.railScroll}>
           <div hidden={rightPanel!=="component"}>
             <InteriorBoundary document={document} scopeId={scopeId} select={select}/>
-            {selected ? <ComponentInspector key={selected.id} component={selected} definition={definition} view={view} commands={commands} blocked={blocked} enter={enter} onCatalogSaved={()=>{setCatalogRevision(n=>n+1);setLeftPanel("catalog");}}/>
+            {selected ? <ComponentInspector key={selected.id} component={selected} definition={definition} view={view} commands={commands} blocked={blocked} enter={enter} portFocus={portFocus} onCatalogSaved={()=>{setCatalogRevision(n=>n+1);setLeftPanel("catalog");}}/>
               :<div className={styles.inspectorEmpty}><span aria-hidden="true">◈</span><h3>No component selected</h3><p>Select a building on the canvas or a component in Navigator to inspect its properties, ports and layout.</p></div>}
           </div>
           <div hidden={rightPanel!=="links"}>
             <RelationshipEditor key={scopeId} scopeId={scopeId} commands={commands} components={components} selectedId={selectedId} openedEdge={openedEdge} setOpenedEdge={selectEdge} selectComponent={select} blocked={blocked}/>
             {view?.kind==="world"&&<RouteEditor view={view} links={worldLinks} selected={openedEdge} choose={selectEdge} commands={commands} blocked={blocked}/>}
           </div>
+          <RelatedArtifacts document={document} ref={contextRef} open={id=>openEngineering({id})} create={()=>openEngineering({owner:contextRef})} blocked={blocked}/>
           <div hidden={rightPanel!=="groups"}>
             <GroupManager key={scopeId} groups={groups} components={components} view={view} scopeId={scopeId} commands={commands} blocked={blocked} selectedIds={multi} selectIds={setMulti}/>
             <BulkSelection key={scopeId} components={components} ids={multi} setIds={setMulti} view={view} commands={commands} blocked={blocked}/>
           </div>
         </div>
       </aside>
+      {engineering&&<EngineeringWorkspace key={engineering.id??engineering.owner?.id??"all"} focus={engineering} commands={commands} blocked={blocked} scopeId={scopeId} close={()=>setEngineering(undefined)} navigate={navigateEngineering}/>}
     </div>
   );
 }
@@ -542,9 +564,9 @@ function parseValue(property: Property, text: string): PropertyValue | undefined
   }
 }
 
-function ComponentInspector({ component, definition, view, commands, blocked, enter,onCatalogSaved }: {
+function ComponentInspector({ component, definition, view, commands, blocked, enter,onCatalogSaved,portFocus }: {
   component: Component; definition?: Definition; view?: View; commands: Commands; blocked: boolean;
-  enter: (id: string) => void; onCatalogSaved:()=>void;
+  enter: (id: string) => void; onCatalogSaved:()=>void; portFocus?:{id:string;request:number};
 }) {
   const [draftName, setDraftName] = useState<string>();
   const [draftValues, setDraftValues] = useState<Record<string, string>>({});
@@ -574,7 +596,7 @@ function ComponentInspector({ component, definition, view, commands, blocked, en
       <UpgradeEditor component={component} commands={commands} blocked={blocked}/>
       <TagsEditor key={JSON.stringify(component.tags??[])} component={component} commands={commands} blocked={blocked}/>
       <InteriorAction component={component} commands={commands} blocked={blocked} enter={enter} />
-      <PortEditor componentId={component.id} commands={commands} blocked={blocked} />
+      <PortEditor componentId={component.id} commands={commands} blocked={blocked} focus={portFocus} />
       <form className={styles.scopeForm} onSubmit={async (event) => {
         event.preventDefault();
         setError("");

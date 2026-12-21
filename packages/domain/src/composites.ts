@@ -1,3 +1,4 @@
+import { captureEngineering,remapArtifact,remapTraceLink } from "./artifacts.js";
 import { z } from "zod";
 import { definitionSchema,definitionKey,propertyMatches,propertyReferences } from "./definitions.js";
 import type { Definition,DefinitionPin,PropertyValues,PropertyValue } from "./definitions.js";
@@ -48,7 +49,8 @@ export function captureComposite(document:ArchitectureDocument,ownerId:string,id
   const relationships=Object.fromEntries(Object.values(s.relationships??{}).filter(e=>componentIds.has(e.source.componentId)&&componentIds.has(e.target.componentId)&&e.source.componentId!==ownerId&&e.target.componentId!==ownerId).map(e=>[e.id,e]));
   const kinds=new Set(Object.values(relationships).flatMap(e=>e.vocabularyId?[e.vocabularyId]:[]));
   const dependencies=closure(Object.values(components).map(c=>c.definitionRef),ref=>s.definitions?.find(p=>keyOf(refOf(p.definition))===keyOf(ref)));
-  const graph={schemaVersion:1,semantic:{rootScopeId:wrapperId,scopes,components,interfaces,relationships,
+  const engineering=captureEngineering(document,new Set([...scopeIds,...componentIds,...Object.keys(interfaces),...Object.keys(relationships),...Object.values(s.groups??{}).filter(g=>scopeIds.has(g.scopeId)).map(g=>g.id)]));
+  const graph={schemaVersion:1,semantic:{rootScopeId:wrapperId,scopes,components,interfaces,relationships,...engineering,
     relationshipKinds:Object.fromEntries(Object.values(s.relationshipKinds??{}).filter(k=>kinds.has(k.id)).map(k=>[k.id,k])),
     groups:Object.fromEntries(Object.values(s.groups??{}).filter(g=>scopeIds.has(g.scopeId)).map(g=>[g.id,g]))},
     presentation:{views:Object.fromEntries(Object.values(document.presentation.views??{}).filter(v=>scopeIds.has(v.scopeId)).map(v=>[v.id,v]))}};
@@ -123,6 +125,7 @@ export function instantiateComposite(document:ArchitectureDocument,ownerId:strin
   const relationships={...document.semantic.relationships};
   for(const e of Object.values(s.relationships??{}))relationships[e.id]={...e,source:{...e.source,componentId:replace(e.source.componentId)},target:{...e.target,componentId:replace(e.target.componentId)}};
   return {...document,semantic:{...document.semantic,components,scopes,interfaces,relationships,definitions:[...pins.values()],
+    artifacts:{...document.semantic.artifacts,...Object.fromEntries(Object.values(s.artifacts??{}).map(a=>[a.id,remapArtifact(a,replace)]))},traceLinks:{...document.semantic.traceLinks,...Object.fromEntries(Object.values(s.traceLinks??{}).map(l=>[l.id,remapTraceLink(l,replace)]))},
     groups:{...document.semantic.groups,...s.groups},relationshipKinds:{...document.semantic.relationshipKinds,...s.relationshipKinds}},
     presentation:{...document.presentation,views:{...document.presentation.views,...copy.presentation.views}}};
 }

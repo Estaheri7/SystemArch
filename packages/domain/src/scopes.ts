@@ -1,3 +1,4 @@
+import { engineeringBlockers } from "./artifacts.js";
 import { z } from "zod";
 import { propertyReferences } from "./definitions.js";
 import { editFailure, editSuccess } from "./edit-result.js";
@@ -44,6 +45,7 @@ export function previewScopeDelete(document: ArchitectureDocument, id: string) {
   return {
     id, name: scope.name, isRoot: id === rootScopeId,
     components: entries(contained),
+    engineeringReferences: engineeringBlockers(document,[{kind:"scope",id},...Object.values(document.semantic.groups??{}).filter(g=>g.scopeId===id).map(g=>({kind:"group" as const,id:g.id}))]),
     references: entries(references),
     groups: entries(Object.values(document.semantic.groups??{}).filter(g=>g.scopeId===id)),
     views: entries(Object.values(document.presentation.views ?? {}).filter((view) => view.scopeId === id)),
@@ -83,7 +85,7 @@ export function reduceScope(document: ArchitectureDocument, command: ScopeComman
   const plan = previewScopeDelete(document, id);
   if (!plan) return editFailure("scope_not_found", "This scope no longer exists.");
   if (plan.isRoot) return editFailure("root_scope", "The root scope cannot be deleted.");
-  if (plan.components.length || plan.references.length) {
+  if (plan.components.length || plan.references.length || plan.engineeringReferences.length) {
     return editFailure("scope_referenced", "Empty the scope and repair its references before deleting it.");
   }
   const remainingScopes = { ...scopes };

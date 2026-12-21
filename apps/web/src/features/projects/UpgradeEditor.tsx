@@ -26,10 +26,11 @@ export function UpgradeEditor({component,commands,blocked}:{component:Component;
       <p>Removed or incompatible values: {JSON.stringify(plan.removed)}</p><p>Required inputs: {plan.missing.join(", ")||"None"}</p>
       <p>Removed ports: {plan.removedPorts.map(p=>p.name).join(", ")||"None"}</p><p>New ports: {plan.added.map(p=>p.label).join(", ")||"None"}</p>
       <p>Relationships to remove: {plan.removedEdges.map(e=>(e.label||e.kind)+" ("+e.id+")").join(", ")||"None"}</p>
+      {!!plan.engineeringReferences.length&&<><p>Repair engineering references before upgrading:</p><ul>{plan.engineeringReferences.map((ref,i)=><li key={i}>{ref}</li>)}</ul></>}
       {plan.mappings.length>0&&<p role="alert">Clear affected public mappings first.</p>}
       <label>Target configuration (JSON)<textarea rows={7} value={values} onChange={e=>setValues(e.target.value)}/></label>
       <label className={styles.checkbox}><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)}/>I approve the listed removals and target configuration.</label>
-      <button disabled={blocked||!confirm||plan.mappings.length>0||composite}>Apply to this instance</button>
+      <button disabled={blocked||!confirm||plan.mappings.length>0||!!plan.engineeringReferences.length||composite}>Apply to this instance</button>
       </form>}
       {preview&&!plan&&<p>Preview expired. Compare again.</p>}{error&&<p role="alert">{error}</p>}</>}
   </section>;

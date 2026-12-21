@@ -1,3 +1,4 @@
+import { engineeringBlockers } from "./artifacts.js";
 import { z } from "zod";
 import { entityIdSchema, nameSchema, maxComponents, memberIdsSchema, tagsSchema } from "./schema.js";
 import type { ArchitectureDocument } from "./schema.js";
@@ -35,6 +36,7 @@ export function reduceGroup(document:ArchitectureDocument,command:GroupCommand){
     }
     case "group.delete":{
       if(!group)return editFailure("group_not_found","Group no longer exists.");
+      if(engineeringBlockers(document,[{kind:"group",id}]).length)return editFailure("group_referenced","Remove engineering references before deleting this group.");
       delete groups[id];
       for(const view of Object.values(views))if(view.groupStateById?.[id]){
         const states={...view.groupStateById};delete states[id];views[view.id]={...view,groupStateById:states};

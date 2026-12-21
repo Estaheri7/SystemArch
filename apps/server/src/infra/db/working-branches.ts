@@ -172,7 +172,7 @@ export function workingBranches(db: Database.Database, resolve: Parameters<typeo
           scopeDeletionPreview(projectId, branchId, command.payload.id, current).fingerprint !== command.payload.previewFingerprint) {
         throw new ProjectProblem(409, "scope_preview_changed", "The scope deletion preview expired. Preview the scope again.");
       }
-      const result = reduceEdit(current.state, command, resolve, randomUUID);
+      const result = reduceEdit(current.state, command, resolve, randomUUID, now);
       if (!result.ok) throw new ProjectProblem(422, result.code, result.message);
       candidate = renderCandidate(result.document, false);
       const before = canonicalJson(current.state);

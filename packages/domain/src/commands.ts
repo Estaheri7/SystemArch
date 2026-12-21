@@ -1,3 +1,4 @@
+import { artifactPayloads, reduceArtifact, engineeringBlockers } from "./artifacts.js";
 import { upgradePayload,reduceUpgrade } from "./upgrade.js";
 import { groupPayloads, reduceGroup } from "./groups.js";
 import { reduceView, viewPayloads } from "./views.js";
@@ -48,6 +49,12 @@ export const branchCommandSchema = z.discriminatedUnion("kind", [
   z.strictObject({ ...envelope, kind: z.literal("group.delete"), payload: groupPayloads["group.delete"] }),
   z.strictObject({ ...envelope, kind: z.literal("group.collapse"), payload: groupPayloads["group.collapse"] }),
   z.strictObject({ ...envelope, kind: z.literal("component.tags"), payload: groupPayloads["component.tags"] }),
+  z.strictObject({ ...envelope, kind: z.literal("artifact.create"), payload: artifactPayloads["artifact.create"] }),
+  z.strictObject({ ...envelope, kind: z.literal("artifact.update"), payload: artifactPayloads["artifact.update"] }),
+  z.strictObject({ ...envelope, kind: z.literal("artifact.delete"), payload: artifactPayloads["artifact.delete"] }),
+  z.strictObject({ ...envelope, kind: z.literal("trace.create"), payload: artifactPayloads["trace.create"] }),
+  z.strictObject({ ...envelope, kind: z.literal("trace.update"), payload: artifactPayloads["trace.update"] }),
+  z.strictObject({ ...envelope, kind: z.literal("trace.delete"), payload: artifactPayloads["trace.delete"] }),
   z.strictObject({ ...envelope, kind: z.literal("undo"), payload: z.strictObject({}) }),
   z.strictObject({ ...envelope, kind: z.literal("redo"), payload: z.strictObject({}) }),
 ]);
@@ -87,9 +94,16 @@ const editReducers: EditReducers = {
 };
 
 export function reduceEdit(document: ArchitectureDocument, command: EditCommand,
-  resolve: Parameters<typeof reduceStructural>[2], newId: () => string,
+  resolve: Parameters<typeof reduceStructural>[2], newId: () => string, now:number,
 ): EditResult {
   switch (command.kind) {
+    case "artifact.create":
+    case "artifact.update":
+    case "artifact.delete":
+    case "trace.create":
+    case "trace.update":
+    case "trace.delete":
+      return reduceArtifact(document,command,now);
     case "component.upgrade": return command.payload.previewVersion===command.expectedWorkingVersion?reduceUpgrade(document,command.payload,resolve,newId):{ok:false,code:"upgrade_preview_changed",message:"Preview the current branch again."};
     case "group.create":
     case "group.update":
@@ -125,7 +139,8 @@ export function reduceEdit(document: ArchitectureDocument, command: EditCommand,
 export type DeleteDependency =
   | { kind: "root_scope" }
   | { kind: "containing_scope" | "scope_owner" | "scope_reference"; ref: EntityRef }
-  | { kind: "scope_view"; id: string };
+  | { kind: "scope_view"; id: string }
+  | { kind: "engineering_reference"; description:string };
 
 export function previewDelete(document: ArchitectureDocument, target: EntityRef) {
   const { rootScopeId, scopes, components } = document.semantic;
@@ -149,5 +164,6 @@ export function previewDelete(document: ArchitectureDocument, target: EntityRef)
       }
     }
   }
+  dependencies.push(...engineeringBlockers(document,[target]).map(description=>({kind:"engineering_reference" as const,description})));
   return { exists: true, dependencies };
 }

@@ -32,3 +32,7 @@ export type { EndpointPath } from "./boundaries.js";
 export { previewUpgrade } from "./upgrade.js";
 
 export { captureComposite,validateCompositeDefinition } from "./composites.js";
+
+export { artifactInputSchema,artifactSchema,traceRefSchema,traceLinkSchema,artifactStatuses,traceKinds } from "./artifact-schema.js";
+export type { Artifact,ArtifactInput,TraceRef,TraceLink } from "./artifact-schema.js";
+export { resolveTraceRef,traceRefs,traceRefLabel,relatedTraces,engineeringBlockers,sameTraceRef,artifactReferences } from "./artifacts.js";
