@@ -59,7 +59,8 @@ export function drawLink(container:Container,link:WorldLink,a:Point,b:Point,sele
   const center=vertices[Math.floor(vertices.length/2)]!, first=vertices[0]!;
   const labelPoint=vertices.length<=2?interpolate(first,end,.5):center;
   const label=new Text({text:link.label.length>30?link.label.slice(0,29)+"…":link.label,
-    style:{fontFamily:"Arial, sans-serif",fontSize:12,fill:color,stroke:{color:0x08121e,width:3}}});
+    style:{fontFamily:"Inter, Arial, sans-serif",fontSize:11,fontWeight:"600",fill:0xe8ecf2}});
   label.anchor.set(.5,1);label.position.set(labelPoint.x,labelPoint.y-4);
-  container.addChild(g,label);
+  const tag=new Container();const bg=new Graphics().roundRect(labelPoint.x-label.width/2-5,labelPoint.y-label.height-9,label.width+10,label.height+7,4).fill({color:0x181a1f,alpha:.95}).stroke({color,width:.7,alpha:.8});
+  tag.addChild(bg,label);container.addChild(g,tag);
 }

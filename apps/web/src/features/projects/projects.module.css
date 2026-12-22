@@ -703,3 +703,20 @@
 .engineeringRelated strong { font-weight:550; }
 .engineeringRelated small { font-size:11px; text-transform:capitalize; }
 .engineeringRelated>svg:first-child { color:var(--sa-violet); flex:none; }
+
+/* Canvas chrome is unobtrusive; camera actions stay reachable at all sizes. */
+.centerStage,.worldPanel,.worldPanel .worldCanvas,.worldPanel .worldFallback { background:var(--sa-canvas); }
+.worldSceneTitle { top:11px; left:13px; padding:6px 9px; border-color:var(--sa-line); background:#181a1fdd; font-size:12px; }
+.worldSceneTitle small { font-size:11px; }
+.worldCamera { left:50%; bottom:13px; transform:translateX(-50%); align-items:center; justify-content:center; padding:5px; gap:4px; background:#181a1ff2; border:1px solid var(--sa-line-strong); border-radius:9px; box-shadow:0 6px 16px #0005; }
+.workbenchPage .worldCamera button { display:inline-grid; place-items:center; min-width:33px; min-height:32px; border-color:transparent; background:transparent; }
+.workbenchPage .worldCamera button:not(:disabled):hover { background:var(--sa-hover); border-color:var(--sa-line-strong); }
+.worldPanel .minimap { background:var(--sa-bg); border-color:var(--sa-line-strong); }
+.worldPanel .minimap canvas { width:150px; }
+.worldBottom { background:var(--sa-bg); border-top:1px solid var(--sa-line); padding:7px 12px; }
+.worldPanel .edgeLegend { font-size:11px; }
+.canvasHelp { position:absolute; right:12px; top:12px; z-index:5; color:var(--sa-muted); max-width:min(310px,80%); }
+.canvasHelp summary { display:flex; align-items:center; gap:5px; cursor:pointer; padding:5px 8px; background:var(--sa-panel); border:1px solid var(--sa-line); border-radius:6px; list-style:none; font-size:11px; }
+.canvasHelp summary::-webkit-details-marker { display:none; }
+.canvasHelp>div { margin-top:5px; background:var(--sa-panel); border:1px solid var(--sa-line); border-radius:6px; padding:10px; font-size:12px; color:var(--sa-text); box-shadow:0 6px 18px #0005; }
+@media(max-width:620px) { .worldPanel .minimap canvas { width:85px; } .worldCamera { left:12px; transform:none; max-width:calc(100% - 112px); } }

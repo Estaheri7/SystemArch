@@ -1,6 +1,6 @@
 export const routeLegend = [
-  {label:"Calls / routes to", color:0x71c8ff, pattern:"solid"},
-  {label:"Publishes / consumes",color:0xf5b2ff, pattern:"dash"},
-  {label:"Reads / writes",color:0x9af5bb,pattern:"dot"},
-  {label:"Dependencies / other",color:0xffd18a,pattern:"dash-dot"},
+  {label:"Calls / routes to", color:0x60a5fa, pattern:"solid"},
+  {label:"Publishes / consumes",color:0xb6a3ff, pattern:"dash"},
+  {label:"Reads / writes",color:0x5eead4,pattern:"dot"},
+  {label:"Dependencies / other",color:0xfbbf77,pattern:"dash-dot"},
 ] as const;

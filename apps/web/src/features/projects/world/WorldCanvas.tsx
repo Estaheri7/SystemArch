@@ -1,3 +1,4 @@
+import { UiIcon } from "../../../components/UiIcon.js";
 import { nextWorldPosition } from "@systemarch/domain";
 import type { ArchitectureDocument, Component, WorldView, WorldPosition, Group } from "@systemarch/domain";
 import { useEffect, useRef, useState } from "react";
@@ -67,10 +68,10 @@ export function WorldCanvas({view,components,document,selectedId,select,enter,fa
         <h3>No placed components</h3><p>{build?"Choose a component in the catalog and place it on the grid, or clear filters.":"Switch to Build to place components, or clear filters."}</p>
       </div>}
       <div className={styles.worldCamera} role="group" aria-label="World camera">
-        <button type="button" disabled={status!=="ready"} onClick={()=>adapter.current?.fit()}>Fit world</button>
-        <button type="button" disabled={status!=="ready"||!fitIds.length} onClick={()=>adapter.current?.fit(fitIds)}>Fit selection</button>
-        <button type="button" aria-label="Zoom out" disabled={status!=="ready"} onClick={()=>adapter.current?.zoom(.8)}>−</button>
-        <button type="button" aria-label="Zoom in" disabled={status!=="ready"} onClick={()=>adapter.current?.zoom(1.25)}>+</button>
+        <button type="button" disabled={status!=="ready"} onClick={()=>adapter.current?.fit()} title="Fit world" aria-label="Fit world"><UiIcon name="fit" size={17}/></button>
+        <button type="button" disabled={status!=="ready"||!fitIds.length} onClick={()=>adapter.current?.fit(fitIds)} title="Fit selection" aria-label="Fit selection"><UiIcon name="cursor" size={17}/></button>
+        <button type="button" aria-label="Zoom out" disabled={status!=="ready"} onClick={()=>adapter.current?.zoom(.8)} title="Zoom out"><UiIcon name="minus" size={17}/></button>
+        <button type="button" aria-label="Zoom in" disabled={status!=="ready"} onClick={()=>adapter.current?.zoom(1.25)} title="Zoom in"><UiIcon name="plus" size={17}/></button>
       </div>
       {overlap&&<p className={styles.worldOverlap} role="status">Buildings share a tile. Visual overlap only.</p>}
       <div className={styles.minimap}><canvas ref={mini} width={176} height={112} aria-label="World overview and current viewport. Click to center; use camera buttons or keyboard as alternative."/><span>Overview</span></div>
@@ -84,7 +85,7 @@ export function WorldCanvas({view,components,document,selectedId,select,enter,fa
         <span style={{color:`#${entry.color.toString(16).padStart(6,"0")}`}} aria-hidden="true">{entry.pattern==="solid"?"━━▶":entry.pattern==="dot"?"···▶":"─ ─▶"}</span>{entry.label}</li>)}</ul>
       <label className={styles.checkbox}><input type="checkbox" checked={snap} disabled={!editable} onChange={e=>{setSnap(e.target.checked);localSet("systemarch.world.snap",e.target.checked);}}/>Snap to tiles</label>
     </div>
-    <div className={styles.worldInstructions}>Wheel: zoom · Space + drag: pan · {connection?"Click another component to connect":build?"Drag: move · Right-click: connect":"Click: inspect"} · Shift-click: select multiple · Double-click: enter interior · Esc: cancel</div>
+    <details className={styles.canvasHelp}><summary title="World keyboard shortcuts"><UiIcon name="help" size={16}/> Controls</summary><div>Wheel: zoom · Space + drag: pan · {connection?"Click another component to connect":build?"Drag: move · Right-click: connect":"Click: inspect"} · Shift-click: select multiple · Double-click: enter interior · Esc: cancel</div></details>
     {overlap&&status==="failed"&&<p className={styles.sceneNotice} role="status">Buildings share a tile. This is a visual overlap, not a model error.</p>}
   </section>;
 }

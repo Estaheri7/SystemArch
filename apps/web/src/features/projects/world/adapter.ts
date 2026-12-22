@@ -47,7 +47,7 @@ export class WorldAdapter {
   constructor(private host: HTMLElement,private mini:HTMLCanvasElement|null, private actions: Interaction, private fail: () => void) {}
   async mount() {
     try {
-      await this.app.init({ preference: ["webgl"], width: 1, height: 1, background: 0x425d6a,
+      await this.app.init({ preference: ["webgl"], width: 1, height: 1, background: 0x121419,
         antialias: true, resolution: Math.min(devicePixelRatio || 1, 2), autoDensity: true, autoStart: false });
       this.ready = true;
       if (this.disposed) { this.cleanup(); return; }
@@ -102,16 +102,16 @@ export class WorldAdapter {
       if (node?.key !== key) {
         node?.container.destroy({children:true});
         const container = new Container();
-        const outline = new Graphics().poly([0,-26,51,0,0,26,-51,0]).stroke({width:3,color:0x9fffe9});
+        const outline = new Graphics().poly([0,-29,52,0,0,29,-52,0]).stroke({width:7,color:0x5eead4,alpha:.16}).poly([0,-26,48,0,0,26,-48,0]).stroke({width:2.4,color:0x5eead4});
         const label = new Text({text:o.name.length > 23 ? o.name.slice(0,22)+"…" : o.name,
-          style:{fontFamily:"Arial, sans-serif",fontSize:12,fill:0xffffff,stroke:{color:0x08121e,width:3}}});
+          style:{fontFamily:"Inter, Arial, sans-serif",fontSize:12,fontWeight:"600",fill:0xe8ecf2}});
         label.anchor.set(.5,0); label.position.set(0,27);
         const labelWidth=Math.max(50,label.width+15);
         const badge=new Graphics().roundRect(-labelWidth/2,24,labelWidth,21,5)
-          .fill({color:0x253e4a,alpha:.96}).stroke({color:0xabc8cd,width:.75});
+          .fill({color:0x181a1f,alpha:.96}).stroke({color:0x424a56,width:.75});
         const detail=new Text({text:o.category,style:{fontSize:10,fill:0xc2dcf7,stroke:{color:0x08121e,width:3}}});
         detail.anchor.set(.5,0); detail.position.set(0,43);
-        container.addChild(outline, building(o.category,o.position.rotation), badge,label,detail);
+        container.addChild(outline, building(o.category,o.position.rotation,o.name), badge,label,detail);
         let marker:Text|undefined;
         if(o.interior){
           marker=new Text({text:`↳ ${o.publicPorts} public${o.unmapped?" · "+o.unmapped+" unmapped":""}`,style:{fontSize:10,fill:0xffe6a1,stroke:{color:0x08121e,width:3}}});
@@ -165,11 +165,13 @@ export class WorldAdapter {
     const scale=Math.min((canvas.width-12)/(right-left),(canvas.height-12)/(bottom-top));
     const mx=(canvas.width-(right-left)*scale)/2-left*scale,my=(canvas.height-(bottom-top)*scale)/2-top*scale;
     this.miniBounds={x:mx,y:my,scale};
-    ctx.clearRect(0,0,canvas.width,canvas.height);ctx.fillStyle="#101e30";ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.clearRect(0,0,canvas.width,canvas.height);ctx.fillStyle="#101114";ctx.fillRect(0,0,canvas.width,canvas.height);
+    const map=new Map(ps.map(p=>[p.id,p]));
+    for(const l of this.scene.links){const a=map.get(l.source),b=map.get(l.target);if(!a||!b)continue;ctx.strokeStyle="#52637a";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(mx+a.x*scale,my+a.y*scale);ctx.lineTo(mx+b.x*scale,my+b.y*scale);ctx.stroke();}
     for(const p of ps){ctx.fillStyle=p.id===this.scene.selectedId||this.scene.multi.includes(p.id)?"#a0ffdd":"#6495c3";
       ctx.fillRect(mx+p.x*scale-2,my+p.y*scale-2,4,4);}
     const {x,y,zoom}=this.camera;
-    ctx.strokeStyle="#fce2a4";ctx.lineWidth=1.5;ctx.strokeRect(mx-x/zoom*scale,my-y/zoom*scale,this.width/zoom*scale,this.height/zoom*scale);
+    ctx.strokeStyle="#83909f";ctx.lineWidth=1.5;ctx.strokeRect(mx-x/zoom*scale,my-y/zoom*scale,this.width/zoom*scale,this.height/zoom*scale);
   }
   private miniClick=(event:MouseEvent)=>{
     const c=this.mini,b=this.miniBounds;if(!c||!b)return;const rect=c.getBoundingClientRect();
@@ -180,7 +182,7 @@ export class WorldAdapter {
   private syncGhost(){
     for(const child of this.ghost.removeChildren())child.destroy({children:true});
     if(!this.scene.placement||!this.ghostPoint)return;
-    const g=building(this.scene.placement.category);g.alpha=.48;const p=project(this.ghostPoint);
+    const g=building(this.scene.placement.category,0,this.scene.placement.name);g.alpha=.48;const p=project(this.ghostPoint);
     g.position.set(p.x,p.y);this.ghost.addChild(g);
   }
   private hit(p:Point){const s=toScene(p,this.camera);return this.sorted().reverse().find(o=>{const q=project(o.position);return Math.abs(s.x-q.x)<=48&&s.y>=q.y-95&&s.y<=q.y+25;});}
@@ -211,10 +213,10 @@ export class WorldAdapter {
     const p=project({x:x0,y:y0}), q=project({x:x1,y:y0}),r=project({x:x1,y:y1}),s=project({x:x0,y:y1});
     const thickness=14;
     this.platform.clear();
-    this.platform.poly([p.x+8,p.y+18,q.x+8,q.y+18,r.x+8,r.y+28,s.x+8,s.y+28]).fill({color:0x172b36,alpha:.40});
-    this.platform.poly([s.x,s.y,r.x,r.y,r.x,r.y+thickness,s.x,s.y+thickness]).fill(0x4f6975).stroke({color:0x354f5b,width:1});
-    this.platform.poly([q.x,q.y,r.x,r.y,r.x,r.y+thickness,q.x,q.y+thickness]).fill(0x395663).stroke({color:0x304c58,width:1});
-    this.platform.poly([p.x,p.y,q.x,q.y,r.x,r.y,s.x,s.y]).fill(0x829ca5).stroke({color:0xc2d5da,width:1.5/zoom});
+    this.platform.poly([p.x+8,p.y+18,q.x+8,q.y+18,r.x+8,r.y+28,s.x+8,s.y+28]).fill({color:0x07080b,alpha:.40});
+    this.platform.poly([s.x,s.y,r.x,r.y,r.x,r.y+thickness,s.x,s.y+thickness]).fill(0x20242d).stroke({color:0x353c47,width:1});
+    this.platform.poly([q.x,q.y,r.x,r.y,r.x,r.y+thickness,q.x,q.y+thickness]).fill(0x171b23).stroke({color:0x2b3038,width:1});
+    this.platform.poly([p.x,p.y,q.x,q.y,r.x,r.y,s.x,s.y]).fill(0x252a32).stroke({color:0x4d5663,width:1.5/zoom});
     this.tileGrid.clear();
     // Limit grid generation to the visible area, including at extreme zoom or spread.
     for(let i=Math.max(x0,Math.floor(a)-.5);i<=Math.min(x1,b);i++){
@@ -225,7 +227,7 @@ export class WorldAdapter {
       const u=project({x:Math.max(x0,a),y:i}),v=project({x:Math.min(x1,b),y:i});
       if(a<=x1&&b>=x0)this.tileGrid.moveTo(u.x,u.y).lineTo(v.x,v.y);
     }
-    this.tileGrid.stroke({width:.9/zoom,color:0xbbcfd4,alpha:.6});
+    this.tileGrid.stroke({width:.9/zoom,color:0x59616e,alpha:.42});
   }
   fit(ids?: string[]) {
     const bounds=this.bounds(ids);
@@ -237,7 +239,7 @@ export class WorldAdapter {
       minX=Math.min(minX,s.x-18);maxX=Math.max(maxX,q.x+18);
       minY=Math.min(minY,p.y-18);maxY=Math.max(maxY,r.y+28);
     }
-    const zoom = clampZoom(Math.min(1.25, (this.width-24)/(maxX-minX), (this.height-24)/(maxY-minY)));
+    const zoom = clampZoom(Math.min(1.6, (this.width-44)/(maxX-minX), (this.height-72)/(maxY-minY)));
     this.camera = {zoom,x:this.width/2-(minX+maxX)/2*zoom,y:this.height/2-(minY+maxY)/2*zoom};
     this.invalidate();
   }
@@ -259,7 +261,7 @@ export class WorldAdapter {
     this.grid.clear();
     for(let i=a;i<=b;i++){ const p=project({x:i,y:c}), q=project({x:i,y:d}); this.grid.moveTo(p.x,p.y).lineTo(q.x,q.y); }
     for(let i=c;i<=d;i++){ const p=project({x:a,y:i}), q=project({x:b,y:i}); this.grid.moveTo(p.x,p.y).lineTo(q.x,q.y); }
-    this.grid.stroke({width:1/zoom,color:0x75909c,alpha:.21});
+    this.grid.stroke({width:1/zoom,color:0x424a56,alpha:.11});
     this.drawFoundation(a,b,c,d,zoom);
     for(const node of this.nodes.values()) {
       const p=node.container.position;
