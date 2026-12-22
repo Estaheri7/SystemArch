@@ -37,6 +37,7 @@ const paths = {
   fit: "M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6",
   plus: "M12 5v14M5 12h14",
   minus: "M5 12h14",
+  trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
   arrowUp: "m5 11 7-7 7 7M12 4v16",
   undo: "M9 4 3 10l6 6M3 10h12a6 6 0 0 1 6 6v4",
   redo: "m15 4 6 6-6 6m6-6H9a6 6 0 0 0-6 6v4",

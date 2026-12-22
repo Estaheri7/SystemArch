@@ -9,7 +9,7 @@ import type { Edge, EdgeProps, Node, XYPosition, NodeProps, ReactFlowInstance, O
 import "@xyflow/react/dist/style.css";
 import { completeViewLayout, componentBlockers, nextStructuralPosition, propertyMatches, propertyValueSchema, scopePath } from "@systemarch/domain";
 import type { ArchitectureDocument, Component, Definition, Property, PropertyValue, PropertyValues, Relationship, StructuralView, View } from "@systemarch/domain";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { PortEditor } from "./PortEditor.js";
 import { RelationshipEditor, relationshipName } from "./RelationshipEditor.js";
@@ -58,6 +58,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
   const [trail, setTrail] = useState<string[]>([]);
   const [viewChoices, setViewChoices] = useState<Record<string, string | null>>({});
   const [selection, setSelection] = useState<Record<string, string>>({});
+  const [deleteTargetId, setDeleteTargetId] = useState<string>();
   const [edgeSelection, setEdgeSelection] = useState<Record<string, string>>({});
   // Undo or deletion can remove the open scope. Fall back to its nearest surviving ancestor.
   const scopeId = trail.findLast((id) => Object.hasOwn(scopes, id)) ?? rootScopeId;
@@ -74,6 +75,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     (status.kind === "error" && status.retryable);
   const components = useMemo(()=>Object.values(document.semantic.components).filter(entry=>entry.scopeId===scopeId),[document.semantic.components,scopeId]);
   const selected = components.find(({ id }) => id === selectedId);
+  const deleteTarget = deleteTargetId ? document.semantic.components[deleteTargetId] : undefined;
   const definition = document.semantic.definitions?.find(({ definition: entry }) =>
     entry.id === selected?.definitionRef.definitionId && entry.version === selected?.definitionRef.version)?.definition;
   const groups=useMemo(()=>Object.values(document.semantic.groups??{}).filter(g=>g.scopeId===scopeId),[document.semantic.groups,scopeId]);
@@ -192,6 +194,9 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
   const canvasActions=<>
     <button type="button" title="Select" aria-label="Select" aria-pressed={!activeConnection} onClick={()=>{setPlacement(undefined);setConnection(undefined);setRightPanel("component");}}><UiIcon name="cursor" size={17}/></button>
     <button type="button" title="Connect" aria-label="Connect" aria-pressed={!!activeConnection} disabled={blocked||!view||visible.length===0} onClick={()=>{if(activeConnection){setConnection(undefined);return;}if(selected&&visible.some(c=>c.id===selected.id))beginConnection(selected.id);else {setPlacement(undefined);selectEdge("new");}}}><UiIcon name="link" size={17}/></button>
+    <button type="button" title="Delete selected component" aria-label="Delete selected component"
+      disabled={blocked || rightPanel !== "component" || !visible.some(({ id }) => id === selectedId)}
+      onClick={() => setDeleteTargetId(selectedId)}><UiIcon name="trash" size={16}/></button>
     <span className={styles.toolDivider} aria-hidden="true"/>
     <button type="button" title="Enter component" aria-label="Enter component" disabled={!selectedInterior} onClick={()=>selectedInterior&&enter(selectedInterior.id)}><UiIcon name="box" size={16}/></button>
     <button type="button" title="Parent scope" aria-label="Parent scope" disabled={!parentScope} onClick={()=>parentScope&&enter(parentScope)}><UiIcon name="arrowUp" size={16}/></button>
@@ -294,7 +299,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
         <div className={styles.railScroll} hidden={rightCollapsed}>
           <div hidden={rightPanel!=="component"}>
             <InteriorBoundary document={document} scopeId={scopeId} select={select}/>
-            {selected ? <ComponentInspector key={selected.id} component={selected} definition={definition} view={view} commands={commands} blocked={blocked} enter={enter} portFocus={portFocus} openArtifact={id=>openEngineering({id})} showConnections={()=>setRightPanel("links")} onCatalogSaved={()=>{setCatalogRevision(n=>n+1);setLeftPanel("catalog");}}/>
+            {selected ? <ComponentInspector key={selected.id} component={selected} definition={definition} view={view} commands={commands} blocked={blocked} enter={enter} portFocus={portFocus} openArtifact={id=>openEngineering({id})} showConnections={()=>setRightPanel("links")} onDelete={()=>setDeleteTargetId(selected.id)} onCatalogSaved={()=>{setCatalogRevision(n=>n+1);setLeftPanel("catalog");}}/>
               :<div className={styles.inspectorEmpty}><span aria-hidden="true">◈</span><h3>No component selected</h3><p>Select a building on the canvas or a component in Navigator to inspect its properties, ports and layout.</p></div>}
           </div>
           <div hidden={rightPanel!=="links"}>
@@ -309,6 +314,11 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
         </div>
       </aside>
       <div className={styles.statusBar}><span>{components.length} components · {connections} relationships</span><span>{view?.name??"No active view"} · {mode==="explore"?"Read-only":"Build"}</span><span>Working v{working.workingVersion}</span></div>
+      {deleteTarget && <ComponentDeleteDialog key={deleteTarget.id} component={deleteTarget} document={document}
+        blocked={blocked} close={() => setDeleteTargetId(undefined)} confirm={() => {
+          setDeleteTargetId(undefined);
+          void dispatch({ kind: "component.delete", payload: { id: deleteTarget.id } });
+        }} />}
       {engineering&&<EngineeringWorkspace key={engineering.id??engineering.owner?.id??"all"} focus={engineering} commands={commands} blocked={blocked} mode={mode} setMode={setMode} scopeId={scopeId} close={()=>setEngineering(undefined)} navigate={navigateEngineering}/>}
     </div>
   );
@@ -591,20 +601,18 @@ function parseValue(property: Property, text: string): PropertyValue | undefined
   }
 }
 
-function ComponentInspector({ component, definition, view, commands, blocked, enter,onCatalogSaved,portFocus,openArtifact,showConnections }: {
+function ComponentInspector({ component, definition, view, commands, blocked, enter,onCatalogSaved,portFocus,openArtifact,showConnections,onDelete }: {
   component: Component; definition?: Definition; view?: View; commands: Commands; blocked: boolean;
-  enter: (id: string) => void; onCatalogSaved:()=>void; portFocus?:{id:string;request:number}; openArtifact:(id:string)=>void;showConnections:()=>void;
+  enter: (id: string) => void; onCatalogSaved:()=>void; portFocus?:{id:string;request:number}; openArtifact:(id:string)=>void;showConnections:()=>void; onDelete: () => void;
 }) {
   const [draftName, setDraftName] = useState<string>();
   const [draftValues, setDraftValues] = useState<Record<string, string>>({});
-  const [preview, setPreview] = useState(false);
   const [error, setError] = useState("");
   const properties = definition?.properties ?? [];
   const name = draftName ?? component.name;
   const portDetails=useRef<HTMLDetailsElement>(null);
   useEffect(()=>{if(portFocus&&portDetails.current)portDetails.current.open=true;},[portFocus]);
   const related=Object.values(commands.working.state.semantic.relationships??{}).filter(e=>e.source.componentId===component.id||e.target.componentId===component.id);
-  const blockers = componentBlockers(commands.working.state, component.id);
   const ports = Object.values(commands.working.state.semantic.interfaces ?? {})
     .filter((entry) => entry.ownerComponentId === component.id);
 
@@ -618,6 +626,7 @@ function ComponentInspector({ component, definition, view, commands, blocked, en
   return (
     <section aria-label="Component inspector">
       <div className={styles.inspectorTitle}><span className={styles.componentIcon} data-category={definition?.category}><UiIcon name={componentIcon(definition?.category??"Structure",definition?.name)} size={27}/></span><div><h3>{component.name}</h3><small>{definition?.category??"Component"} · {definition?.name??"Unknown definition"}</small></div></div>
+      <button className={styles.dangerAction} type="button" disabled={blocked} onClick={onDelete}>Delete component…</button>
       {definition?.description&&<p className={styles.definitionDescription}>{definition.description}</p>}
       <form className={styles.scopeForm} onSubmit={async (event) => {
         event.preventDefault();
@@ -677,20 +686,39 @@ function ComponentInspector({ component, definition, view, commands, blocked, en
         <UpgradeEditor component={component} commands={commands} blocked={blocked}/>
         <TagsEditor key={JSON.stringify(component.tags??[])} component={component} commands={commands} blocked={blocked}/>
       </details>
-      <button className={styles.dangerAction} type="button" disabled={blocked} onClick={() => setPreview(!preview)}>
-        {preview ? "Cancel delete" : "Preview delete"}
-      </button>
-      {preview && <section aria-label="Delete preview">
-        {blockers.length > 0 ? <ul>{blockers.map((blocker, index) => <li key={index}>{blocker}</li>)}</ul> :
-          <p>Delete {component.name}, its {ports.length} interfaces, placements, and group memberships? Group annotations remain. Undo can restore them.</p>}
-        <button type="button" disabled={blocked || blockers.length > 0} onClick={() => {
-          void commands.dispatch({ kind: "component.delete", payload: { id: component.id } });
-        }}>Confirm delete</button>
-      </section>}
+
     </section>
   );
 }
 
+
+function ComponentDeleteDialog({ component, document, blocked, close, confirm }: {
+  component: Component; document: ArchitectureDocument; blocked: boolean; close: () => void; confirm: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const blockers = componentBlockers(document, component.id);
+
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
+
+  return <dialog ref={dialog} className={styles.componentDeleteDialog} aria-labelledby={titleId}
+    onCancel={(event) => { event.preventDefault(); close(); }}>
+    <h3 id={titleId}>Delete {component.name}?</h3>
+    {blockers.length > 0 ? <>
+      <p>Resolve these references before deleting the component.</p>
+      <ul>{blockers.map((blocker, index) => <li key={index}>{blocker}</li>)}</ul>
+    </> : <p>This removes the component, its ports, placements, and group memberships. You can undo this deletion.</p>}
+    <div className={styles.editorActions}>
+      <button type="button" onClick={close}>Cancel</button>
+      <button className={styles.dangerAction} type="button" disabled={blocked || blockers.length > 0}
+        onClick={confirm}>Delete component</button>
+    </div>
+  </dialog>;
+}
 
 function PositionEditor({ componentId, view, commands, blocked }: {
   componentId: string; view: StructuralView; commands: Commands; blocked: boolean;

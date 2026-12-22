@@ -695,6 +695,19 @@
 .workbenchPage .inspectorLink { display:flex; align-items:center; gap:7px; border:0; border-top:1px solid var(--sa-line); background:transparent; border-radius:0; width:100%; min-height:41px; padding:9px 0; font-weight:550; }
 .inspectorLink svg:last-child { margin-left:auto; }
 .workbenchPage .dangerAction { color:var(--sa-danger); border-color:#593f46; margin-top:8px; }
+.componentDeleteDialog {
+  width:min(440px, calc(100% - 32px));
+  padding:20px;
+  color:var(--sa-text);
+  background:var(--sa-panel);
+  border:1px solid var(--sa-line-strong);
+  border-radius:9px;
+  overflow-wrap:anywhere;
+}
+.componentDeleteDialog::backdrop { background:#0009; }
+.componentDeleteDialog h3 { margin:0; }
+.componentDeleteDialog .editorActions { justify-content:flex-end; align-items:center; }
+.workbenchPage .componentDeleteDialog .dangerAction { margin-top:0; }
 .relatedPanel { margin-top:16px; border-top:1px solid var(--sa-line); padding-top:9px; }
 .relatedPanel h3 { display:flex; gap:7px; align-items:center; margin:4px 0 10px; font-size:13px; }
 .relatedPanel p { color:var(--sa-muted); }
