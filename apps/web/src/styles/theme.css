@@ -1,0 +1,29 @@
+/* SystemArch design tokens. All application styling is local/offline. */
+:root {
+  color-scheme: dark;
+  font-family: Inter, Geist, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --sa-bg: #101114;
+  --sa-canvas: #121419;
+  --sa-panel: #181a1f;
+  --sa-raised: #20232a;
+  --sa-hover: #292e37;
+  --sa-line: #2b3038;
+  --sa-line-strong: #424a56;
+  --sa-text: #e8ecf2;
+  --sa-muted: #a1a8b5;
+  --sa-accent: #5eead4;
+  --sa-active: #163333;
+  --sa-blue: #60a5fa;
+  --sa-violet: #c4b5fd;
+  --sa-orange: #fbbf77;
+  --sa-success: #62d99b;
+  --sa-warning: #fbbf77;
+  --sa-danger: #fca5a5;
+  --sa-radius: 7px;
+  --sa-control: 34px;
+  accent-color: var(--sa-accent);
+}
+::selection { color: #101114; background: #5eead4; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; animation-duration: 0.01ms !important; }
+}
