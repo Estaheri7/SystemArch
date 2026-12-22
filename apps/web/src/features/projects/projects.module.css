@@ -865,3 +865,26 @@
 .engineeringBody { grid-template-columns:1fr; }
 .engineeringMasterDetail[data-expanded=true] .engineeringBody { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .engineeringBody>fieldset { grid-column:1/-1; }
+
+/* Adjustable dock widths; geometry stays in the renderer, not the domain model. */
+.leftRail,.rightRail { position:relative; }
+.railResize { position:absolute; top:0; bottom:0; width:7px; cursor:col-resize; z-index:6; touch-action:none; }
+.railResize[data-side=left] { right:-4px; }
+.railResize[data-side=right] { left:-4px; }
+.railResize:hover,.railResize:focus-visible { background:#5eead455; }
+@media(min-width:941px) {
+  .workbenchGrid { grid-template-columns:clamp(200px,var(--left-rail,264px),32vw) minmax(0,1fr) clamp(220px,var(--right-rail,320px),34vw); }
+  .workbenchGrid[data-left-collapsed=true] { grid-template-columns:48px minmax(0,1fr) clamp(220px,var(--right-rail,320px),34vw); }
+  .workbenchGrid[data-right-collapsed=true] { grid-template-columns:clamp(200px,var(--left-rail,264px),32vw) minmax(0,1fr) 48px; }
+  .workbenchGrid[data-left-collapsed=true][data-right-collapsed=true] { grid-template-columns:48px minmax(0,1fr) 48px; }
+}
+@media(max-width:940px) { .railResize { display:none; } }
+/* Keep full-screen editor and all scroll surfaces usable at smaller desktop widths. */
+.workbenchPage .railScroll { scrollbar-color:#424a56 transparent; }
+.workbenchPage button:disabled svg { opacity:.65; }
+.workbenchPage [role=alert] { color:#fca5a5; }
+.workbenchPage .sceneNotice { background:#252930; color:var(--sa-text); }
+.workbenchPage .commandError { background:#34252b; color:#fca5a5; }
+.workbenchPage .sceneHeader .breadcrumb button { color:var(--sa-text); }
+.workbenchPage :is(.worldPlacement,.viewsMenu,.quickConnect) { border-color:var(--sa-line-strong); }
+@media(max-width:1100px) { .worldCamera { max-width:calc(100% - 14px); gap:1px; } .workbenchPage .worldCamera button { min-width:28px; padding:4px; } }

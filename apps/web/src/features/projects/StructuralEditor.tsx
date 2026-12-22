@@ -10,7 +10,7 @@ import "@xyflow/react/dist/style.css";
 import { completeViewLayout, componentBlockers, nextStructuralPosition, propertyMatches, propertyValueSchema, scopePath } from "@systemarch/domain";
 import type { ArchitectureDocument, Component, Definition, Property, PropertyValue, PropertyValues, Relationship, StructuralView, View } from "@systemarch/domain";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { PortEditor } from "./PortEditor.js";
 import { RelationshipEditor, relationshipName } from "./RelationshipEditor.js";
 import { QuickConnect, connectionRelationship, defaultConnectionPort, oppositeDirection } from "./QuickConnect.js";
@@ -23,7 +23,7 @@ import type { useBranchCommands } from "./useBranchCommands.js";
 import styles from "./projects.module.css";
 
 type Commands = ReturnType<typeof useBranchCommands>;
-import { SearchAndFilters, GroupManager, BulkSelection, TagsEditor, visibleComponents, definitionOf, emptyFilters, loadFilters, localSet } from "./VisualManagement.js";
+import { SearchAndFilters, GroupManager, BulkSelection, TagsEditor, visibleComponents, definitionOf, emptyFilters, loadFilters, localGet, localSet } from "./VisualManagement.js";
 import type { Filters } from "./VisualManagement.js";
 import type { Group } from "@systemarch/domain";
 import { InteriorBoundary } from "./BoundaryEditor.js";
@@ -46,6 +46,10 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
   const [rightPanel,setRightPanel]=useState<"component"|"links"|"groups">("component");
   const [viewMenu,setViewMenu]=useState(false);
   const [leftCollapsed,setLeftCollapsed]=useState(false),[rightCollapsed,setRightCollapsed]=useState(false);
+  const validWidth=(value:unknown):value is number=>typeof value==="number"&&Number.isFinite(value)&&value>=200&&value<=440;
+  const [leftWidth,setLeftWidth]=useState(()=>localGet("systemarch.ui.leftWidth",264,validWidth)),[rightWidth,setRightWidth]=useState(()=>localGet("systemarch.ui.rightWidth",320,validWidth));
+  useEffect(()=>{localSet("systemarch.ui.leftWidth",leftWidth);},[leftWidth]);
+  useEffect(()=>{localSet("systemarch.ui.rightWidth",rightWidth);},[rightWidth]);
   useEffect(()=>{if(mode==="explore")setPlacement(undefined);},[mode]);
   const [filterChoices,setFilterChoices]=useState<Record<string,Filters>>({});
   const [revealed,setRevealed]=useState<{viewId:string;id:string}>();
@@ -113,7 +117,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
   const revealSearch=(c:Component)=>{
     const candidates=Object.values(document.presentation.views??{}).filter(v=>v.scopeId===c.scopeId);
     const target=candidates.find(v=>v.id===view?.id)??candidates.find(v=>v.kind===view?.kind)??candidates[0];
-    const key=target?.id??c.scopeId;enter(c.scopeId);setRightPanel("component");setSelection(prev=>({...prev,[c.scopeId]:c.id}));
+    const key=target?.id??c.scopeId;enter(c.scopeId);setRightCollapsed(false);setRightPanel("component");setSelection(prev=>({...prev,[c.scopeId]:c.id}));
     if(target)setViewChoices(prev=>({...prev,[c.scopeId]:target.id}));
     setFilterChoices(prev=>({...prev,[key]:emptyFilters}));localSet("systemarch.filters."+key,emptyFilters);
     setRevealed({viewId:key,id:c.id});setFocusRequest(n=>n+1);
@@ -167,7 +171,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
       case "component": {const c=s.components[ref.id];if(c)revealSearch(c);break;}
       case "interface": {const p=s.interfaces?.[ref.id],c=p&&s.components[p.ownerComponentId];if(c&&p){revealSearch(c);setPortFocus(prev=>({id:p.id,request:(prev?.request??0)+1}));}break;}
       case "relationship": {const e=s.relationships?.[ref.id],c=e&&s.components[e.source.componentId];if(c){revealSearch(c);setEdgeSelection(prev=>({...prev,[c.scopeId]:ref.id}));setRightPanel("links");}break;}
-      case "group": {const g=s.groups?.[ref.id];if(g){enter(g.scopeId);setRightPanel("groups");}break;}
+      case "group": {const g=s.groups?.[ref.id];if(g){enter(g.scopeId);setRightCollapsed(false);setRightPanel("groups");}break;}
       case "artifact":setEngineering({id:ref.id});break;
     }
   }
@@ -196,8 +200,9 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     <span className={styles.toolDivider} aria-hidden="true"/>
   </>;
   return (
-    <div className={styles.workbenchGrid} data-left-collapsed={leftCollapsed} data-right-collapsed={rightCollapsed} aria-label="Architecture workbench">
+    <div className={styles.workbenchGrid} style={{"--left-rail":leftWidth+"px","--right-rail":rightWidth+"px"} as CSSProperties} data-left-collapsed={leftCollapsed} data-right-collapsed={rightCollapsed} aria-label="Architecture workbench">
       <aside className={styles.leftRail} inert={!!engineering} aria-label="Catalog and navigation">
+        {!leftCollapsed&&<RailResize side="left" value={leftWidth} change={setLeftWidth}/>}
         <div className={styles.railHeading}><h2 hidden={leftCollapsed}>Workspace</h2><button className={styles.iconButton} type="button" title={leftCollapsed?"Expand catalog":"Collapse catalog"} aria-label={leftCollapsed?"Expand catalog":"Collapse catalog"} aria-expanded={!leftCollapsed} onClick={()=>setLeftCollapsed(v=>!v)}><UiIcon name="panel"/></button></div>
         <div className={styles.railTabs} hidden={leftCollapsed} role="group" aria-label="Left panel">
           <button type="button" aria-pressed={leftPanel==="catalog"} onClick={()=>setLeftPanel("catalog")}><UiIcon name="grid" size={15}/> Catalog</button>
@@ -219,7 +224,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
           <div hidden={leftPanel!=="navigator"}>
             <SearchAndFilters document={document} components={components} filters={filters} setFilters={changeFilters} reveal={revealSearch}/>
             <ScopeNavigator document={document} scopeId={scopeId} selectedId={selected?.id} enter={enter}
-              select={component=>{enter(component.scopeId);setRightPanel("component");setSelection(previous=>({...previous,[component.scopeId]:component.id}));}}/>
+              select={component=>{enter(component.scopeId);setRightCollapsed(false);setRightPanel("component");setSelection(previous=>({...previous,[component.scopeId]:component.id}));}}/>
             {scopeId!==rootScopeId&&<ScopeDeletion key={scopeId} scope={scope} commands={commands} blocked={blocked}/>}
           </div>
         </div>
@@ -279,6 +284,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
         {!view&&<div className={styles.sceneFooter}>{canvasActions}</div>}
       </section>
       <aside className={styles.rightRail} inert={!!engineering} aria-label="Architecture inspector">
+        {!rightCollapsed&&<RailResize side="right" value={rightWidth} change={setRightWidth}/>}
         <div className={styles.railHeading}><h2 hidden={rightCollapsed}>Inspector</h2><button className={styles.iconButton} type="button" title={rightCollapsed?"Expand inspector":"Collapse inspector"} aria-label={rightCollapsed?"Expand inspector":"Collapse inspector"} aria-expanded={!rightCollapsed} onClick={()=>setRightCollapsed(v=>!v)}><UiIcon name="panel"/></button></div>
         <div className={styles.railTabs} hidden={rightCollapsed} role="group" aria-label="Inspector tab">
           <button type="button" aria-pressed={rightPanel==="component"} onClick={()=>setRightPanel("component")}>Properties</button>
@@ -306,6 +312,17 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
       {engineering&&<EngineeringWorkspace key={engineering.id??engineering.owner?.id??"all"} focus={engineering} commands={commands} blocked={blocked} mode={mode} setMode={setMode} scopeId={scopeId} close={()=>setEngineering(undefined)} navigate={navigateEngineering}/>}
     </div>
   );
+}
+
+function RailResize({side,value,change}:{side:"left"|"right";value:number;change:(n:number)=>void}){
+  const gesture=useRef<{x:number;width:number}|undefined>(undefined);
+  const clamp=(n:number)=>Math.min(440,Math.max(200,n));
+  const direction=side==="left"?1:-1;
+  return <div className={styles.railResize} data-side={side} role="separator" aria-label={"Resize "+side+" panel"} aria-orientation="vertical" aria-valuemin={200} aria-valuemax={440} aria-valuenow={value} tabIndex={0}
+    onPointerDown={e=>{if(e.button!==0)return;e.preventDefault();gesture.current={x:e.clientX,width:value};e.currentTarget.setPointerCapture(e.pointerId);}}
+    onPointerMove={e=>{if(gesture.current&&e.currentTarget.hasPointerCapture(e.pointerId))change(clamp(Math.round(gesture.current.width+(e.clientX-gesture.current.x)*direction)));}}
+    onPointerUp={()=>{gesture.current=undefined;}} onPointerCancel={()=>{gesture.current=undefined;}} onLostPointerCapture={()=>{gesture.current=undefined;}}
+    onKeyDown={e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();change(clamp(value+(e.key==="ArrowLeft"?-10:10)*direction));}else if(e.key==="Home"||e.key==="End"){e.preventDefault();change(e.key==="Home"?200:440);}}}/>;
 }
 
 const edgeStyles = {

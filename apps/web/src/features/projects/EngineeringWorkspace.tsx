@@ -265,7 +265,13 @@ export function EngineeringWorkspace({commands,blocked,mode,setMode,focus,scopeI
     (!owner||(owner==="unowned"?!a.ownerRef:a.ownerRef&&keyOf(a.ownerRef)===owner))&&[a.id,a.title,a.description,...a.tags].join(" ").toLowerCase().includes(query.toLowerCase())).sort((a,b)=>a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
   const owners=[...new Map(all.flatMap(a=>a.ownerRef?[[keyOf(a.ownerRef),a.ownerRef] as const]:[])).values()];
   const report=page==="matrix"||page==="generated"||page==="coverage";
-  const open=(id:string)=>{const a=document.semantic.artifacts?.[id];if(a?.kind&&isKind(page)&&a.kind!==page||report&&a)setPage(a!.kind);else if(report)setPage("overview");setDraft(undefined);setSelected(id);};
+  const open=(id:string)=>{
+    const a=document.semantic.artifacts?.[id];
+    if(a&&(report||isKind(page)&&a.kind!==page)){
+      setPage(a.kind);setQuery("");setStatus("");setScope("");setOwner("");setFiltersOpen(false);
+    }else if(report)setPage("overview");
+    setDraft(undefined);setSelected(id);
+  };
   const go:Navigate=ref=>{const parent=parentArtifact(document,ref);if(parent)open(parent.id);else navigate(ref);};
   function choosePage(next:EngineeringPage){
     if(next===page)return;

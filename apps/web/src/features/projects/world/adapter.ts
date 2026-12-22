@@ -19,6 +19,7 @@ export class WorldAdapter {
   private app = new Application();
   private world = new Container();
   private grid = new Graphics();
+  private gridSize="";
   private platform = new Graphics();
   private tileGrid = new Graphics();
   private objects = new Container();
@@ -53,8 +54,8 @@ export class WorldAdapter {
       this.ready = true;
       if (this.disposed) { this.cleanup(); return; }
       this.host.appendChild(this.app.canvas);
-      this.app.stage.addChild(this.world);
-      this.world.addChild(this.grid,this.platform,this.tileGrid,this.groupLayer, this.routes, this.connectionWire, this.objects, this.ghost);
+      this.app.stage.addChild(this.grid,this.world);
+      this.world.addChild(this.platform,this.tileGrid,this.groupLayer, this.routes, this.connectionWire, this.objects, this.ghost);
       this.mini?.addEventListener("click", this.miniClick);
       const canvas = this.app.canvas;
       canvas.addEventListener("pointerdown", this.down);
@@ -260,10 +261,14 @@ export class WorldAdapter {
     const corners = [{x:0,y:0},{x:this.width,y:0},{x:0,y:this.height},{x:this.width,y:this.height}].map(p=>toTile(p,this.camera));
     const a = Math.floor(Math.min(...corners.map(p=>p.x)))-1, b = Math.ceil(Math.max(...corners.map(p=>p.x)))+1;
     const c = Math.floor(Math.min(...corners.map(p=>p.y)))-1, d = Math.ceil(Math.max(...corners.map(p=>p.y)))+1;
-    this.grid.clear();
-    for(let i=a;i<=b;i++){ const p=project({x:i,y:c}), q=project({x:i,y:d}); this.grid.moveTo(p.x,p.y).lineTo(q.x,q.y); }
-    for(let i=c;i<=d;i++){ const p=project({x:a,y:i}), q=project({x:b,y:i}); this.grid.moveTo(p.x,p.y).lineTo(q.x,q.y); }
-    this.grid.stroke({width:1/zoom,color:0x424a56,alpha:.11});
+    // A screen-space dotted texture is independent of the model and camera.
+    // Rebuild it only when the renderer size changes.
+    const gridKey=this.width+"x"+this.height;
+    if(gridKey!==this.gridSize){
+      this.gridSize=gridKey;this.grid.clear();
+      for(let gx=10;gx<this.width;gx+=19)for(let gy=10;gy<this.height;gy+=19)this.grid.circle(gx,gy,.7);
+      this.grid.fill({color:0x515969,alpha:.32});
+    }
     this.drawFoundation(a,b,c,d,zoom);
     for(const node of this.nodes.values()) {
       const p=node.container.position;
