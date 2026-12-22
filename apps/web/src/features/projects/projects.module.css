@@ -650,3 +650,32 @@
 @media(max-width:1250px) { .workbenchHeader { gap:8px; padding-inline:10px; } .branchPill { max-width:75px; } .workspaceSwitch button { min-width:90px; } .projectBrand { gap:6px; } .sceneHeader { flex-wrap:wrap; } }
 @media(max-width:940px) { .workbenchHeader { display:flex; height:auto; flex-wrap:wrap; padding:8px; } .workbenchGrid,.workbenchGrid[data-right-collapsed=true] { grid-template-columns:205px minmax(0,1fr); grid-template-rows:minmax(600px,75vh) auto auto; } .workbenchGrid[data-left-collapsed=true],.workbenchGrid[data-left-collapsed=true][data-right-collapsed=true] { grid-template-columns:48px minmax(0,1fr); } .rightRail { grid-column:1/-1; } .workbenchGrid[data-right-collapsed=true] .rightRail { min-height:44px; } }
 @media(max-width:620px) { .workbenchGrid,.workbenchGrid[data-left-collapsed=true],.workbenchGrid[data-right-collapsed=true] { display:flex; flex-direction:column; } .projectPill { max-width:40vw; } .workspaceSwitch { order:3; } .sceneHeader nav { flex-basis:100%; } .workbenchHeader .headerActions { flex-basis:auto; } .statusBar { order:5; } }
+
+/* Search-first component shelf. Full definition descriptions remain in expanded rows. */
+.catalogHeading { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; }
+.catalogHeading h2 { margin:0; font-size:16px; }
+.catalogSearchRow { display:flex; align-items:center; gap:7px; margin-bottom:12px; }
+.catalogSearch { position:relative; flex:1; min-width:0; margin:0; }
+.catalogSearch svg { position:absolute; left:9px; top:9px; color:var(--sa-muted); pointer-events:none; }
+.workbenchPage .catalogSearch input { padding-left:31px; font-size:12px; }
+.workbenchPage .filterToggle { position:relative; flex:none; display:grid; place-items:center; padding:6px; width:34px; }
+.filterDot { position:absolute; top:3px; right:3px; background:var(--sa-accent); border-radius:50%; width:5px;height:5px; }
+.catalogFilters { padding:9px; background:var(--sa-bg); border:1px solid var(--sa-line); border-radius:7px; }
+.catalogCategory h3 { margin:13px 0 5px; text-transform:none; letter-spacing:0; }
+.workbenchPage .catalogCategory h3 button { display:flex; gap:6px; justify-content:flex-start; align-items:center; width:100%; min-height:28px; padding:4px 1px; border:0; background:transparent; color:var(--sa-text); text-align:left; font-size:12px; font-weight:600; }
+.catalogCategory h3 button span { margin-left:auto; color:var(--sa-muted); font-weight:400; }
+.catalogItem { background:#1b1f25; border:1px solid var(--sa-line); margin-bottom:5px; border-radius:6px; }
+.workbenchPage .catalogCard { min-height:35px; padding:6px 9px; gap:10px; }
+.catalogCopy strong { font-size:12.5px; font-weight:550; color:var(--sa-text); white-space:normal; }
+.catalogDescription { color:var(--sa-muted); font-size:12px; }
+.componentIcon { color:#a1a8b5; display:inline-flex; align-items:center; justify-content:center; flex:none; }
+.componentIcon[data-category=Clients] { color:#60a5fa; }
+.componentIcon[data-category=Compute] { color:#69d8d1; }
+.componentIcon[data-category=Routing] { color:#c4b5fd; }
+.componentIcon[data-category=Data],.componentIcon[data-category="Data & AI"] { color:#60a5fa; }
+.componentIcon[data-category=Messaging] { color:#fbbf77; }
+.componentIcon[data-category=Storage] { color:#c4b5fd; }
+.componentIcon[data-category=Security] { color:#fca5a5; }
+.componentIcon[data-category=Observability] { color:#fbbf77; }
+.componentIcon[data-category=Delivery] { color:#93c5fd; }
+.catalogExpanded { padding:9px; border-top:1px solid var(--sa-line); }

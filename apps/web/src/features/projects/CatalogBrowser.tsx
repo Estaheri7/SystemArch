@@ -1,3 +1,4 @@
+import { UiIcon, componentIcon } from "../../components/UiIcon.js";
 import type { Catalog, Property, Definition } from "@systemarch/catalog";
 import { useEffect, useState } from "react";
 import { propertyValuesSchema,propertyMatches } from "@systemarch/domain";
@@ -21,6 +22,7 @@ export function CatalogBrowser({ onAdd, placementMode=false, editable=true, disa
   const [failure, setFailure] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
+  const [filterOpen,setFilterOpen]=useState(false),[folded,setFolded]=useState<Record<string,boolean>>({});
   const [kindFilter,setKindFilter]=useState(""),[capabilityFilter,setCapabilityFilter]=useState("");
   const capabilities=[...new Set((catalog??[]).flatMap(e=>e.definition.capabilities))].sort();
   const [selected, setSelected] = useState("");
@@ -52,28 +54,28 @@ export function CatalogBrowser({ onAdd, placementMode=false, editable=true, disa
 
   return (
     <section className={styles.catalogShelf} aria-labelledby="component-catalog">
-      <h2 id="component-catalog">Component catalog</h2>
-      <button className={styles.studioOpen} type="button" disabled={locked} onClick={()=>setStudio({})}>+ New definition</button>
+      <div className={styles.catalogHeading}><h2 id="component-catalog">Components</h2><button className={styles.iconButton} type="button" disabled={locked} title="New definition" aria-label="New definition" onClick={()=>setStudio({})}><UiIcon name="plus"/></button></div>
       {studio&&<DefinitionStudio disabled={locked} initial={studio.initial} versioning={studio.versioning} close={()=>setStudio(undefined)} saved={entry=>{setCatalog(prev=>[...(prev??[]).filter(e=>e.definition.id!==entry.definition.id||e.definition.version!==entry.definition.version),entry]);setSelected(entry.definition.id+"@"+entry.definition.version);setQuery("");setKindFilter("");setCapabilityFilter("");setStudio(undefined);}}/>}
       {failure ? (
         <><p role="alert">{failure}</p><button type="button" onClick={()=>{setFailure("");setAttempt(attempt+1);}}>Retry catalog</button></>
       ) : !catalog ? <p role="status">Loading catalog…</p> : (
         <>
-          <label className={styles.catalogSearch}>Search components<input type="search" placeholder="Service, gateway, database…" value={query} onChange={event=>setQuery(event.target.value)}/></label>
-          <div className={styles.catalogFilters}><label>Type<select value={kindFilter} onChange={e=>setKindFilter(e.target.value)}><option value="">All types</option><option value="generic">Generic</option><option value="technology">Technology</option><option value="composite">Composite</option></select></label>
+          <div className={styles.catalogSearchRow}><label className={styles.catalogSearch}><UiIcon name="search" size={16}/><input aria-label="Search components" type="search" placeholder="Search components…" value={query} onChange={event=>setQuery(event.target.value)}/></label><button type="button" className={styles.filterToggle} aria-label="Filter catalog" title="Filter catalog" aria-expanded={filterOpen} onClick={()=>setFilterOpen(v=>!v)}><UiIcon name="filter" size={16}/>{(kindFilter||capabilityFilter)&&<span className={styles.filterDot}/>}</button></div>
+          <div className={styles.catalogFilters} hidden={!filterOpen}><label>Type<select value={kindFilter} onChange={e=>setKindFilter(e.target.value)}><option value="">All types</option><option value="generic">Generic</option><option value="technology">Technology</option><option value="composite">Composite</option></select></label>
           <label>Capability<select value={capabilityFilter} onChange={e=>setCapabilityFilter(e.target.value)}><option value="">All capabilities</option>{capabilities.map(c=><option key={c} value={c}>{c.replaceAll("-"," ")}</option>)}</select></label></div>
           {!groups.size&&<p role="status">{catalog.length?"No definitions match your search.":"The catalog is empty."}</p>}
           <div className={styles.catalogCards}>
-            {[...groups.keys()].sort().map(category=><section key={category} className={styles.catalogCategory}>
-              <h3>{category}</h3>
-              {groups.get(category)?.map(entry=>{
+            {[...groups.keys()].sort((a,b)=>{const order=["Clients","Routing","Compute","Data","Messaging","Storage","Platform","Security","Delivery","Data & AI","Observability","Structure"];const rank=(x:string)=>order.includes(x)?order.indexOf(x):99;return rank(a)-rank(b)||a.localeCompare(b);}).map(category=><section key={category} className={styles.catalogCategory}>
+              <h3><button type="button" aria-expanded={!folded[category]||!!normalized} onClick={()=>setFolded(v=>({...v,[category]:!v[category]}))}><UiIcon name={folded[category]&&!normalized?"right":"chevron"} size={14}/>{category}<span>{groups.get(category)?.length}</span></button></h3>
+              {(!folded[category]||!!normalized)&&groups.get(category)?.map(entry=>{
                 const {definition}=entry,key=`${definition.id}@${definition.version}`,active=selected===key;
                 return <div key={key} className={styles.catalogItem} data-selected={active}>
                   <button className={styles.catalogCard} type="button" aria-pressed={active} onClick={()=>setSelected(active?"":key)}>
-                    <span className={styles.componentGlyph} data-category={definition.category} aria-hidden="true"><i/></span>
-                    <span className={styles.catalogCopy}><strong>{definition.name}</strong><small>{definition.kind==="composite"?"Composite system":definition.description}</small></span>
+                    <span className={styles.componentIcon} data-category={definition.category}><UiIcon name={componentIcon(definition.category,definition.name)} size={20}/></span>
+                    <span className={styles.catalogCopy}><strong>{definition.name}</strong></span>
                   </button>
                   {active&&<div className={styles.catalogExpanded}>
+                    <p className={styles.catalogDescription}>{definition.kind==="composite"?"Composite system":definition.description}</p>
                     <AddDefinition key={key} entry={entry} onAdd={onAdd} disabled={locked||!onAdd} placementMode={placementMode}/>
                     {definition.kind!=="composite"&&<div className={styles.editorActions}><button type="button" disabled={locked} onClick={()=>setStudio({initial:definition})}>Fork</button>{definition.provenance.source==="custom"&&<button type="button" disabled={locked} onClick={()=>setStudio({initial:definition,versioning:true})}>New version</button>}</div>}
                     <small>{definition.version}</small><details><summary>Definition details</summary>{details&&<DefinitionDetails entry={details}/>}</details>
