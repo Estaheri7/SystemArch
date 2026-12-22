@@ -153,7 +153,16 @@ function TraceEditor({document,id,commands,blocked,navigate}:{document:Architect
 
 function ArtifactEditor({initial,saved,commands,blocked,navigate,onSave,onDelete}:{initial:ArtifactInput;saved?:Artifact;commands:Commands;blocked:boolean;navigate:Navigate;onSave:(id:string)=>void;onDelete:()=>void}){
   const document=commands.working.state,[draft,setDraft]=useState(initial),[tags,setTags]=useState(initial.tags.join(", ")),[error,setError]=useState(""),[deleting,setDeleting]=useState(false);
+  const [tab,setTab]=useState<"details"|"traces"|"projection"|"verification">("details");
   const blockers=saved?engineeringBlockers(document,artifactDeleteRefs(saved)):[];
+  const refs=saved?[artifactRef(saved.id),...artifactChildren(saved).map(c=>c.ref)]:[];
+  const linked=new Map<string,TraceRef>();
+  const add=(ref:TraceRef)=>{if(!refs.some(r=>sameTraceRef(ref,r)))linked.set(keyOf(ref),ref);};
+  if(saved?.ownerRef)add(saved.ownerRef);
+  if(saved)for(const edge of artifactReferenceEdges(saved))add(edge.to);
+  for(const r of refs)for(const l of relatedTraces(document,r))add(sameTraceRef(l.from,r)?l.to:l.from);
+  const verifications=saved?.kind==="requirement"?Object.values(document.semantic.artifacts??{}).filter((a):a is Extract<Artifact,{kind:"verification"}>=>a.kind==="verification"&&a.body.requirements.some(r=>refs.some(ref=>sameTraceRef(ref,r)))):[];
+  const hasProjection=!!saved&&["deployment","flow","data-model"].includes(saved.kind);
   return <div className={styles.engineeringDetail}>
     <form className={styles.scopeForm} onSubmit={async e=>{
       e.preventDefault();if(blocked)return;setError("");
@@ -161,35 +170,62 @@ function ArtifactEditor({initial,saved,commands,blocked,navigate,onSave,onDelete
       if(!parsed.success){setError(parsed.error.issues.map(i=>i.path.join(".")+": "+i.message).join("; "));return;}
       if(await commands.dispatch({kind:saved?"artifact.update":"artifact.create",payload:parsed.data}))onSave(draft.id);
     }}>
-      <div className={styles.engineeringDetailHeading}><div><small>{saved?draft.kind:"New "+draft.kind}</small><h2>{saved?saved.title:"New artifact"}</h2></div>
-        <button className={styles.primaryAction} type="submit" disabled={blocked||!draft.title.trim()}>Save artifact</button></div>
-      <fieldset className={styles.engineeringFields} disabled={blocked}>
-        <div className={styles.engineeringTwo}><label>Title<input required maxLength={256} value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label>
-          <label>Status<select value={draft.status} onChange={e=>setDraft({...draft,status:e.target.value as Artifact["status"]})}>{artifactStatuses.map(s=><option key={s}>{s}</option>)}</select></label></div>
+      <div className={styles.engineeringDetailHeading}>
+        <div><small>{saved?<span title={saved.id}>{saved.id.slice(0,8)} · {singular[draft.kind]}</span>:"New "+singular[draft.kind]}</small><h2>{draft.title||"New "+singular[draft.kind]}</h2></div>
+        {tab==="details"&&<button className={styles.primaryAction} type="submit" disabled={blocked||!draft.title.trim()}>Save artifact</button>}
+      </div>
+      <div className={styles.detailTabs} role="group" aria-label="Artifact sections">
+        <button type="button" aria-pressed={tab==="details"} onClick={()=>setTab("details")}>Details</button>
+        <button type="button" disabled={!saved} aria-pressed={tab==="traces"} onClick={()=>setTab("traces")}>Trace links</button>
+        {hasProjection&&<button type="button" aria-pressed={tab==="projection"} onClick={()=>setTab("projection")}>Projection</button>}
+        {draft.kind==="requirement"&&<button type="button" disabled={!saved} aria-pressed={tab==="verification"} onClick={()=>setTab("verification")}>Verification</button>}
+      </div>
+      <fieldset className={styles.engineeringFields} hidden={tab!=="details"} disabled={blocked||tab!=="details"}>
+        <label>Title<input required maxLength={256} value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label>
+        <div className={styles.engineeringTwo}><label>Status<select value={draft.status} onChange={e=>setDraft({...draft,status:e.target.value as Artifact["status"]})}>{artifactStatuses.map(s=><option key={s}>{s}</option>)}</select></label>
+          {draft.kind==="requirement"&&<label>Priority<select value={draft.body.priority} onChange={e=>setDraft({...draft,body:{...draft.body,priority:e.target.value as typeof draft.body.priority}})}>{["low","medium","high","critical"].map(p=><option key={p}>{p}</option>)}</select></label>}</div>
         <label>Description<textarea rows={2} value={draft.description} onChange={e=>setDraft({...draft,description:e.target.value})}/></label>
-        <ReferencePicker document={document} label="Owner (optional)" allowArtifact={false} value={draft.ownerRef} change={ownerRef=>setDraft({...draft,ownerRef})}/>
-        <label>Tags (comma-separated)<input value={tags} onChange={e=>setTags(e.target.value)}/></label>
-        <label>Provenance note<textarea rows={2} value={draft.provenance.note??""} onChange={e=>setDraft({...draft,provenance:{source:"authored",note:e.target.value}})}/></label>
-        <ArtifactBodyEditor draft={draft} change={setDraft} disabled={blocked} document={document} projectId={commands.projectId}/>
+        <ArtifactBodyEditor draft={draft} change={setDraft} disabled={blocked||tab!=="details"} document={document} projectId={commands.projectId}/>
+        <details className={styles.editorDisclosure} open={!saved||undefined}><summary>Ownership and scope {draft.ownerRef?" · "+traceRefLabel(document,draft.ownerRef):""}</summary>
+          <ReferencePicker document={document} label="Owner (optional)" allowArtifact={false} value={draft.ownerRef} change={ownerRef=>setDraft({...draft,ownerRef})}/>
+        </details>
+        <details className={styles.editorDisclosure}><summary>Tags and provenance</summary>
+          <label>Tags (comma-separated)<input value={tags} onChange={e=>setTags(e.target.value)}/></label>
+          <label>Provenance note<textarea rows={2} value={draft.provenance.note??""} onChange={e=>setDraft({...draft,provenance:{source:"authored",note:e.target.value}})}/></label>
+        </details>
       </fieldset>
       {error&&<p role="alert">{error}</p>}
     </form>
     {saved&&<>
-      {saved.kind==="deployment"&&<DeploymentProjection artifact={saved} commands={commands} blocked={blocked}/>}
-      {saved.kind==="flow"&&<FlowProjection artifact={saved} commands={commands} blocked={blocked} navigate={navigate}/>}
-      {saved.kind==="data-model"&&<DataModelProjection artifact={saved} commands={commands} blocked={blocked}/>}
-      <section className={styles.engineeringSection}><h3>Identity and owner</h3><code>{saved.id}</code>
-        <p>Created {new Date(saved.createdAt).toLocaleString()} · Updated {new Date(saved.updatedAt).toLocaleString()}</p>
-        {saved.ownerRef&&<button type="button" onClick={()=>navigate(saved.ownerRef!)}>Open owner: {refDescription(document,saved.ownerRef)}</button>}
-      </section>
-      <TraceEditor document={document} id={saved.id} commands={commands} blocked={blocked} navigate={navigate}/>
-      <section className={styles.engineeringSection}>
-        <button type="button" disabled={blocked} onClick={()=>setDeleting(!deleting)}>Preview artifact deletion</button>
-        {deleting&&<><p>{blockers.length?"Remove or repair these references before deleting:":"Delete “"+saved.title+"”? This can be undone."}</p>
-          {!!blockers.length&&<ul>{blockers.map((b,i)=><li key={i}>{b}</li>)}</ul>}
-          <button type="button" disabled={blocked||!!blockers.length} onClick={async()=>{if(await commands.dispatch({kind:"artifact.delete",payload:{id:saved.id}}))onDelete();}}>Delete artifact</button>
-          <button type="button" onClick={()=>setDeleting(false)}>Cancel</button></>}
-      </section>
+      <div hidden={tab!=="details"}>
+        <section className={styles.linkedObjects}><h3>Linked objects</h3>
+          {!linked.size&&<p>No objects linked.</p>}
+          {[...linked.values()].map(ref=><button type="button" key={keyOf(ref)} onClick={()=>navigate(ref)}><UiIcon name={ref.kind==="component"?"server":ref.kind==="artifact"?"file":"link"} size={17}/><span>{traceRefLabel(document,ref)}<small>{ref.kind}</small></span><UiIcon name="right" size={14}/></button>)}
+          <button type="button" className={styles.addTraceAction} onClick={()=>setTab("traces")}><UiIcon name="plus" size={16}/> Add or edit trace links</button>
+        </section>
+        {saved.kind==="requirement"&&<section className={styles.linkedObjects}><h3>Verification</h3><button type="button" onClick={()=>setTab("verification")}><UiIcon name="shield" size={17}/><span>{verifications.length} verification definitions</span><small>Not evaluated</small><UiIcon name="right" size={14}/></button></section>}
+        <details className={styles.editorDisclosure}><summary>Identity and history</summary><code>{saved.id}</code>
+          <p>Created {new Date(saved.createdAt).toLocaleString()} · Updated {new Date(saved.updatedAt).toLocaleString()}</p>
+          {saved.ownerRef&&<button type="button" onClick={()=>navigate(saved.ownerRef!)}>Open owner: {refDescription(document,saved.ownerRef)}</button>}
+        </details>
+        <details className={styles.editorDisclosure}><summary>Delete artifact</summary>
+          <button type="button" className={styles.dangerAction} disabled={blocked} onClick={()=>setDeleting(!deleting)}>Preview artifact deletion</button>
+          {deleting&&<><p>{blockers.length?"Remove or repair these references before deleting:":"Delete “"+saved.title+"”? This can be undone."}</p>
+            {!!blockers.length&&<ul>{blockers.map((b,i)=><li key={i}>{b}</li>)}</ul>}
+            <button type="button" disabled={blocked||!!blockers.length} onClick={async()=>{if(await commands.dispatch({kind:"artifact.delete",payload:{id:saved.id}}))onDelete();}}>Delete artifact</button>
+            <button type="button" onClick={()=>setDeleting(false)}>Cancel</button></>}
+        </details>
+      </div>
+      <div hidden={tab!=="traces"}><TraceEditor document={document} id={saved.id} commands={commands} blocked={blocked} navigate={navigate}/></div>
+      {tab==="projection"&&<>
+        {saved.kind==="deployment"&&<DeploymentProjection artifact={saved} commands={commands} blocked={blocked}/>}
+        {saved.kind==="flow"&&<FlowProjection artifact={saved} commands={commands} blocked={blocked} navigate={navigate}/>}
+        {saved.kind==="data-model"&&<DataModelProjection artifact={saved} commands={commands} blocked={blocked}/>}
+      </>}
+      {tab==="verification"&&<section className={styles.linkedObjects}><h3>Verification definitions</h3><p>Definitions describe expected evidence. They are not executed here.</p>
+        {!verifications.length&&<p>No verification definitions reference this requirement.</p>}
+        {verifications.map(v=><button type="button" key={v.id} onClick={()=>navigate(artifactRef(v.id))}><UiIcon name="shield" size={17}/><span>{v.title}<small>{v.body.mode} · {v.body.readiness}</small></span><small>Not evaluated</small><UiIcon name="right" size={14}/></button>)}
+      </section>}
     </>}
   </div>;
 }

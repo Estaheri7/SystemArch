@@ -6,13 +6,12 @@ export function RequirementEditor({draft,change,disabled,document}:{draft:Requir
   const b=draft.body,update=(delta:Partial<Requirement["body"]>)=>change({...draft,body:{...b,...delta}});
   const edit=(id:string,delta:Partial<Requirement["body"]["criteria"][number]>)=>update({criteria:b.criteria.map(c=>c.id===id?{...c,...delta}:c)});
   return <div className={styles.engineeringSection}>
-    <h3>Requirement</h3><div className={styles.engineeringTwo}>
+    <h3>Requirement</h3><details className={styles.editorDisclosure}><summary>Classification and rationale</summary>
       <label>Category<select value={b.category} onChange={e=>update({category:e.target.value as typeof b.category,customCategory:e.target.value==="custom"?b.customCategory??"":undefined})}><option>functional</option><option>nonfunctional</option><option>custom</option></select></label>
-      <label>Priority<select value={b.priority} onChange={e=>update({priority:e.target.value as typeof b.priority})}>{["low","medium","high","critical"].map(p=><option key={p}>{p}</option>)}</select></label>
-    </div>
+
     {b.category==="custom"&&<label>Custom category<input value={b.customCategory??""} onChange={e=>update({customCategory:e.target.value})}/></label>}
     <label>Rationale<textarea value={b.rationale} onChange={e=>update({rationale:e.target.value})}/></label>
-    <label>Source<textarea value={b.source} onChange={e=>update({source:e.target.value})}/></label>
+    <label>Source<textarea value={b.source} onChange={e=>update({source:e.target.value})}/></label></details>
     <h3>Acceptance criteria</h3>
     {b.criteria.map((c,index)=>{
       const blockers=engineeringBlockers(document,[{kind:"criterion",id:c.id}]);

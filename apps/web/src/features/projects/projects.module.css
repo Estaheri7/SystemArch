@@ -802,3 +802,32 @@
 @media(max-width:1220px) { .engineeringMasterDetail { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(180px,1fr) minmax(240px,1.4fr); overflow:auto; } .engineeringMasterDetail[data-editing=false] { grid-template-rows:minmax(220px,2fr) minmax(130px,1fr); } .engineeringNav { padding-inline:7px; } }
 @media(max-width:800px) { .engineeringGrid { grid-template-columns:175px minmax(0,1fr); } .workbenchPage .engineeringNav nav button { font-size:12px; gap:7px; padding-inline:7px; } .engineeringContentHeader { padding-inline:12px; } .engineeringMasterDetail { padding-inline:12px; } }
 @media(max-width:620px) { .engineeringWorkspace { position:absolute; min-height:100vh; } .engineeringGrid { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); } .engineeringNav { max-height:195px; border-right:0; border-bottom:1px solid var(--sa-line); } .engineeringNav nav { flex-direction:row; flex-wrap:wrap; } .engineeringNav nav button { flex:1 0 135px; } .engineeringNavBottom { display:none; } .engineeringTitleRow { flex-wrap:wrap; } }
+
+/* Artifact detail editor: stable details/trace/verification tabs, progressive disclosure. */
+.engineeringDetail { padding:17px 18px; max-width:none; }
+.engineeringDetailHeading { align-items:flex-start; margin:0 0 7px; }
+.engineeringDetailHeading small { color:var(--sa-muted); text-transform:capitalize; }
+.engineeringDetailHeading h2 { font-size:23px; letter-spacing:-.4px; margin:5px 0 0; }
+.engineeringDetailHeading button { flex:none; }
+.detailTabs { display:flex; flex-wrap:wrap; gap:5px 12px; border-bottom:1px solid var(--sa-line); margin-bottom:12px; }
+.workbenchPage .detailTabs button { border:0; border-bottom:2px solid transparent; background:transparent; color:var(--sa-muted); padding:7px 3px; border-radius:0; font-size:13px; }
+.workbenchPage .detailTabs button[aria-pressed=true] { border-bottom-color:var(--sa-accent); color:var(--sa-accent); background:transparent; }
+.engineeringDetail .engineeringFields { gap:12px; }
+.engineeringDetail .engineeringSection { background:transparent; padding:11px 0; margin:0; border:0; border-top:1px solid var(--sa-line); border-radius:0; }
+.engineeringDetail .engineeringSection .engineeringSection { background:var(--sa-panel); border:1px solid var(--sa-line); border-radius:7px; padding:11px; margin:9px 0; }
+.engineeringDetail .engineeringSection h3 { margin:5px 0 10px; font-size:14px; }
+.engineeringDetail .engineeringPicker { background:var(--sa-panel); margin:7px 0; }
+.editorDisclosure { border-top:1px solid var(--sa-line); padding:9px 0; }
+.editorDisclosure summary { cursor:pointer; font-weight:550; color:var(--sa-text); overflow-wrap:anywhere; }
+.editorDisclosure[open] summary { margin-bottom:10px; }
+.editorDisclosure>label { margin:9px 0; }
+.linkedObjects { border-top:1px solid var(--sa-line); margin-top:12px; padding-top:9px; }
+.linkedObjects h3 { color:var(--sa-muted); margin:0 0 9px; }
+.linkedObjects p { color:var(--sa-muted); font-size:12px; }
+.workbenchPage .linkedObjects button { width:100%; display:flex; align-items:center; gap:9px; text-align:left; margin-bottom:6px; background:#1b1f26; }
+.linkedObjects button span { flex:1; min-width:0; }
+.linkedObjects button span small { display:block; font-size:11px; text-transform:capitalize; }
+.linkedObjects button>svg:first-child { color:var(--sa-violet); flex:none; }
+.workbenchPage .linkedObjects .addTraceAction { width:auto; color:var(--sa-accent); border-color:#4bc6b6; background:transparent; margin-top:8px; }
+.engineeringDetail .traceRow { flex-wrap:wrap; }
+.engineeringDetail .traceRow>div { min-width:0; }
