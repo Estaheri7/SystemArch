@@ -303,7 +303,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
         </div>
       </aside>
       <div className={styles.statusBar}><span>{components.length} components · {connections} relationships</span><span>{view?.name??"No active view"} · {mode==="explore"?"Read-only":"Build"}</span><span>Working v{working.workingVersion}</span></div>
-      {engineering&&<EngineeringWorkspace key={engineering.id??engineering.owner?.id??"all"} focus={engineering} commands={commands} blocked={blocked} scopeId={scopeId} close={()=>setEngineering(undefined)} navigate={navigateEngineering}/>}
+      {engineering&&<EngineeringWorkspace key={engineering.id??engineering.owner?.id??"all"} focus={engineering} commands={commands} blocked={blocked} mode={mode} setMode={setMode} scopeId={scopeId} close={()=>setEngineering(undefined)} navigate={navigateEngineering}/>}
     </div>
   );
 }
