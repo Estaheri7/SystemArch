@@ -1,3 +1,5 @@
+import { UiIcon } from "../../components/UiIcon.js";
+import type { EngineeringFocus } from "./EngineeringWorkspace.js";
 import type { Project } from "@systemarch/local-http";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
@@ -86,6 +88,7 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
 
   const { branch } = opened;
   const [mode,setMode]=useState<"build"|"explore">("build");
+  const [engineering,setEngineering]=useState<EngineeringFocus>();
   const branchCommands = useBranchCommands(project.id, branch.id, opened.working);
   const commands = { ...branchCommands,
     dispatch: (intent:Parameters<typeof branchCommands.dispatch>[0]) => mode==="build"?branchCommands.dispatch(intent):undefined,
@@ -96,21 +99,22 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
     <>
       <header className={styles.workbenchHeader}>
         <div className={styles.projectBrand}>
-          <a className={styles.brandLink} href="/" aria-label="SystemArch — all projects"><span className={styles.brandMark} aria-hidden="true">◈</span> SystemArch</a>
+          <a className={styles.brandLink} href="/" aria-label="SystemArch — all projects"><UiIcon name="logo" size={27} className={styles.brandMark}/> SystemArch</a>
           <span className={styles.headerDivider} aria-hidden="true" />
-          <div className={styles.projectName}><strong>{project.name}</strong><small>{branch.name}{project.archived?" · archived":""}</small></div>
+          <a className={styles.projectPill} href="/" title="Open project list"><UiIcon name="layers"/><strong>{project.name}</strong><UiIcon name="chevron" size={13}/></a>
+          <span className={styles.branchPill} title="Current branch"><UiIcon name="branch" size={16}/> <span>{branch.name}{project.archived?" · archived":""}</span></span>
         </div>
-        <div className={styles.modeSwitch} role="group" aria-label="Architecture mode">
-          <button type="button" aria-pressed={mode==="build"} onClick={()=>setMode("build")}>Build</button>
-          <button type="button" aria-pressed={mode==="explore"} onClick={()=>setMode("explore")}>Explore</button>
-        </div>
+        <nav className={styles.workspaceSwitch} aria-label="Workspace">
+          <button type="button" aria-pressed={!engineering} onClick={()=>setEngineering(undefined)}><UiIcon name="architecture"/> Architecture</button>
+          <button type="button" aria-pressed={!!engineering} onClick={()=>{if(!engineering)setEngineering({});}}><UiIcon name="code"/> Engineering</button>
+        </nav>
         <div className={styles.headerActions}>
           <span className={styles.saveIndicator} data-status={commands.status.kind} role="status">{commands.status.kind==="saving"?"Saving…":commands.status.kind==="loading"?"Loading…":commands.status.kind==="error"||commands.status.kind==="conflict"?"Review required":"Saved"} <span>v{working.workingVersion}</span></span>
-          <button type="button" aria-expanded={drawer==="settings"} aria-controls="project-settings-drawer" onClick={()=>setDrawer(drawer==="settings"?undefined:"settings")}>Settings</button>
-          <button type="button" aria-expanded={drawer==="model"} aria-controls="project-model-drawer" onClick={()=>setDrawer(drawer==="model"?undefined:"model")}>Model</button>
+          <button className={styles.iconButton} type="button" title="Settings" aria-label="Settings" aria-expanded={drawer==="settings"} aria-controls="project-settings-drawer" onClick={()=>setDrawer(drawer==="settings"?undefined:"settings")}><UiIcon name="settings"/></button>
+          <button type="button" aria-expanded={drawer==="model"} aria-controls="project-model-drawer" onClick={()=>setDrawer(drawer==="model"?undefined:"model")}><UiIcon name="layers"/> Model</button>
         </div>
       </header>
-      <StructuralEditor commands={commands} mode={mode} />
+      <StructuralEditor commands={commands} mode={mode} setMode={setMode} engineering={engineering} setEngineering={setEngineering} />
       <aside className={styles.workbenchDrawer} id="project-settings-drawer" hidden={drawer!=="settings"} aria-label="Project and scope settings" onKeyDown={e=>{if(e.key==="Escape")setDrawer(undefined);}}>
         <div className={styles.drawerHeading}><h2>Settings</h2><button type="button" onClick={()=>setDrawer(undefined)}>Close</button></div>
         <section className={styles.drawerSection} aria-labelledby="project-actions">

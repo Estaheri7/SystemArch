@@ -617,3 +617,36 @@
 .workbenchPage :is(button,input,textarea,select) { max-width:100%; }
 .workbenchPage button { overflow-wrap:anywhere; }
 .workbenchPage textarea { resize:vertical; }
+
+/* Unified application shell / workspace navigation. */
+.workbenchHeader { height:62px; padding:0 16px; gap:14px; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); background:var(--sa-bg); }
+.brandLink { display:inline-flex; align-items:center; gap:8px; font-size:17px; }
+.brandMark { color:var(--sa-accent); flex:none; }
+.projectPill,.branchPill { display:inline-flex; align-items:center; gap:7px; padding:6px 9px; border:1px solid var(--sa-line); border-radius:var(--sa-radius); background:var(--sa-raised); color:var(--sa-text)!important; text-decoration:none; min-width:0; }
+.projectPill strong,.branchPill span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
+.projectPill strong { font-weight:550; }
+.projectPill:hover { border-color:var(--sa-accent); }
+.branchPill { flex-shrink:0; max-width:110px; color:var(--sa-muted)!important; }
+.workspaceSwitch,.sceneTabs,.modeSwitch { display:flex; align-items:center; gap:4px; padding:3px; border:1px solid var(--sa-line); border-radius:8px; background:var(--sa-bg); min-width:0; }
+.workbenchPage :is(.workspaceSwitch,.sceneTabs,.modeSwitch) button { display:flex; align-items:center; justify-content:center; gap:7px; background:transparent; border-color:transparent; white-space:nowrap; padding:6px 12px; }
+.workbenchPage :is(.workspaceSwitch,.sceneTabs,.modeSwitch) button[aria-pressed=true] { border-color:#4bc6b6; background:var(--sa-active); color:var(--sa-accent); }
+.workspaceSwitch button { min-width:120px; }
+.headerActions button { display:inline-flex; align-items:center; justify-content:center; gap:7px; }
+.workbenchPage .iconButton { padding:5px; width:34px; min-width:34px; display:inline-grid; place-items:center; background:transparent; border-color:transparent; }
+.workbenchGrid { grid-template-columns:clamp(230px,15.2vw,290px) minmax(0,1fr) clamp(290px,17.1vw,340px); grid-template-rows:minmax(0,1fr) auto; }
+.workbenchGrid[data-left-collapsed=true] { grid-template-columns:48px minmax(0,1fr) clamp(290px,17.1vw,340px); }
+.workbenchGrid[data-right-collapsed=true] { grid-template-columns:clamp(230px,15.2vw,290px) minmax(0,1fr) 48px; }
+.workbenchGrid[data-left-collapsed=true][data-right-collapsed=true] { grid-template-columns:48px minmax(0,1fr) 48px; }
+.railHeading { min-height:46px; padding:6px 10px; align-items:center; }
+.railHeading h2 { font-size:14px; }
+.railTabs { background:var(--sa-panel); padding:0 10px 6px; gap:4px; }
+.workbenchPage .railTabs button { border:1px solid transparent; border-radius:6px; display:flex; align-items:center; justify-content:center; gap:6px; font-size:12px; }
+.workbenchPage .railTabs button[aria-pressed=true] { border-color:#3a7776; background:#1b3031; color:var(--sa-accent); }
+.sceneHeader { display:flex; align-items:center; justify-content:space-between; gap:7px; padding:7px 12px; background:var(--sa-panel); min-height:52px; border-bottom:1px solid var(--sa-line); }
+.sceneHeader .modeSwitch button { min-width:65px; padding-inline:8px; }
+.sceneHeader .sceneTabs button { font-size:12px; padding-inline:9px; }
+.sceneHeader nav { flex:1; min-width:0; }
+.statusBar { grid-column:1/-1; background:var(--sa-bg); border-top:1px solid var(--sa-line); padding:7px 14px; font-size:12px; }
+@media(max-width:1250px) { .workbenchHeader { gap:8px; padding-inline:10px; } .branchPill { max-width:75px; } .workspaceSwitch button { min-width:90px; } .projectBrand { gap:6px; } .sceneHeader { flex-wrap:wrap; } }
+@media(max-width:940px) { .workbenchHeader { display:flex; height:auto; flex-wrap:wrap; padding:8px; } .workbenchGrid,.workbenchGrid[data-right-collapsed=true] { grid-template-columns:205px minmax(0,1fr); grid-template-rows:minmax(600px,75vh) auto auto; } .workbenchGrid[data-left-collapsed=true],.workbenchGrid[data-left-collapsed=true][data-right-collapsed=true] { grid-template-columns:48px minmax(0,1fr); } .rightRail { grid-column:1/-1; } .workbenchGrid[data-right-collapsed=true] .rightRail { min-height:44px; } }
+@media(max-width:620px) { .workbenchGrid,.workbenchGrid[data-left-collapsed=true],.workbenchGrid[data-right-collapsed=true] { display:flex; flex-direction:column; } .projectPill { max-width:40vw; } .workspaceSwitch { order:3; } .sceneHeader nav { flex-basis:100%; } .workbenchHeader .headerActions { flex-basis:auto; } .statusBar { order:5; } }

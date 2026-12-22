@@ -1,3 +1,4 @@
+import { UiIcon } from "../../components/UiIcon.js";
 import { EngineeringWorkspace, RelatedArtifacts } from "./EngineeringWorkspace.js";
 import type { EngineeringFocus } from "./EngineeringWorkspace.js";
 import type { TraceRef } from "@systemarch/domain";
@@ -30,19 +31,20 @@ import type { WorldLink } from "./world/routes.js";
 import type { DefinitionRef, WorldPosition } from "@systemarch/domain";
 import { WorldCanvas } from "./world/WorldCanvas.js";
 
-export function StructuralEditor({ commands, mode }: { commands: Commands; mode:"build"|"explore" }) {
+export function StructuralEditor({ commands, mode, setMode, engineering, setEngineering }: { commands: Commands; mode:"build"|"explore"; setMode:(mode:"build"|"explore")=>void; engineering?:EngineeringFocus; setEngineering:(focus:EngineeringFocus|undefined)=>void }) {
   const { working, status, dispatch } = commands;
   const document = working.state;
   const { scopes, rootScopeId } = document.semantic;
   const [placement,setPlacement] = useState<{viewId:string;name:string;category:string;definitionRef:DefinitionRef;values?:PropertyValues}>();
   const [catalogRevision,setCatalogRevision]=useState(0);
-  const [engineering,setEngineering]=useState<EngineeringFocus>();
+  useEffect(()=>{if(engineering){setConnection(undefined);setPlacement(undefined);setViewMenu(false);}},[engineering]);
   const [portFocus,setPortFocus]=useState<{id:string;request:number}>();
   const [connection,setConnection]=useState<ConnectionDraft>();
   const creatingConnection=useRef(false);
   const [leftPanel,setLeftPanel]=useState<"catalog"|"navigator">("catalog");
   const [rightPanel,setRightPanel]=useState<"component"|"links"|"groups">("component");
   const [viewMenu,setViewMenu]=useState(false);
+  const [leftCollapsed,setLeftCollapsed]=useState(false),[rightCollapsed,setRightCollapsed]=useState(false);
   useEffect(()=>{if(mode==="explore")setPlacement(undefined);},[mode]);
   const [filterChoices,setFilterChoices]=useState<Record<string,Filters>>({});
   const [revealed,setRevealed]=useState<{viewId:string;id:string}>();
@@ -145,13 +147,13 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
   function enterComponent(id:string){ const child=Object.values(scopes).find(s=>s.ownerComponentId===id);if(child)enter(child.id); }
 
   function select(id: string) {
-    setRightPanel("component");
+    setRightCollapsed(false);setRightPanel("component");
     setSelection((previous) => ({ ...previous, [scopeId]: id }));
     if(revealedId&&revealedId!==id)setRevealed(undefined);
   }
 
   function selectEdge(id: string) {
-    setRightPanel("links");
+    setRightCollapsed(false);setRightPanel("links");
     setEdgeSelection((previous) => ({ ...previous, [scopeId]: id }));
   }
 
@@ -183,14 +185,14 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
   const parentScope=scope.ownerComponentId?document.semantic.components[scope.ownerComponentId]?.scopeId:undefined;
   const selectedInterior=selected&&Object.values(scopes).find(s=>s.ownerComponentId===selected.id);
   return (
-    <div className={styles.workbenchGrid} aria-label="Architecture workbench">
+    <div className={styles.workbenchGrid} data-left-collapsed={leftCollapsed} data-right-collapsed={rightCollapsed} aria-label="Architecture workbench">
       <aside className={styles.leftRail} inert={!!engineering} aria-label="Catalog and navigation">
-        <div className={styles.railHeading}><h2>Workspace</h2><small>{components.length} components</small></div>
-        <div className={styles.railTabs} role="group" aria-label="Left panel">
-          <button type="button" aria-pressed={leftPanel==="catalog"} onClick={()=>setLeftPanel("catalog")}>Catalog</button>
-          <button type="button" aria-pressed={leftPanel==="navigator"} onClick={()=>setLeftPanel("navigator")}>Navigator</button>
+        <div className={styles.railHeading}><h2 hidden={leftCollapsed}>Workspace</h2><button className={styles.iconButton} type="button" title={leftCollapsed?"Expand catalog":"Collapse catalog"} aria-label={leftCollapsed?"Expand catalog":"Collapse catalog"} aria-expanded={!leftCollapsed} onClick={()=>setLeftCollapsed(v=>!v)}><UiIcon name="panel"/></button></div>
+        <div className={styles.railTabs} hidden={leftCollapsed} role="group" aria-label="Left panel">
+          <button type="button" aria-pressed={leftPanel==="catalog"} onClick={()=>setLeftPanel("catalog")}><UiIcon name="grid" size={15}/> Catalog</button>
+          <button type="button" aria-pressed={leftPanel==="navigator"} onClick={()=>setLeftPanel("navigator")}><UiIcon name="architecture" size={15}/> Navigator</button>
         </div>
-        <div className={styles.railScroll}>
+        <div className={styles.railScroll} hidden={leftCollapsed}>
           <div hidden={leftPanel!=="catalog"}>
             <CatalogBrowser key={catalogRevision} placementMode={view?.kind==="world"} editable={build} disabled={blocked||!view} onAdd={view ? async ({definition:entry},values)=>{
               if(blocked)return;
@@ -210,16 +212,19 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
             {scopeId!==rootScopeId&&<ScopeDeletion key={scopeId} scope={scope} commands={commands} blocked={blocked}/>}
           </div>
         </div>
-        <div className={styles.railFooter}>{view?.kind==="world"?"Choose a component and place it on the grid.":"Select a catalog definition to inspect its details."}</div>
+        <div className={styles.railFooter} hidden={leftCollapsed}>{view?.kind==="world"?"Choose a component and place it on the grid.":"Select a catalog definition to inspect its details."}</div>
       </aside>
       <section className={styles.centerStage} inert={!!engineering} aria-label="Architecture canvas">
         <div className={styles.sceneHeader}>
           <ScopeBreadcrumb document={document} scopeId={scopeId} enter={enter}/>
           <div className={styles.sceneTabs} role="group" aria-label="Representation">
-            <button type="button" aria-pressed={view?.kind==="world"} disabled={blocked&&!scopedViews.some(v=>v.kind==="world")} onClick={()=>void openKind("world")}>◈ World</button>
-            <button type="button" aria-pressed={view?.kind==="structural"} disabled={blocked&&!scopedViews.some(v=>v.kind==="structural")} onClick={()=>void openKind("structural")}>▤ Diagram</button>
-            <button type="button" onClick={()=>openEngineering({})}>Engineering</button>
-            <button type="button" aria-expanded={viewMenu} onClick={()=>setViewMenu(!viewMenu)}>Views ▾</button>
+            <button type="button" aria-pressed={view?.kind==="world"} disabled={blocked&&!scopedViews.some(v=>v.kind==="world")} onClick={()=>void openKind("world")}><UiIcon name="box" size={15}/> World</button>
+            <button type="button" aria-pressed={view?.kind==="structural"} disabled={blocked&&!scopedViews.some(v=>v.kind==="structural")} onClick={()=>void openKind("structural")}><UiIcon name="architecture" size={15}/> Diagram</button>
+            <button type="button" aria-expanded={viewMenu} onClick={()=>setViewMenu(!viewMenu)}>Views <UiIcon name="chevron" size={13}/></button>
+          </div>
+          <div className={styles.modeSwitch} role="group" aria-label="Architecture mode">
+            <button type="button" aria-pressed={mode==="build"} onClick={()=>setMode("build")}>Build</button>
+            <button type="button" aria-pressed={mode==="explore"} onClick={()=>setMode("explore")}>Explore</button>
           </div>
         </div>
         {viewMenu&&<div className={styles.viewsMenu}>
@@ -269,16 +274,16 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
           <button type="button" disabled={blocked||!working.history.canUndo} onClick={()=>void dispatch({kind:"undo",payload:{}})}>Undo</button>
           <button type="button" disabled={blocked||!working.history.canRedo} onClick={()=>void dispatch({kind:"redo",payload:{}})}>Redo</button>
         </div>
-        <div className={styles.statusBar}><span>{components.length} components · {connections} relationships</span><span>{view?.name??"No active view"} · {mode==="explore"?"Read-only":"Build"}</span><span>Working v{working.workingVersion}</span></div>
+
       </section>
       <aside className={styles.rightRail} inert={!!engineering} aria-label="Architecture inspector">
-        <div className={styles.railHeading}><h2>Inspector</h2><small>{selected?selected.name:"No selection"}</small></div>
-        <div className={styles.railTabs} role="group" aria-label="Inspector tab">
+        <div className={styles.railHeading}><h2 hidden={rightCollapsed}>Inspector</h2><button className={styles.iconButton} type="button" title={rightCollapsed?"Expand inspector":"Collapse inspector"} aria-label={rightCollapsed?"Expand inspector":"Collapse inspector"} aria-expanded={!rightCollapsed} onClick={()=>setRightCollapsed(v=>!v)}><UiIcon name="panel"/></button></div>
+        <div className={styles.railTabs} hidden={rightCollapsed} role="group" aria-label="Inspector tab">
           <button type="button" aria-pressed={rightPanel==="component"} onClick={()=>setRightPanel("component")}>Component</button>
           <button type="button" aria-pressed={rightPanel==="links"} onClick={()=>setRightPanel("links")}>Connections</button>
           <button type="button" aria-pressed={rightPanel==="groups"} onClick={()=>setRightPanel("groups")}>Groups</button>
         </div>
-        <div className={styles.railScroll}>
+        <div className={styles.railScroll} hidden={rightCollapsed}>
           <div hidden={rightPanel!=="component"}>
             <InteriorBoundary document={document} scopeId={scopeId} select={select}/>
             {selected ? <ComponentInspector key={selected.id} component={selected} definition={definition} view={view} commands={commands} blocked={blocked} enter={enter} portFocus={portFocus} openArtifact={id=>openEngineering({id})} onCatalogSaved={()=>{setCatalogRevision(n=>n+1);setLeftPanel("catalog");}}/>
@@ -295,6 +300,7 @@ export function StructuralEditor({ commands, mode }: { commands: Commands; mode:
           </div>
         </div>
       </aside>
+      <div className={styles.statusBar}><span>{components.length} components · {connections} relationships</span><span>{view?.name??"No active view"} · {mode==="explore"?"Read-only":"Build"}</span><span>Working v{working.workingVersion}</span></div>
       {engineering&&<EngineeringWorkspace key={engineering.id??engineering.owner?.id??"all"} focus={engineering} commands={commands} blocked={blocked} scopeId={scopeId} close={()=>setEngineering(undefined)} navigate={navigateEngineering}/>}
     </div>
   );
