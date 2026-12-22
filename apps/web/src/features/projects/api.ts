@@ -13,6 +13,9 @@ type ResponseSchema<T> = {
 
 type Mutation = { method: "POST" | "PATCH"; body: object };
 
+// Firefox sends Origin: null for same-origin writes that inherit no-referrer.
+const mutationReferrerPolicy = "strict-origin";
+
 export class ProjectRequestError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) {
     super(message);
@@ -34,6 +37,7 @@ async function request<T>(
     mode: "same-origin",
     cache: "no-store",
     redirect: "error",
+    referrerPolicy: mutation ? mutationReferrerPolicy : undefined,
     signal,
     method: mutation?.method,
     body: mutation ? JSON.stringify(mutation.body) : undefined,
@@ -161,7 +165,10 @@ export function saveDefinition(definition:object){
 export function assetUrl(projectId:string,hash:string){return projectPath(projectId)+"/assets/"+encodeURIComponent(hash);}
 export async function uploadAsset(projectId:string,file:File){
   const {token}=await request(sessionPath,sessionResponse);
-  const response=await fetch(projectPath(projectId)+"/assets",{method:"POST",mode:"same-origin",redirect:"error",cache:"no-store",headers:{"Content-Type":file.type,[sessionHeader]:token},body:file});
+  const response=await fetch(projectPath(projectId)+"/assets",{
+    method:"POST",mode:"same-origin",redirect:"error",cache:"no-store",referrerPolicy:mutationReferrerPolicy,
+    headers:{"Content-Type":file.type,[sessionHeader]:token},body:file,
+  });
   const data:unknown=await response.json().catch(()=>undefined);
   if(!response.ok)throw new Error((data as {error?:{message?:string}})?.error?.message??"Image upload failed.");
   const parsed=assetMetaSchema.safeParse(data);if(!parsed.success)throw new Error("Invalid image upload response.");return parsed.data;
@@ -174,6 +181,9 @@ export async function listAssets(projectId:string){
 }
 export async function releaseAsset(projectId:string,hash:string){
  const {token}=await request(sessionPath,sessionResponse);
- const response=await fetch(assetUrl(projectId,hash),{method:"DELETE",mode:"same-origin",redirect:"error",cache:"no-store",headers:{[sessionHeader]:token}});
+ const response=await fetch(assetUrl(projectId,hash),{
+   method:"DELETE",mode:"same-origin",redirect:"error",cache:"no-store",referrerPolicy:mutationReferrerPolicy,
+   headers:{[sessionHeader]:token},
+ });
  if(!response.ok){const data=await response.json().catch(()=>undefined) as {error?:{message?:string}}|undefined;throw new Error(data?.error?.message??"Image is still retained.");}
 }
