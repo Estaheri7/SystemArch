@@ -257,6 +257,7 @@ export function EngineeringWorkspace({commands,blocked,mode,setMode,focus,scopeI
   const [page,setPage]=useState<EngineeringPage>(()=>focus.owner?"documentation":focus.id?document.semantic.artifacts?.[focus.id]?.kind??"overview":"overview");
   const [query,setQuery]=useState(""),[status,setStatus]=useState(""),[scope,setScope]=useState(""),[owner,setOwner]=useState(""),[newKind,setNewKind]=useState<ArtifactInput["kind"]>("documentation");
   const [filtersOpen,setFiltersOpen]=useState(false);
+  const [expanded,setExpanded]=useState(false);
   const artifact=document.semantic.artifacts?.[selected];
   const all=Object.values(document.semantic.artifacts??{});
   const relevant=all.filter(a=>!isKind(page)||a.kind===page);
@@ -268,7 +269,7 @@ export function EngineeringWorkspace({commands,blocked,mode,setMode,focus,scopeI
   const go:Navigate=ref=>{const parent=parentArtifact(document,ref);if(parent)open(parent.id);else navigate(ref);};
   function choosePage(next:EngineeringPage){
     if(next===page)return;
-    setPage(next);setDraft(undefined);setSelected("");setQuery("");setStatus("");setScope("");setOwner("");setFiltersOpen(false);
+    setPage(next);setDraft(undefined);setSelected("");setQuery("");setStatus("");setScope("");setOwner("");setFiltersOpen(false);setExpanded(false);
   }
   function create(){
     if(blocked)return;
@@ -299,7 +300,7 @@ export function EngineeringWorkspace({commands,blocked,mode,setMode,focus,scopeI
           {mode==="explore"&&<p className={styles.railNote}>Read-only workspace. Switch to Build to edit artifacts.</p>}
         </header>
         {report?<div className={styles.engineeringReport}>{page==="matrix"?<TraceMatrix document={document} navigate={go}/>:page==="generated"?<GeneratedDocumentation document={document} workingVersion={commands.working.workingVersion}/>:<RequirementCoverage document={document} navigate={go}/>}</div>:
-        <div className={styles.engineeringMasterDetail} data-editing={editing}>
+        <div className={styles.engineeringMasterDetail} data-editing={editing} data-expanded={expanded&&editing}>
           <section className={styles.engineeringMaster} aria-label="Artifacts list">
             <div className={styles.artifactToolbar}>
               {!isKind(page)&&<select aria-label="New artifact kind" value={newKind} onChange={e=>setNewKind(e.target.value as ArtifactInput["kind"])}>{artifactKinds.map(k=><option key={k} value={k}>{singular[k]}</option>)}</select>}
@@ -328,7 +329,7 @@ export function EngineeringWorkspace({commands,blocked,mode,setMode,focus,scopeI
               {!filtered.length&&<div className={styles.engineeringEmpty}><UiIcon name="file" size={30}/><h2>{relevant.length?"No matching artifacts":"No "+(isKind(page)?pageName(page).toLowerCase():"artifacts")+" yet"}</h2><p>{relevant.length?"Adjust the search or filters.":"Create an artifact to begin modeling this part of your system."}</p>{!relevant.length&&<button type="button" className={styles.primaryAction} disabled={blocked} onClick={create}>Create {isKind(page)?singular[page]:"artifact"}</button>}</div>}
             </div>
           </section>
-          <div className={styles.engineeringMain} role="region" aria-label="Artifact editor">{draft||artifact?<ArtifactEditor key={draft?.id??artifact!.id+":"+artifact!.updatedAt} initial={draft??inputOf(artifact!)} saved={draft?undefined:artifact}
+          <div className={styles.engineeringMain} role="region" aria-label="Artifact editor">{editing&&<div className={styles.expandEditor}><button type="button" aria-pressed={expanded} onClick={()=>setExpanded(v=>!v)}><UiIcon name="fit" size={15}/> {expanded?"Show list":"Expand editor"}</button></div>}{draft||artifact?<ArtifactEditor key={draft?.id??artifact!.id+":"+artifact!.updatedAt} initial={draft??inputOf(artifact!)} saved={draft?undefined:artifact}
             commands={commands} blocked={blocked} navigate={go} onSave={id=>{setDraft(undefined);setSelected(id);}} onDelete={()=>{setDraft(undefined);setSelected("");}}/>:
             <div className={styles.engineeringEmpty}><UiIcon name="file" size={32}/><h2>Select an artifact</h2><p>Open an item to edit its details, trace links and model.</p></div>}</div>
         </div>}

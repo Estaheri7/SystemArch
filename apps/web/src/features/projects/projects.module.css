@@ -831,3 +831,37 @@
 .workbenchPage .linkedObjects .addTraceAction { width:auto; color:var(--sa-accent); border-color:#4bc6b6; background:transparent; margin-top:8px; }
 .engineeringDetail .traceRow { flex-wrap:wrap; }
 .engineeringDetail .traceRow>div { min-width:0; }
+
+/* Full-width technical projection and documentation surfaces on demand. */
+.engineeringMasterDetail[data-expanded=true] { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); }
+.engineeringMasterDetail[data-expanded=true] .engineeringMaster { display:none; }
+.expandEditor { display:flex; justify-content:flex-end; padding:6px 12px 0; }
+.workbenchPage .expandEditor button { display:flex; align-items:center; gap:5px; background:transparent; min-height:27px; padding:3px 7px; color:var(--sa-muted); border-color:transparent; font-size:12px; }
+.engineeringGraphSection { margin:12px 0; min-width:0; }
+.engineeringGraphSection h3 { font-size:15px; }
+.engineeringGraph { height:clamp(340px,50vh,600px); border:1px solid var(--sa-line); border-radius:8px; background:var(--sa-canvas); position:relative; }
+.engineeringMasterDetail[data-expanded=true] .engineeringGraph { height:clamp(420px,65vh,760px); }
+.projectionNode { background:#1b1f26; border:1px solid #525b68; border-radius:8px; color:var(--sa-text); box-shadow:0 3px 9px #0005; overflow:hidden; }
+.projectionNodeHeading { display:flex; align-items:center; gap:8px; background:#242c39; padding:10px 12px; border-bottom:1px solid var(--sa-line); min-width:0; }
+.projectionNodeHeading svg { color:var(--sa-blue); flex:none; }
+.projectionNode[data-variant=erd] .projectionNodeHeading { background:#28263a; }
+.projectionNode[data-variant=erd] .projectionNodeHeading svg { color:var(--sa-violet); }
+.projectionNode[data-variant=flow] .projectionNodeHeading { background:#1d3333; }
+.projectionNode[data-variant=flow] .projectionNodeHeading svg { color:var(--sa-accent); }
+.projectionNodeHeading strong { font-size:13px; overflow-wrap:anywhere; }
+.projectionNodeBody { padding:7px 12px; font-size:12px; overflow-wrap:anywhere; color:#c8d0db; }
+.projectionNodeBody div+div { border-top:1px solid var(--sa-line); margin-top:5px; padding-top:5px; }
+.engineeringGraph :global(.react-flow__controls-button) { background:var(--sa-panel); border-color:var(--sa-line); color:var(--sa-text); fill:var(--sa-text); }
+.engineeringGraph :global(.react-flow__controls-button:hover) { background:var(--sa-hover); }
+.engineeringGraph :global(.react-flow__minimap) { margin:8px; border:1px solid var(--sa-line); border-radius:5px; overflow:hidden; }
+.engineeringGraph :global(.react-flow__attribution) { background:var(--sa-bg); color:var(--sa-muted); }
+.engineeringReport .engineeringTable { min-width:500px; }
+.engineeringTable { border:1px solid var(--sa-line); border-radius:7px; }
+.engineeringTable th { background:var(--sa-panel); font-weight:600; }
+.engineeringTable td small { display:block; margin-top:4px; }
+.engineeringTable td button { white-space:normal; text-align:left; }
+.markdownPreview { background:var(--sa-canvas); line-height:1.6; min-height:170px; }
+.markdownHeading { color:var(--sa-text); font-size:16px; }
+.engineeringBody { grid-template-columns:1fr; }
+.engineeringMasterDetail[data-expanded=true] .engineeringBody { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.engineeringBody>fieldset { grid-column:1/-1; }
