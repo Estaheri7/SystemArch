@@ -1,3 +1,4 @@
+import { UiIcon } from "../../components/UiIcon.js";
 import { TraceMatrix,VerificationEditor } from "./VerificationEditor.js";
 import { DecisionEditor } from "./DecisionEditor.js";
 import { DeploymentProjection,DeploymentEditor } from "./DeploymentEditor.js";
@@ -69,9 +70,9 @@ export function RelatedArtifacts({document,ref,open,create,blocked}:{
     const other=sameTraceRef(l.from,ref)?l.to:l.from;
     const parent=parentArtifact(document,other);if(parent)linked.set(parent.id,parent);
   }
-  return <section className={styles.managementPanel}><h3>Engineering artifacts</h3>
+  return <section className={styles.relatedPanel}><h3><UiIcon name="file" size={16}/> Engineering artifacts ({linked.size})</h3>
     {!linked.size&&<p>No related artifacts.</p>}
-    {[...linked.values()].map(a=><button type="button" className={styles.engineeringRelated} key={a.id} onClick={()=>open(a.id)}>{a.title} <small>{a.kind} · {a.status}</small></button>)}
+    {[...linked.values()].map(a=><button type="button" className={styles.engineeringRelated} key={a.id} onClick={()=>open(a.id)}><UiIcon name={a.kind==="contract"?"code":a.kind==="requirement"?"check":"file"} size={17}/><span><strong>{a.title}</strong><small>{a.kind} · {a.status}</small></span><UiIcon name="right" size={13}/></button>)}
     <button type="button" disabled={blocked} onClick={create}>New documentation note</button>
   </section>;
 }

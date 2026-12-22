@@ -679,3 +679,27 @@
 .componentIcon[data-category=Observability] { color:#fbbf77; }
 .componentIcon[data-category=Delivery] { color:#93c5fd; }
 .catalogExpanded { padding:9px; border-top:1px solid var(--sa-line); }
+
+/* Contextual inspector: frequent edits first, advanced operations remain available. */
+.inspectorTitle { display:flex; align-items:center; gap:11px; margin:4px 0 14px; min-width:0; }
+.inspectorTitle>div { min-width:0; }
+.inspectorTitle h3 { font-size:17px; margin:0 0 3px; overflow-wrap:anywhere; }
+.inspectorTitle small { display:block; font-size:12px; }
+.definitionDescription { color:var(--sa-muted); font-size:12px; line-height:1.55; }
+.inspectorSection { padding:9px 0; border-top:1px solid var(--sa-line); }
+.inspectorSection summary { cursor:pointer; display:flex; align-items:center; gap:7px; color:var(--sa-text); font-weight:550; padding:4px 0; list-style:none; }
+.inspectorSection summary::-webkit-details-marker { display:none; }
+.inspectorSection summary::after { content:"›"; margin-left:auto; font-size:18px; color:var(--sa-muted); }
+.inspectorSection[open] summary::after { transform:rotate(90deg); }
+.inspectorSection[open] summary { margin-bottom:8px; }
+.workbenchPage .inspectorLink { display:flex; align-items:center; gap:7px; border:0; border-top:1px solid var(--sa-line); background:transparent; border-radius:0; width:100%; min-height:41px; padding:9px 0; font-weight:550; }
+.inspectorLink svg:last-child { margin-left:auto; }
+.workbenchPage .dangerAction { color:var(--sa-danger); border-color:#593f46; margin-top:8px; }
+.relatedPanel { margin-top:16px; border-top:1px solid var(--sa-line); padding-top:9px; }
+.relatedPanel h3 { display:flex; gap:7px; align-items:center; margin:4px 0 10px; font-size:13px; }
+.relatedPanel p { color:var(--sa-muted); }
+.workbenchPage .engineeringRelated { display:flex; gap:9px; align-items:center; padding:8px; text-align:left; background:#1b1f26; }
+.engineeringRelated span { flex:1; min-width:0; }
+.engineeringRelated strong { font-weight:550; }
+.engineeringRelated small { font-size:11px; text-transform:capitalize; }
+.engineeringRelated>svg:first-child { color:var(--sa-violet); flex:none; }

@@ -1,4 +1,4 @@
-import { UiIcon } from "../../components/UiIcon.js";
+import { UiIcon, componentIcon } from "../../components/UiIcon.js";
 import { EngineeringWorkspace, RelatedArtifacts } from "./EngineeringWorkspace.js";
 import type { EngineeringFocus } from "./EngineeringWorkspace.js";
 import type { TraceRef } from "@systemarch/domain";
@@ -279,14 +279,14 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
       <aside className={styles.rightRail} inert={!!engineering} aria-label="Architecture inspector">
         <div className={styles.railHeading}><h2 hidden={rightCollapsed}>Inspector</h2><button className={styles.iconButton} type="button" title={rightCollapsed?"Expand inspector":"Collapse inspector"} aria-label={rightCollapsed?"Expand inspector":"Collapse inspector"} aria-expanded={!rightCollapsed} onClick={()=>setRightCollapsed(v=>!v)}><UiIcon name="panel"/></button></div>
         <div className={styles.railTabs} hidden={rightCollapsed} role="group" aria-label="Inspector tab">
-          <button type="button" aria-pressed={rightPanel==="component"} onClick={()=>setRightPanel("component")}>Component</button>
+          <button type="button" aria-pressed={rightPanel==="component"} onClick={()=>setRightPanel("component")}>Properties</button>
           <button type="button" aria-pressed={rightPanel==="links"} onClick={()=>setRightPanel("links")}>Connections</button>
           <button type="button" aria-pressed={rightPanel==="groups"} onClick={()=>setRightPanel("groups")}>Groups</button>
         </div>
         <div className={styles.railScroll} hidden={rightCollapsed}>
           <div hidden={rightPanel!=="component"}>
             <InteriorBoundary document={document} scopeId={scopeId} select={select}/>
-            {selected ? <ComponentInspector key={selected.id} component={selected} definition={definition} view={view} commands={commands} blocked={blocked} enter={enter} portFocus={portFocus} openArtifact={id=>openEngineering({id})} onCatalogSaved={()=>{setCatalogRevision(n=>n+1);setLeftPanel("catalog");}}/>
+            {selected ? <ComponentInspector key={selected.id} component={selected} definition={definition} view={view} commands={commands} blocked={blocked} enter={enter} portFocus={portFocus} openArtifact={id=>openEngineering({id})} showConnections={()=>setRightPanel("links")} onCatalogSaved={()=>{setCatalogRevision(n=>n+1);setLeftPanel("catalog");}}/>
               :<div className={styles.inspectorEmpty}><span aria-hidden="true">◈</span><h3>No component selected</h3><p>Select a building on the canvas or a component in Navigator to inspect its properties, ports and layout.</p></div>}
           </div>
           <div hidden={rightPanel!=="links"}>
@@ -570,9 +570,9 @@ function parseValue(property: Property, text: string): PropertyValue | undefined
   }
 }
 
-function ComponentInspector({ component, definition, view, commands, blocked, enter,onCatalogSaved,portFocus,openArtifact }: {
+function ComponentInspector({ component, definition, view, commands, blocked, enter,onCatalogSaved,portFocus,openArtifact,showConnections }: {
   component: Component; definition?: Definition; view?: View; commands: Commands; blocked: boolean;
-  enter: (id: string) => void; onCatalogSaved:()=>void; portFocus?:{id:string;request:number}; openArtifact:(id:string)=>void;
+  enter: (id: string) => void; onCatalogSaved:()=>void; portFocus?:{id:string;request:number}; openArtifact:(id:string)=>void;showConnections:()=>void;
 }) {
   const [draftName, setDraftName] = useState<string>();
   const [draftValues, setDraftValues] = useState<Record<string, string>>({});
@@ -580,6 +580,9 @@ function ComponentInspector({ component, definition, view, commands, blocked, en
   const [error, setError] = useState("");
   const properties = definition?.properties ?? [];
   const name = draftName ?? component.name;
+  const portDetails=useRef<HTMLDetailsElement>(null);
+  useEffect(()=>{if(portFocus&&portDetails.current)portDetails.current.open=true;},[portFocus]);
+  const related=Object.values(commands.working.state.semantic.relationships??{}).filter(e=>e.source.componentId===component.id||e.target.componentId===component.id);
   const blockers = componentBlockers(commands.working.state, component.id);
   const ports = Object.values(commands.working.state.semantic.interfaces ?? {})
     .filter((entry) => entry.ownerComponentId === component.id);
@@ -593,16 +596,8 @@ function ComponentInspector({ component, definition, view, commands, blocked, en
 
   return (
     <section aria-label="Component inspector">
-      <h3>{component.name}</h3>
-      <dl className={styles.identity}>
-        <dt>Component ID</dt><dd><code>{component.id}</code></dd>
-        <dt>Definition</dt><dd><code>{component.definitionRef.definitionId}@{component.definitionRef.version}</code></dd>
-      </dl>
-      <CompositeCapture component={component} commands={commands} blocked={blocked} onSaved={onCatalogSaved}/>
-      <UpgradeEditor component={component} commands={commands} blocked={blocked}/>
-      <TagsEditor key={JSON.stringify(component.tags??[])} component={component} commands={commands} blocked={blocked}/>
-      <InteriorAction component={component} commands={commands} blocked={blocked} enter={enter} />
-      <PortEditor componentId={component.id} commands={commands} blocked={blocked} focus={portFocus} openArtifact={openArtifact} />
+      <div className={styles.inspectorTitle}><span className={styles.componentIcon} data-category={definition?.category}><UiIcon name={componentIcon(definition?.category??"Structure",definition?.name)} size={27}/></span><div><h3>{component.name}</h3><small>{definition?.category??"Component"} · {definition?.name??"Unknown definition"}</small></div></div>
+      {definition?.description&&<p className={styles.definitionDescription}>{definition.description}</p>}
       <form className={styles.scopeForm} onSubmit={async (event) => {
         event.preventDefault();
         setError("");
@@ -648,9 +643,20 @@ function ComponentInspector({ component, definition, view, commands, blocked, en
           }}>Reset fields</button>
         </div>
       </form>
-      {view?.kind==="world"&&<WorldPositionEditor key={view.id} view={view} id={component.id} commands={commands} blocked={blocked}/>}
-      {view?.kind === "structural" && <PositionEditor key={view.id} componentId={component.id} view={view} commands={commands} blocked={blocked} />}
-      <button type="button" disabled={blocked} onClick={() => setPreview(!preview)}>
+      <details className={styles.inspectorSection} ref={portDetails}><summary><UiIcon name="plug" size={16}/>Ports ({ports.length})</summary><PortEditor componentId={component.id} commands={commands} blocked={blocked} focus={portFocus} openArtifact={openArtifact}/></details>
+      <button type="button" className={styles.inspectorLink} onClick={showConnections}><UiIcon name="link" size={16}/> Connections ({related.length}) <UiIcon name="right" size={14}/></button>
+      <details className={styles.inspectorSection}><summary><UiIcon name="box" size={16}/> Layout and interior</summary>
+        <InteriorAction component={component} commands={commands} blocked={blocked} enter={enter} />
+        {view?.kind==="world"&&<WorldPositionEditor key={view.id} view={view} id={component.id} commands={commands} blocked={blocked}/>}
+        {view?.kind === "structural" && <PositionEditor key={view.id} componentId={component.id} view={view} commands={commands} blocked={blocked} />}
+      </details>
+      <details className={styles.inspectorSection}><summary><UiIcon name="settings" size={16}/> Definition and advanced actions</summary>
+        <dl className={styles.identity}><dt>Component ID</dt><dd><code>{component.id}</code></dd><dt>Definition</dt><dd><code>{component.definitionRef.definitionId}@{component.definitionRef.version}</code></dd></dl>
+        <CompositeCapture component={component} commands={commands} blocked={blocked} onSaved={onCatalogSaved}/>
+        <UpgradeEditor component={component} commands={commands} blocked={blocked}/>
+        <TagsEditor key={JSON.stringify(component.tags??[])} component={component} commands={commands} blocked={blocked}/>
+      </details>
+      <button className={styles.dangerAction} type="button" disabled={blocked} onClick={() => setPreview(!preview)}>
         {preview ? "Cancel delete" : "Preview delete"}
       </button>
       {preview && <section aria-label="Delete preview">
