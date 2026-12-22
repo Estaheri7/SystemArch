@@ -44,7 +44,8 @@ export class WorldAdapter {
   private drag?: { start: Point; camera: Camera; pan: boolean; id: number; object?:WorldObject; moved?:boolean };
   private space = false;
   private frame = 0;
-  constructor(private host: HTMLElement,private mini:HTMLCanvasElement|null, private actions: Interaction, private fail: () => void) {}
+  private reportedZoom=0;
+  constructor(private host: HTMLElement,private mini:HTMLCanvasElement|null, private actions: Interaction, private fail: () => void,private reportZoom?:(percent:number)=>void) {}
   async mount() {
     try {
       await this.app.init({ preference: ["webgl"], width: 1, height: 1, background: 0x121419,
@@ -254,6 +255,7 @@ export class WorldAdapter {
   }
   private draw() {
     const {x,y,zoom} = this.camera;
+    const percent=Math.round(zoom*100);if(percent!==this.reportedZoom){this.reportedZoom=percent;this.reportZoom?.(percent);}
     this.world.position.set(x,y); this.world.scale.set(zoom);
     const corners = [{x:0,y:0},{x:this.width,y:0},{x:0,y:this.height},{x:this.width,y:this.height}].map(p=>toTile(p,this.camera));
     const a = Math.floor(Math.min(...corners.map(p=>p.x)))-1, b = Math.ceil(Math.max(...corners.map(p=>p.x)))+1;

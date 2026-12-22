@@ -10,6 +10,7 @@ import "@xyflow/react/dist/style.css";
 import { completeViewLayout, componentBlockers, nextStructuralPosition, propertyMatches, propertyValueSchema, scopePath } from "@systemarch/domain";
 import type { ArchitectureDocument, Component, Definition, Property, PropertyValue, PropertyValues, Relationship, StructuralView, View } from "@systemarch/domain";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { PortEditor } from "./PortEditor.js";
 import { RelationshipEditor, relationshipName } from "./RelationshipEditor.js";
 import { QuickConnect, connectionRelationship, defaultConnectionPort, oppositeDirection } from "./QuickConnect.js";
@@ -184,6 +185,16 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
   const connections=Object.values(document.semantic.relationships??{}).filter(edge=>document.semantic.components[edge.source.componentId]?.scopeId===scopeId).length;
   const parentScope=scope.ownerComponentId?document.semantic.components[scope.ownerComponentId]?.scopeId:undefined;
   const selectedInterior=selected&&Object.values(scopes).find(s=>s.ownerComponentId===selected.id);
+  const canvasActions=<>
+    <button type="button" title="Select" aria-label="Select" aria-pressed={!activeConnection} onClick={()=>{setPlacement(undefined);setConnection(undefined);setRightPanel("component");}}><UiIcon name="cursor" size={17}/></button>
+    <button type="button" title="Connect" aria-label="Connect" aria-pressed={!!activeConnection} disabled={blocked||!view||visible.length===0} onClick={()=>{if(activeConnection){setConnection(undefined);return;}if(selected&&visible.some(c=>c.id===selected.id))beginConnection(selected.id);else {setPlacement(undefined);selectEdge("new");}}}><UiIcon name="link" size={17}/></button>
+    <span className={styles.toolDivider} aria-hidden="true"/>
+    <button type="button" title="Enter component" aria-label="Enter component" disabled={!selectedInterior} onClick={()=>selectedInterior&&enter(selectedInterior.id)}><UiIcon name="box" size={16}/></button>
+    <button type="button" title="Parent scope" aria-label="Parent scope" disabled={!parentScope} onClick={()=>parentScope&&enter(parentScope)}><UiIcon name="arrowUp" size={16}/></button>
+    <button type="button" title="Undo" aria-label="Undo" disabled={blocked||!working.history.canUndo} onClick={()=>void dispatch({kind:"undo",payload:{}})}><UiIcon name="undo" size={16}/></button>
+    <button type="button" title="Redo" aria-label="Redo" disabled={blocked||!working.history.canRedo} onClick={()=>void dispatch({kind:"redo",payload:{}})}><UiIcon name="redo" size={16}/></button>
+    <span className={styles.toolDivider} aria-hidden="true"/>
+  </>;
   return (
     <div className={styles.workbenchGrid} data-left-collapsed={leftCollapsed} data-right-collapsed={rightCollapsed} aria-label="Architecture workbench">
       <aside className={styles.leftRail} inert={!!engineering} aria-label="Catalog and navigation">
@@ -238,13 +249,13 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
           {visible.length!==components.length&&<button type="button" onClick={()=>setLeftPanel("navigator")}>Navigator</button>}
         </div>}
         <div className={styles.canvasArea}>
-          {view?.kind==="world" ? <WorldCanvas key={view.id} view={view} components={visible} document={document} groups={groups} multi={multi} focusRequest={focusRequest}
+          {view?.kind==="world" ? <WorldCanvas key={view.id} toolbar={canvasActions} view={view} components={visible} document={document} groups={groups} multi={multi} focusRequest={focusRequest}
             selectedId={selectedId} select={(id,additive)=>{select(id);if(additive)setMulti(multi.includes(id)?multi.filter(value=>value!==id):[...multi,id]);}}
             enter={enterComponent} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} build={build} editable={!blocked} workingVersion={working.workingVersion} placement={activePlacement} place={placeWorld} move={moveWorld} cancel={()=>{setPlacement(undefined);setConnection(undefined);}} links={worldLinks} selectedEdge={openedEdge}
-            fallback={<StructuralCanvas view={{...view,kind:"structural",layoutByEntityId:Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id,p])=>[id,{x:p.x*210,y:p.y*95}]))}}
+            fallback={<StructuralCanvas toolbar={canvasActions} view={{...view,kind:"structural",layoutByEntityId:Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id,p])=>[id,{x:p.x*210,y:p.y*95}]))}}
               components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId} select={select} document={document} openedEdge={openedEdge}
               selectEdge={selectEdge} enter={enterComponent} build={build} blocked={true} layoutReadOnly connectionBlocked={blocked} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} workingVersion={working.workingVersion} move={async()=>undefined}/>}
-            /> : view?.kind==="structural" ? <StructuralCanvas key={view.id} view={view} components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId}
+            /> : view?.kind==="structural" ? <StructuralCanvas toolbar={canvasActions} key={view.id} view={view} components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId}
               select={select} document={document} openedEdge={openedEdge} selectEdge={selectEdge} enter={enterComponent} build={build} blocked={blocked} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} workingVersion={working.workingVersion}
               move={(id,position)=>dispatch({kind:"component.move",payload:{id,viewId:view.id,position}})}/>
             : <div className={styles.emptyStage}>
@@ -265,16 +276,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
           {status.kind==="error"&&status.retryable&&<button type="button" disabled={mode==="explore"} onClick={()=>void commands.retry()}>Retry</button>}
           {(status.kind==="conflict"||(status.kind==="error"&&status.retryable))&&<button type="button" onClick={()=>void commands.refresh()}>Load latest</button>}
         </div>}
-        <div className={styles.sceneFooter}>
-          <button type="button" onClick={()=>{setPlacement(undefined);setConnection(undefined);setRightPanel("component");}}>↖ Select</button>
-          <button type="button" aria-pressed={!!activeConnection} disabled={blocked||!view||visible.length===0} onClick={()=>{if(activeConnection){setConnection(undefined);return;}if(selected&&visible.some(c=>c.id===selected.id))beginConnection(selected.id);else {setPlacement(undefined);selectEdge("new");}}}>⇢ Connect</button>
-          <button type="button" disabled={!selectedInterior} onClick={()=>selectedInterior&&enter(selectedInterior.id)}>↳ Enter component</button>
-          <button type="button" disabled={!parentScope} onClick={()=>parentScope&&enter(parentScope)}>↑ Parent</button>
-          <div className={styles.footerSpacer}/>
-          <button type="button" disabled={blocked||!working.history.canUndo} onClick={()=>void dispatch({kind:"undo",payload:{}})}>Undo</button>
-          <button type="button" disabled={blocked||!working.history.canRedo} onClick={()=>void dispatch({kind:"redo",payload:{}})}>Redo</button>
-        </div>
-
+        {!view&&<div className={styles.sceneFooter}>{canvasActions}</div>}
       </section>
       <aside className={styles.rightRail} inert={!!engineering} aria-label="Architecture inspector">
         <div className={styles.railHeading}><h2 hidden={rightCollapsed}>Inspector</h2><button className={styles.iconButton} type="button" title={rightCollapsed?"Expand inspector":"Collapse inspector"} aria-label={rightCollapsed?"Expand inspector":"Collapse inspector"} aria-expanded={!rightCollapsed} onClick={()=>setRightCollapsed(v=>!v)}><UiIcon name="panel"/></button></div>
@@ -307,10 +309,10 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
 }
 
 const edgeStyles = {
-  request: { label: "Calls / routes to", color: "#71c8ff", dash: undefined },
-  message: { label: "Publishes / consumes", color: "#f5b2ff", dash: "8 4" },
-  data: { label: "Reads / writes", color: "#9af5bb", dash: "2 4" },
-  dependency: { label: "Dependencies / other links", color: "#ffd18a", dash: "11 4 2 4" },
+  request: { label: "Calls / routes to", color: "#60a5fa", dash: undefined },
+  message: { label: "Publishes / consumes", color: "#b6a3ff", dash: "8 4" },
+  data: { label: "Reads / writes", color: "#5eead4", dash: "2 4" },
+  dependency: { label: "Dependencies / other links", color: "#fbbf77", dash: "11 4 2 4" },
 };
 
 function edgeStyle(kind: Relationship["kind"]) {
@@ -340,7 +342,7 @@ function OffsetEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, ta
   const x=(sourceX+3*c1.x+3*c2.x+targetX)/8,y=(sourceY+3*c1.y+3*c2.y+targetY)/8;
   return <BaseEdge id={id} path={`M ${sourceX},${sourceY} C ${c1.x},${c1.y} ${c2.x},${c2.y} ${targetX},${targetY}`}
     label={label} labelX={x} labelY={y} style={style} markerEnd={markerEnd}
-    labelStyle={{fill:"#e5f1f3",fontSize:10}} labelBgStyle={{fill:"#213540",fillOpacity:.96}} />;
+    labelStyle={{fill:"#e8ecf2",fontSize:11}} labelBgStyle={{fill:"#181a1f",fillOpacity:.96}} />;
 }
 
 const edgeTypes = { offset: OffsetEdge };
@@ -352,9 +354,8 @@ function DiagramComponent({data,selected}:NodeProps){
       <Handle type="source" id={`out-${side}`} position={side} isConnectable={false} className={styles.diagramHandle}/>
       <Handle type="target" id={`in-${side}`} position={side} isConnectable={false} className={styles.diagramTarget}/>
     </span>)}
-    <span className={styles.diagramCategoryMark} aria-hidden="true"/>
-    <strong title={String(data.label)}>{String(data.label)}</strong>
-    <small title={String(data.subtitle)}>{String(data.subtitle)}{data.interior?" · Interior":""}</small>
+    <span className={styles.componentIcon} data-category={String(data.category)}><UiIcon name={componentIcon(String(data.category),String(data.subtitle))} size={24}/></span>
+    <span className={styles.diagramNodeText}><strong title={String(data.label)}>{String(data.label)}</strong><small title={String(data.subtitle)}>{String(data.subtitle)}{data.interior?" · Interior":""}</small></span>
   </div>;
 }
 const nodeTypes={groupAnnotation:GroupAnnotation,architectureComponent:DiagramComponent};
@@ -385,8 +386,8 @@ function reconcileDiagramNodes(previous:Node[],model:Node[],retainId?:string):No
   return next.length===previous.length&&next.every((node,index)=>node===previous[index])?previous:next;
 }
 
-function StructuralCanvas({ view, components, selectedId, select, build, blocked, connectionBlocked=blocked, layoutReadOnly=false, connection, beginConnection, pickConnectionTarget, workingVersion, move, document, openedEdge, selectEdge, enter, groups, multi, focusRequest }: {
-  view: StructuralView; components: Component[]; selectedId: string; select: (id: string) => void; build:boolean; blocked: boolean; workingVersion:number;
+function StructuralCanvas({ toolbar, view, components, selectedId, select, build, blocked, connectionBlocked=blocked, layoutReadOnly=false, connection, beginConnection, pickConnectionTarget, workingVersion, move, document, openedEdge, selectEdge, enter, groups, multi, focusRequest }: {
+  toolbar:ReactNode; view: StructuralView; components: Component[]; selectedId: string; select: (id: string) => void; build:boolean; blocked: boolean; workingVersion:number;
   connectionBlocked?:boolean; layoutReadOnly?:boolean; connection?:ConnectionGesture;
   beginConnection:(id:string,anchor?:ConnectionPoint)=>void; pickConnectionTarget:(id:string,anchor:ConnectionPoint)=>void;
   document: ArchitectureDocument; openedEdge: string; selectEdge: (id: string) => void;
@@ -395,6 +396,7 @@ function StructuralCanvas({ view, components, selectedId, select, build, blocked
 }) {
   const instance=useRef<ReactFlowInstance<Node,Edge>|null>(null);
   const [initialized,setInitialized]=useState(false);
+  const [zoomPercent,setZoomPercent]=useState(100);
   const [wirePointer,setWirePointer]=useState<XYPosition>();
   useEffect(()=>{if(connection?.phase!=="pick")setWirePointer(undefined);},[connection?.phase]);
   const fitted=useRef(0);
@@ -481,7 +483,7 @@ function StructuralCanvas({ view, components, selectedId, select, build, blocked
       id: edge.id, source: edge.source.componentId, target: edge.target.componentId,
       type: loop || group.length > 1 ? "offset" : "smoothstep", data: { offset }, selected: openedEdge === edge.id,
       sourceHandle:`out-${sides.source}`,targetHandle:`in-${sides.target}`, label: edge.label || relationshipName(document, edge),
-      labelStyle:{fill:"#e7f2f4",fontSize:10},labelBgStyle:{fill:"#20343f",fillOpacity:.96},labelBgPadding:[5,3],labelBgBorderRadius:4,
+      labelStyle:{fill:"#e8ecf2",fontSize:11},labelBgStyle:{fill:"#181a1f",fillOpacity:.96},labelBgPadding:[5,3],labelBgBorderRadius:4,
       style: { stroke: appearance.color, strokeDasharray: appearance.dash,
         strokeWidth: openedEdge === edge.id ? 3.5 : 2.2 },
       markerEnd: { type: MarkerType.ArrowClosed, color: appearance.color },
@@ -493,7 +495,7 @@ function StructuralCanvas({ view, components, selectedId, select, build, blocked
       <div className={styles.structuralCanvas} aria-label="Structural canvas" data-connecting={connection?.phase==="pick"}
         onPointerMove={event=>{if(connection?.phase==="pick"&&instance.current)setWirePointer(instance.current.screenToFlowPosition({x:event.clientX,y:event.clientY},{snapToGrid:false}));}}
         onPointerLeave={()=>{if(connection?.phase==="pick")setWirePointer(undefined);}}>
-        <ReactFlow nodes={flowNodes} onNodesChange={handleNodesChange} edges={edges} edgeTypes={edgeTypes} nodeTypes={nodeTypes} onInit={i=>{instance.current=i;setInitialized(true);}} fitView fitViewOptions={{maxZoom:1.15,padding:.20}} minZoom={.12} maxZoom={2.5} nodesDraggable={!blocked&&!connection} nodesConnectable={false}
+        <ReactFlow nodes={flowNodes} onNodesChange={handleNodesChange} edges={edges} edgeTypes={edgeTypes} nodeTypes={nodeTypes} onInit={i=>{instance.current=i;setInitialized(true);setZoomPercent(Math.round(i.getZoom()*100));}} onMove={(_event,viewport)=>setZoomPercent(Math.round(viewport.zoom*100))} fitView fitViewOptions={{maxZoom:1.15,padding:.20}} minZoom={.12} maxZoom={2.5} nodesDraggable={!blocked&&!connection} nodesConnectable={false}
           deleteKeyCode={null} multiSelectionKeyCode={null} disableKeyboardA11y
           onEdgeClick={(_event, edge) => {if(!connection)selectEdge(edge.id);}}
           onNodeContextMenu={(event,node)=>{if(node.type==="groupAnnotation")return;event.preventDefault();
@@ -528,17 +530,19 @@ function StructuralCanvas({ view, components, selectedId, select, build, blocked
           {wire&&<ViewportPortal><div aria-hidden="true" className={styles.diagramWirePreview}
             style={{left:wire.from.x,top:wire.from.y,width:Math.hypot(wire.to.x-wire.from.x,wire.to.y-wire.from.y),
               transform:"rotate("+Math.atan2(wire.to.y-wire.from.y,wire.to.x-wire.from.x)+"rad)"}}/></ViewportPortal>}
-          <Background variant={BackgroundVariant.Lines} gap={24} lineWidth={1} color="#3a5260" bgColor="#263a46" />
-          <MiniMap pannable zoomable nodeColor={node=>node.selected?"#8ae6d3":node.type==="groupAnnotation"?"#47616d":"#779ba8"} nodeStrokeColor="#aac2c8" maskColor="#14232d99" bgColor="#1c303a" ariaLabel="Diagram overview" width={128} height={88} />
+          <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="#333b47" bgColor="#121419" />
+          <MiniMap pannable zoomable nodeColor={node=>node.selected?"#5eead4":node.type==="groupAnnotation"?"#424a56":"#6e87a9"} nodeStrokeColor="#7d8798" maskColor="#10111499" bgColor="#101114" ariaLabel="Diagram overview" width={128} height={88} />
         </ReactFlow>
       </div>
       <div className={styles.worldSceneTitle}><strong>{view.name}</strong><small>{nodes.length} visible · {edges.length} relationships</small></div>
       {!nodes.length&&<div className={styles.diagramBlank} role="status"><h3>No visible components</h3><p>Add a component in Build mode or clear the current filters.</p></div>}
       <div className={styles.worldCamera} role="group" aria-label="Diagram camera">
-        <button type="button" disabled={!initialized||!nodes.length} onClick={()=>void instance.current?.fitView({maxZoom:1.15,padding:.20})}>Fit diagram</button>
-        <button type="button" disabled={!initialized||!fitNodes.length} onClick={()=>void instance.current?.fitView({nodes:fitNodes,maxZoom:1.5,padding:.4})}>Fit selection</button>
-        <button type="button" aria-label="Zoom out" disabled={!initialized} onClick={()=>void instance.current?.zoomOut()}>−</button>
-        <button type="button" aria-label="Zoom in" disabled={!initialized} onClick={()=>void instance.current?.zoomIn()}>+</button>
+        {toolbar}
+        <button type="button" title="Zoom out" aria-label="Zoom out" disabled={!initialized} onClick={()=>void instance.current?.zoomOut()}><UiIcon name="minus" size={16}/></button>
+        <span className={styles.zoomValue}>{zoomPercent}%</span>
+        <button type="button" title="Zoom in" aria-label="Zoom in" disabled={!initialized} onClick={()=>void instance.current?.zoomIn()}><UiIcon name="plus" size={16}/></button>
+        <button type="button" title="Fit diagram" aria-label="Fit diagram" disabled={!initialized||!nodes.length} onClick={()=>void instance.current?.fitView({maxZoom:1.15,padding:.20})}><UiIcon name="fit" size={16}/></button>
+        <button type="button" title="Fit selection" aria-label="Fit selection" disabled={!initialized||!fitNodes.length} onClick={()=>void instance.current?.fitView({nodes:fitNodes,maxZoom:1.5,padding:.4})}><UiIcon name="cursor" size={16}/></button>
       </div>
       </div>
       <ul className={styles.edgeLegend} aria-label="Relationship legend">
@@ -548,7 +552,7 @@ function StructuralCanvas({ view, components, selectedId, select, build, blocked
           </svg>{entry.label}
         </li>)}
       </ul>
-      <div className={styles.worldInstructions}>Wheel: zoom · Drag background: pan · {connection?"Click another component to connect":build?(layoutReadOnly?"Layout read-only · Right-click: connect":"Drag node: move · Right-click: connect"):"Click: inspect"} · Double-click: enter interior · Esc: cancel</div>
+      <details className={styles.canvasHelp}><summary title="Diagram keyboard shortcuts"><UiIcon name="help" size={16}/> Controls</summary><div>Wheel: zoom · Drag background: pan · {connection?"Click another component to connect":build?(layoutReadOnly?"Layout read-only · Right-click: connect":"Drag node: move · Right-click: connect"):"Click: inspect"} · Double-click: enter interior · Esc: cancel</div></details>
     </section>
   );
 }

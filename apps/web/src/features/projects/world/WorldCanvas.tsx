@@ -11,14 +11,15 @@ import { localGet,localSet } from "../VisualManagement.js";
 import styles from "../projects.module.css";
 import type { ConnectionGesture, ConnectionPoint } from "../QuickConnect.js";
 
-export function WorldCanvas({view,components,document,selectedId,select,enter,fallback,build,editable,workingVersion,placement,place,move,cancel,links,selectedEdge,groups,multi,focusRequest,connection,beginConnection,pickConnectionTarget}:{
-  view:WorldView;components:Component[];document:ArchitectureDocument;selectedId:string;select:(id:string,additive?:boolean)=>void;enter:(id:string)=>void;fallback:ReactNode;
+export function WorldCanvas({toolbar,view,components,document,selectedId,select,enter,fallback,build,editable,workingVersion,placement,place,move,cancel,links,selectedEdge,groups,multi,focusRequest,connection,beginConnection,pickConnectionTarget}:{
+  toolbar:ReactNode;view:WorldView;components:Component[];document:ArchitectureDocument;selectedId:string;select:(id:string,additive?:boolean)=>void;enter:(id:string)=>void;fallback:ReactNode;
   build:boolean;editable:boolean;workingVersion:number;placement?:{name:string;category:string};place:(position:Point)=>void;move:(id:string,position:WorldPosition)=>Promise<boolean>;
   connection?:ConnectionGesture;beginConnection:(id:string,point:ConnectionPoint)=>void;pickConnectionTarget:(id:string,point:ConnectionPoint)=>void;
   cancel:()=>void;links:WorldLink[];selectedEdge:string;groups:Group[];multi:string[];focusRequest:number;
 }) {
   const host=useRef<HTMLDivElement>(null), mini=useRef<HTMLCanvasElement>(null), adapter=useRef<WorldAdapter>(null);
   const actions=useRef<Interaction>({select,move,place,cancel,enter,beginConnection,pickConnectionTarget});actions.current={select,move,place,cancel,enter,beginConnection,pickConnectionTarget};
+  const [zoomPercent,setZoomPercent]=useState(100);
   const [status,setStatus]=useState<"loading"|"ready"|"failed">("loading");
   const [snap,setSnap]=useState(()=>localGet("systemarch.world.snap",true,(v):v is boolean=>typeof v==="boolean"));
   const pins=new Map(document.semantic.definitions?.map(({definition})=>[`${definition.id}@${definition.version}`,definition]));
@@ -43,7 +44,7 @@ export function WorldCanvas({view,components,document,selectedId,select,enter,fa
       if(cancelled||!host.current)return;
       instance=new WorldAdapter(host.current,mini.current,{select:(id,additive)=>actions.current.select(id,additive),move:(id,p)=>actions.current.move(id,p),
         place:p=>actions.current.place(p),enter:id=>actions.current.enter(id),cancel:()=>actions.current.cancel(),
-        beginConnection:(id,p)=>actions.current.beginConnection(id,p),pickConnectionTarget:(id,p)=>actions.current.pickConnectionTarget(id,p)},()=>{if(!cancelled)setStatus("failed");});
+        beginConnection:(id,p)=>actions.current.beginConnection(id,p),pickConnectionTarget:(id,p)=>actions.current.pickConnectionTarget(id,p)},()=>{if(!cancelled)setStatus("failed");},setZoomPercent);
       adapter.current=instance;instance.update(latest.current);await instance.mount();
       if(!cancelled)setStatus(s=>s==="failed"?s:"ready");
     }).catch(()=>{if(!cancelled)setStatus("failed");});
@@ -67,11 +68,11 @@ export function WorldCanvas({view,components,document,selectedId,select,enter,fa
       {status==="ready"&&scene.objects.length===0&&!placement&&<div className={styles.worldBlank} role="status">
         <h3>No placed components</h3><p>{build?"Choose a component in the catalog and place it on the grid, or clear filters.":"Switch to Build to place components, or clear filters."}</p>
       </div>}
-      <div className={styles.worldCamera} role="group" aria-label="World camera">
+      <div className={styles.worldCamera} role="group" aria-label="World tools">{toolbar}
         <button type="button" disabled={status!=="ready"} onClick={()=>adapter.current?.fit()} title="Fit world" aria-label="Fit world"><UiIcon name="fit" size={17}/></button>
         <button type="button" disabled={status!=="ready"||!fitIds.length} onClick={()=>adapter.current?.fit(fitIds)} title="Fit selection" aria-label="Fit selection"><UiIcon name="cursor" size={17}/></button>
         <button type="button" aria-label="Zoom out" disabled={status!=="ready"} onClick={()=>adapter.current?.zoom(.8)} title="Zoom out"><UiIcon name="minus" size={17}/></button>
-        <button type="button" aria-label="Zoom in" disabled={status!=="ready"} onClick={()=>adapter.current?.zoom(1.25)} title="Zoom in"><UiIcon name="plus" size={17}/></button>
+        <span className={styles.zoomValue}>{zoomPercent}%</span><button type="button" aria-label="Zoom in" disabled={status!=="ready"} onClick={()=>adapter.current?.zoom(1.25)} title="Zoom in"><UiIcon name="plus" size={17}/></button>
       </div>
       {overlap&&<p className={styles.worldOverlap} role="status">Buildings share a tile. Visual overlap only.</p>}
       <div className={styles.minimap}><canvas ref={mini} width={176} height={112} aria-label="World overview and current viewport. Click to center; use camera buttons or keyboard as alternative."/><span>Overview</span></div>
