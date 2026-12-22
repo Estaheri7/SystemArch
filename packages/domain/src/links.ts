@@ -160,10 +160,10 @@ function removeChangedRoute(document: ArchitectureDocument, previous: Relationsh
     ? removeRoutes(document, new Set([next.id])) : document.presentation;
 }
 
-function removeRoutes(document: ArchitectureDocument, ids: Set<string>) {
+export function removeRoutes(document: ArchitectureDocument, ids: ReadonlySet<string>) {
   const views = document.presentation.views;
   if (!views || !ids.size) return document.presentation;
-  return { views: Object.fromEntries(Object.entries(views).map(([id, view]) => [id, {
+  return { ...document.presentation, views: Object.fromEntries(Object.entries(views).map(([id, view]) => [id, {
     ...view,
     ...(view.routeByRelationshipId && { routeByRelationshipId: Object.fromEntries(
       Object.entries(view.routeByRelationshipId).filter(([edgeId]) => !ids.has(edgeId)),

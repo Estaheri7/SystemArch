@@ -7,7 +7,7 @@ import { UpgradeEditor } from "./UpgradeEditor.js";
 import { Background, BackgroundVariant, BaseEdge, Handle, MarkerType, MiniMap, NodeChangeset, Position, ReactFlow, useNodesState, ViewportPortal } from "@xyflow/react";
 import type { Edge, EdgeProps, Node, XYPosition, NodeProps, ReactFlowInstance, OnNodesChange } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { completeViewLayout, componentBlockers, nextStructuralPosition, propertyMatches, propertyValueSchema, scopePath } from "@systemarch/domain";
+import { completeViewLayout, nextStructuralPosition, previewComponentDelete, propertyMatches, propertyValueSchema, scopePath } from "@systemarch/domain";
 import type { ArchitectureDocument, Component, Definition, Property, PropertyValue, PropertyValues, Relationship, StructuralView, View } from "@systemarch/domain";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
@@ -697,7 +697,7 @@ function ComponentDeleteDialog({ component, document, blocked, close, confirm }:
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const blockers = componentBlockers(document, component.id);
+  const { blockers, relationships } = previewComponentDelete(document, component.id);
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -711,7 +711,12 @@ function ComponentDeleteDialog({ component, document, blocked, close, confirm }:
     {blockers.length > 0 ? <>
       <p>Resolve these references before deleting the component.</p>
       <ul>{blockers.map((blocker, index) => <li key={index}>{blocker}</li>)}</ul>
-    </> : <p>This removes the component, its ports, placements, and group memberships. You can undo this deletion.</p>}
+    </> : <>
+      <p>This removes the component, its ports, placements, and group memberships. You can undo this deletion.</p>
+      {relationships.length > 0 && <p>
+        This also removes {relationships.length} incoming or outgoing {relationships.length === 1 ? "connection" : "connections"}.
+      </p>}
+    </>}
     <div className={styles.editorActions}>
       <button type="button" onClick={close}>Cancel</button>
       <button className={styles.dangerAction} type="button" disabled={blocked || blockers.length > 0}

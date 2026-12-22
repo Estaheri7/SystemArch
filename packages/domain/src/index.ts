@@ -18,7 +18,7 @@ export {
 export type { ArchitectureDocument, Component, DefinitionRef, EntityId, EntityRef, Scope } from "./schema.js";
 export { definitionKey, definitionSchema, pinSchema, propertyMatches, propertySchema, propertyValueSchema, propertyValuesSchema } from "./definitions.js";
 export type { Definition, DefinitionPin, Property, PropertyValue, PropertyValues } from "./definitions.js";
-export { componentBlockers } from "./components.js";
+export { previewComponentDelete } from "./components.js";
 export { interfaceDirections, interfaceInteractions, relationshipKinds, relationshipSchema } from "./link-schema.js";
 export type { Endpoint, Port, Relationship, RelationshipVocabulary } from "./link-schema.js";
 export { portRelationships, relationshipNotices } from "./links.js";

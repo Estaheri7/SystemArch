@@ -5,6 +5,7 @@ import type { DefinitionPin, PropertyValues } from "./definitions.js";
 import { definitionRefSchema, entityIdSchema, nameSchema, pointSchema } from "./schema.js";
 import type { ArchitectureDocument } from "./schema.js";
 import { instantiateComposite } from "./composites.js";
+import { removeRoutes } from "./links.js";
 import { completeViewLayout } from "./views.js";
 
 export const structuralPayloads = {
@@ -21,16 +22,20 @@ type StructuralCommand = {
   [K in keyof typeof structuralPayloads]: { kind: K; payload: z.infer<typeof structuralPayloads[K]> }
 }[keyof typeof structuralPayloads];
 
-export function componentBlockers(document: ArchitectureDocument, id: string) {
+export function previewComponentDelete(document: ArchitectureDocument, id: string) {
   const { components, scopes } = document.semantic;
-  return [
-    ...engineeringBlockers(document,[{kind:"component",id},...Object.values(document.semantic.interfaces??{}).filter(p=>p.ownerComponentId===id).map(p=>({kind:"interface" as const,id:p.id}))]),
+  const relationships = Object.values(document.semantic.relationships ?? {})
+    .filter(({ source, target }) => source.componentId === id || target.componentId === id);
+  const blockers = [
+    ...engineeringBlockers(document, [
+      { kind: "component", id },
+      ...Object.values(document.semantic.interfaces ?? {}).filter(port => port.ownerComponentId === id)
+        .map(port => ({ kind: "interface" as const, id: port.id })),
+      ...relationships.map(edge => ({ kind: "relationship" as const, id: edge.id })),
+    ]),
     ...Object.values(document.semantic.interfaces??{}).filter(port=>port.mapping&&
       document.semantic.interfaces?.[port.mapping.interfaceId]?.ownerComponentId===id && port.ownerComponentId!==id)
       .map(port=>`Public port “${port.name}” (${port.id}) maps to this component`),
-    ...Object.values(document.semantic.relationships ?? {})
-      .filter(({ source, target }) => source.componentId === id || target.componentId === id)
-      .map((edge) => `Relationship “${edge.label || edge.kind}” (${edge.id})`),
     ...Object.values(scopes).filter((scope) => scope.ownerComponentId === id)
       .map((scope) => `Owns scope “${scope.name}”`),
     ...Object.values(components).filter((component) => component.id !== id &&
@@ -38,6 +43,7 @@ export function componentBlockers(document: ArchitectureDocument, id: string) {
         propertyReferences(value).some((ref) => ref.kind === "component" && ref.id === id)))
       .map((component) => `Referenced by “${component.name}”`),
   ];
+  return { blockers, relationships };
 }
 
 const failure = (code: string, message: string) => ({ ok: false as const, code, message });
@@ -143,21 +149,26 @@ export function reduceStructural(
     } } }, "Move component");
   }
 
-  const blockers = componentBlockers(document, component.id);
+  const { blockers, relationships } = previewComponentDelete(document, component.id);
   if (blockers.length) return failure("component_referenced", "This component is still referenced. Review its delete preview.");
   const remaining = { ...components };
   delete remaining[component.id];
   const interfaces = Object.fromEntries(Object.entries(semantic.interfaces ?? {})
     .filter(([, entry]) => entry.ownerComponentId !== component.id));
-  const nextViews = { ...views };
-  for (const view of Object.values(views)) {
+  const removedIds = new Set(relationships.map(edge => edge.id));
+  const remainingRelationships = Object.fromEntries(Object.entries(semantic.relationships ?? {})
+    .filter(([id]) => !removedIds.has(id)));
+  const nextPresentation = removeRoutes(document, removedIds);
+  const nextViews = { ...nextPresentation.views };
+  for (const view of Object.values(nextViews)) {
     if (!Object.hasOwn(view.layoutByEntityId, component.id)) continue;
     const layout = { ...view.layoutByEntityId };
     delete layout[component.id];
     nextViews[view.id] = { ...view, layoutByEntityId: layout };
   }
   return success({ ...document, semantic: { ...semantic, components: remaining, interfaces,
+      ...(semantic.relationships && { relationships: remainingRelationships }),
       ...(semantic.groups&&{groups:Object.fromEntries(Object.values(semantic.groups).map(g=>[g.id,{...g,memberIds:g.memberIds.filter(id=>id!==component.id)}]))}) },
-    presentation: presentation.views ? { ...presentation, views: nextViews } : presentation,
+    presentation: nextPresentation.views ? { ...nextPresentation, views: nextViews } : nextPresentation,
   }, "Delete component");
 }
