@@ -21,7 +21,7 @@ export function EventContractEditor({draft,change,disabled,document}:{draft:Even
   const b=draft.body,update=(delta:Partial<Event["body"]>)=>change({...draft,body:{...b,...delta}});
   const message=(id:string,delta:Partial<Event["body"]["messages"][number]>)=>update({messages:b.messages.map(m=>m.id===id?{...m,...delta}:m)});
   const channel=(id:string,delta:Partial<Channel>)=>update({channels:b.channels.map(c=>c.id===id?{...c,...delta}:c)});
-  return <div className={styles.engineeringSection}><h3>Event and channel contract</h3>
+  return <div className={styles.engineeringSection}><h3>Events</h3>
     <label>Version<input value={b.version} onChange={e=>update({version:e.target.value})}/></label>
     <h3>Messages</h3>
     {b.messages.map(m=>{const blockers=engineeringBlockers(document,[{kind:"message",id:m.id},...[...m.payload,...m.headers].map(f=>({kind:"schema-field" as const,id:f.id}))]);const used=b.channels.some(c=>c.messageIds.includes(m.id));return <details key={m.id} open className={styles.engineeringSection}><summary>{m.name}</summary>
@@ -33,7 +33,7 @@ export function EventContractEditor({draft,change,disabled,document}:{draft:Even
       <button type="button" disabled={disabled||used||!!blockers.length} onClick={()=>update({messages:b.messages.filter(x=>x.id!==m.id)})}>Remove message</button>
     </details>;})}
     <button type="button" disabled={disabled||b.messages.length>=100} onClick={()=>update({messages:[...b.messages,{id:crypto.randomUUID(),name:"Message",description:"",payload:[],headers:[]}]})}>+ Message</button>
-    <h3>Channels and topology</h3>
+    <h3>Channels</h3>
     {b.channels.map(c=>{const blockers=engineeringBlockers(document,[{kind:"channel",id:c.id}]);return <details key={c.id} open className={styles.engineeringSection}><summary>{c.name}</summary>
       <div className={styles.eventTopology}>
         <div><small>Publishers</small>{c.publishers.map(r=><strong key={r.id}>{traceRefLabel(document,r)}</strong>)}{!c.publishers.length&&<span>No publisher</span>}</div>

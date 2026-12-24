@@ -8,7 +8,7 @@ export function RequirementEditor({draft,change,disabled,document}:{draft:Requir
   const b=draft.body,update=(delta:Partial<Requirement["body"]>)=>change({...draft,body:{...b,...delta}});
   const edit=(id:string,delta:Partial<Requirement["body"]["criteria"][number]>)=>update({criteria:b.criteria.map(c=>c.id===id?{...c,...delta}:c)});
   return <div className={styles.engineeringSection}>
-    <h3>Requirement</h3><details className={styles.editorDisclosure}><summary>Classification and rationale</summary>
+    <details className={styles.editorDisclosure}><summary>Category and reason</summary>
       <label>Category<select value={b.category} onChange={e=>update({category:e.target.value as typeof b.category,customCategory:e.target.value==="custom"?b.customCategory??"":undefined})}><option>functional</option><option>nonfunctional</option><option>custom</option></select></label>
 
     {b.category==="custom"&&<label>Custom category<input value={b.customCategory??""} onChange={e=>update({customCategory:e.target.value})}/></label>}
@@ -29,7 +29,7 @@ export function RequirementEditor({draft,change,disabled,document}:{draft:Requir
       </fieldset>;
     })}
     <button type="button" disabled={disabled||b.criteria.length>=100} onClick={()=>update({criteria:[...b.criteria,{id:crypto.randomUUID(),statement:"",metric:""}]})}>+ Acceptance criterion</button>
-    <p>Use implements, satisfies or verifies trace links to mark design coverage. Coverage does not establish verification.</p>
+    <p>To show that the design covers this requirement, add an “implements”, “satisfies” or “verifies” link.</p>
   </div>;
 }
 export function RequirementCoverage({document,coverage:{states,problem},navigate}:{document:ArchitectureDocument;coverage:ReturnType<typeof useCoverage>;navigate:(ref:TraceRef)=>void}){

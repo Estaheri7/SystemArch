@@ -1,4 +1,3 @@
-import type { Pen } from "./buildings.js";
 import type { Point } from "./geometry.js";
 
 interface Paint { fill?: string; fillOpacity?: number; stroke?: string; strokeWidth?: number; strokeOpacity?: number; dash?: number[] }
@@ -39,41 +38,6 @@ export function fitText(text: string, size: number, width: number, bold = false)
 }
 
 export const hex = (color: number) => `#${color.toString(16).padStart(6, "0")}`;
-
-/** Records building artwork as plain shapes at a position. */
-export class Recorder implements Pen {
-  private outline: Shape[] = [];
-  private painted = false;
-  constructor(private readonly shapes: Shape[], private readonly origin: Point) {}
-  private begin(shape: Shape) {
-    if (this.painted) this.outline = [];
-    this.painted = false;
-    this.outline.push(shape);
-    return this;
-  }
-  private at(x: number, y: number) { return { x: x + this.origin.x, y: y + this.origin.y }; }
-  poly(points: number[]) {
-    return this.begin({ kind: "path", closed: true, points: Array.from({ length: Math.floor(points.length / 2) }, (_, index) => this.at(points[index * 2]!, points[index * 2 + 1]!)) });
-  }
-  rect(x: number, y: number, width: number, height: number) { return this.begin({ kind: "rect", ...this.at(x, y), width, height, radius: 0 }); }
-  circle(x: number, y: number, radius: number) { return this.ellipse(x, y, radius, radius); }
-  ellipse(x: number, y: number, rx: number, ry: number) { return this.begin({ kind: "ellipse", ...this.at(x, y), rx, ry }); }
-  moveTo(x: number, y: number) { return this.begin({ kind: "path", closed: false, points: [this.at(x, y)] }); }
-  lineTo(x: number, y: number) {
-    const current = this.outline.at(-1);
-    if (current?.kind === "path") current.points.push(this.at(x, y));
-    return this;
-  }
-  private paint(style: Paint) {
-    for (const shape of this.outline) this.shapes.push({ ...shape, ...style });
-    this.painted = true;
-    return this;
-  }
-  fill(style: number | { color: number; alpha?: number }) {
-    return this.paint(typeof style === "number" ? { fill: hex(style) } : { fill: hex(style.color), fillOpacity: style.alpha ?? 1 });
-  }
-  stroke({ color, width = 1, alpha = 1 }: { color: number; width?: number; alpha?: number }) { return this.paint({ stroke: hex(color), strokeWidth: width, strokeOpacity: alpha }); }
-}
 
 function box(shape: Shape): [number, number, number, number] {
   const pad = (shape.strokeWidth ?? 0) / 2;

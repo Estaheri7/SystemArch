@@ -43,12 +43,12 @@ function PortChoice({document,id,direction,value,change,disabled}:{
   change: (id:string)=>void; disabled:boolean;
 }) {
   const ports=portsFor(document,id,direction);
-  return <label>{direction==="out"?"Output port":"Input port"}
+  if(!ports.length)return null;
+  return <label>{document.semantic.components[id]?.name}: {direction==="out"?"output":"input"}
     <select value={value} onChange={event=>change(event.target.value)} disabled={disabled}>
-      <option value="">Component only (no port)</option>
+      <option value="">The component itself</option>
       {ports.map(port=><option key={port.id} value={port.id}>{port.name} · {port.direction}{port.protocol?" · "+port.protocol:""}</option>)}
     </select>
-    {!ports.length&&<small>No matching ports. You can connect the component itself.</small>}
   </label>;
 }
 
@@ -84,21 +84,9 @@ export function QuickConnect({document,draft,change,cancel,confirm,blocked,canPi
     return ()=>observer.disconnect();
   },[draft.phase,draft.anchor]);
   if(!origin)return null;
-  return <div ref={box} className={styles.quickConnect} data-phase={draft.phase} tabIndex={-1}
-    role="dialog" aria-modal={false} aria-label="Connect components" onContextMenu={event=>event.preventDefault()}>
-    {draft.phase==="pick"?<>
-      <div role="status"><strong>{draft.direction==="out"?origin.name+" → …":"… → "+origin.name}</strong>
-        <small>{kindName} · Click another component to choose its {oppositeDirection(draft.direction)==="in"?"input":"output"} port.</small></div>
-      <button type="button" onClick={()=>change({...draft,phase:"source",targetId:undefined,targetPort:""})}>Back</button>
-      <button type="button" onClick={cancel}>Cancel</button>
-    </>:<form className={styles.quickConnectForm} onSubmit={event=>{
-      event.preventDefault();if(blocked)return;
-      if(draft.phase==="source"&&sourceValid&&canPickTarget)change({...draft,phase:"pick"});
-      else if(relationship)confirm();
-    }}>
-      <div className={styles.quickConnectHeading}><strong>{draft.phase==="source"?"Connect "+origin.name:"Complete connection"}</strong>
-        <button type="button" aria-label="Cancel connection" onClick={cancel}>×</button></div>
-      {draft.phase==="source"?<>
+  const turn=(direction:ConnectionDirection)=>{if(draft.direction!==direction)change({...draft,direction,originPort:defaultConnectionPort(document,origin.id,direction),
+    targetPort:target?defaultConnectionPort(document,target.id,oppositeDirection(direction)):""});};
+  const settings=<>
         <label>Connection type
           <select value={draft.kind} disabled={blocked} onChange={e=>change({...draft,kind:e.target.value})}>
             <optgroup label="Built-in">{relationshipKinds.filter(kind=>kind!=="custom").map(kind=><option key={kind}>{kind}</option>)}</optgroup>
@@ -106,18 +94,35 @@ export function QuickConnect({document,draft,change,cancel,confirm,blocked,canPi
           </select>
         </label>
         <div className={styles.quickDirection} role="group" aria-label="Direction from selected component">
-          <button type="button" aria-pressed={draft.direction==="out"} disabled={blocked} onClick={()=>{if(draft.direction!=="out")change({...draft,direction:"out",originPort:defaultConnectionPort(document,origin.id,"out")});}}>Out →</button>
-          <button type="button" aria-pressed={draft.direction==="in"} disabled={blocked} onClick={()=>{if(draft.direction!=="in")change({...draft,direction:"in",originPort:defaultConnectionPort(document,origin.id,"in")});}}>← In</button>
+          <button type="button" aria-pressed={draft.direction==="out"} disabled={blocked} onClick={()=>turn("out")}>From {origin.name}</button>
+          <button type="button" aria-pressed={draft.direction==="in"} disabled={blocked} onClick={()=>turn("in")}>To {origin.name}</button>
         </div>
         <PortChoice document={document} id={origin.id} direction={draft.direction} value={draft.originPort}
           change={originPort=>change({...draft,originPort})} disabled={blocked}/>
+  </>;
+  return <div ref={box} className={styles.quickConnect} data-phase={draft.phase} tabIndex={-1}
+    role="dialog" aria-modal={false} aria-label="Connect components" onContextMenu={event=>event.preventDefault()}>
+    {draft.phase==="pick"?<>
+      <div role="status"><strong>{draft.direction==="out"?origin.name+" → …":"… → "+origin.name}</strong>
+        <small>Click the component to connect to</small></div>
+      <button type="button" onClick={cancel}>Cancel</button>
+    </>:<form className={styles.quickConnectForm} onSubmit={event=>{
+      event.preventDefault();if(blocked)return;
+      if(draft.phase==="source"&&sourceValid&&canPickTarget)change({...draft,phase:"pick"});
+      else if(relationship)confirm();
+    }}>
+      <div className={styles.quickConnectHeading}><strong>{draft.phase==="source"?"Connect "+origin.name:"New connection"}</strong>
+        <button type="button" aria-label="Cancel connection" onClick={cancel}>×</button></div>
+      {draft.phase==="source"?<>
+        {settings}
         <button className={styles.primaryAction} type="submit" disabled={blocked||!sourceValid||!canPickTarget}>Choose other component</button>
         {!canPickTarget&&<small>Add or reveal another component in this scope first.</small>}
       </>:target&&<>
         <div className={styles.quickConnectSummary}><strong>{draft.direction==="out"?origin.name:target.name} → {draft.direction==="out"?target.name:origin.name}</strong><small>{kindName}</small></div>
+        {settings}
         <PortChoice document={document} id={target.id} direction={oppositeDirection(draft.direction)} value={draft.targetPort}
           change={targetPort=>change({...draft,targetPort})} disabled={blocked}/>
-        {!!notices.length&&<details className={styles.quickConnectNotices}><summary>{notices.length} compatibility {notices.length===1?"notice":"notices"}</summary>
+        {!!notices.length&&<details className={styles.quickConnectNotices}><summary>{notices.length} {notices.length===1?"thing":"things"} to check</summary>
           <ul>{notices.map((notice,index)=><li key={index}>{notice}</li>)}</ul></details>}
         <div className={styles.quickDirection}>
           <button type="button" onClick={()=>change({...draft,phase:"pick",targetId:undefined,targetPort:""})}>Choose again</button>

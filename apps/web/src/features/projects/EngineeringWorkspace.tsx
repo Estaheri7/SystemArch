@@ -19,7 +19,7 @@ import { coverageLabels, useCoverage } from "../simulation/coverage.js";
 import { mayDiscardDraft, useUnsavedDraft } from "./unsaved-draft.js";
 
 type Commands=ReturnType<typeof useBranchCommands>;
-export type EngineeringFocus={id?:string;owner?:TraceRef};
+export type EngineeringFocus={id?:string;owner?:TraceRef;page?:ArtifactInput["kind"]};
 type Navigate=(ref:TraceRef)=>void;
 const keyOf=(ref:TraceRef)=>ref.kind+":"+ref.id;
 const artifactRef=(id:string):TraceRef=>({kind:"artifact",id});
@@ -37,31 +37,39 @@ function scopeOf(document:ArchitectureDocument,ref:TraceRef|undefined):string|un
   }
 }
 function refDescription(document:ArchitectureDocument,ref:TraceRef){
-  return traceRefLabel(document,ref)+" · "+ref.kind+" · "+ref.id.slice(0,8);
+  return traceRefLabel(document,ref)+" · "+ref.kind;
 }
+/** Adds part of the ID only where two entries would otherwise read the same. */
+function distinctNames(document:ArchitectureDocument,refs:readonly TraceRef[],describe=refDescription){
+  const names=refs.map(ref=>describe(document,ref)),count=new Map<string,number>();
+  for(const name of names)count.set(name,(count.get(name)??0)+1);
+  return names.map((name,index)=>count.get(name)===1?name:name+" · "+refs[index]!.id.slice(0,8));
+}
+const kindName=(kind:string)=>{const words=kind.replaceAll("-"," ");return words[0]!.toUpperCase()+words.slice(1);};
 export function ReferencePicker({document,value,change,label,allowArtifact=true,exclude,disabled=false,allowedKinds}:{
   document:ArchitectureDocument;value?:TraceRef;change:(ref:TraceRef|undefined)=>void;label:string;
   allowArtifact?:boolean;exclude?:TraceRef;disabled?:boolean;allowedKinds?:readonly TraceRef["kind"][];
 }){
   const [kind,setKind]=useState<TraceRef["kind"]>(value?.kind??allowedKinds?.[0]??"component"),[query,setQuery]=useState("");
   const all=useMemo(()=>traceRefs(document).filter(ref=>(allowArtifact||isArchitectureRef(ref))&&(!allowedKinds||allowedKinds.includes(ref.kind))&&(!exclude||!sameTraceRef(ref,exclude))),[document,allowArtifact,exclude?.id,exclude?.kind,allowedKinds]);
-  const options=all.filter(ref=>ref.kind===kind&&refDescription(document,ref).toLowerCase().includes(query.toLowerCase()));
+  const options=all.filter(ref=>ref.kind===kind&&(refDescription(document,ref)+" "+ref.id).toLowerCase().includes(query.toLowerCase()));
   const retained=value&&all.find(ref=>sameTraceRef(ref,value));
   const shown=options.slice(0,100);
   if(retained&&!shown.some(ref=>sameTraceRef(ref,retained)))shown.unshift(retained);
+  const names=distinctNames(document,shown,traceRefLabel);
   return <fieldset className={styles.engineeringPicker} disabled={disabled}>
     <legend>{label}</legend>
     <div className={styles.engineeringTwo}>
       <label>Kind<select value={kind} onChange={e=>{setKind(e.target.value as TraceRef["kind"]);setQuery("");change(undefined);}}>
-        {(["scope","component","interface","relationship","group","artifact","decision-option","deployment-capacity","deployment-route","deployment-instance","deployment-resource","deployment-zone","environment","flow-edge","flow-step","data-fk","data-index","data-constraint","data-column","data-mapping","data-relation","data-attribute","data-entity","channel","message","schema-field","operation","criterion"] as const).filter(k=>(allowArtifact||isArchitectureRef({kind:k,id:""} as TraceRef))&&(!allowedKinds||allowedKinds.includes(k))).map(k=><option key={k}>{k}</option>)}
+        {(["scope","component","interface","relationship","group","artifact","decision-option","deployment-capacity","deployment-route","deployment-instance","deployment-resource","deployment-zone","environment","flow-edge","flow-step","data-fk","data-index","data-constraint","data-column","data-mapping","data-relation","data-attribute","data-entity","channel","message","schema-field","operation","criterion"] as const).filter(k=>(allowArtifact||isArchitectureRef({kind:k,id:""} as TraceRef))&&(!allowedKinds||allowedKinds.includes(k))).map(k=><option key={k} value={k}>{kindName(k)}</option>)}
       </select></label>
-      <label>Find<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name or ID"/></label>
-    </div>
-    <label>Reference<select value={retained?keyOf(retained):""} onChange={e=>change(all.find(ref=>keyOf(ref)===e.target.value))}>
+      <label>Item<select value={retained?keyOf(retained):""} onChange={e=>change(all.find(ref=>keyOf(ref)===e.target.value))}>
       <option value="">None selected</option>
-      {shown.map(ref=><option key={keyOf(ref)} value={keyOf(ref)}>{refDescription(document,ref)}</option>)}
+      {shown.map((ref,index)=><option key={keyOf(ref)} value={keyOf(ref)}>{names[index]}</option>)}
     </select></label>
-    {options.length>100&&<small>Showing the first 100 of {options.length} matching references. Narrow your search.</small>}
+    </div>
+    {(options.length>12||query)&&<label>Find<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name or ID"/></label>}
+    {options.length>100&&<small>Showing the first 100 of {options.length} matching items. Narrow your search.</small>}
   </fieldset>;
 }
 export function RelatedArtifacts({document,ref,open,create,blocked}:{
@@ -73,10 +81,10 @@ export function RelatedArtifacts({document,ref,open,create,blocked}:{
     const other=sameTraceRef(l.from,ref)?l.to:l.from;
     const parent=parentArtifact(document,other);if(parent)linked.set(parent.id,parent);
   }
-  return <section className={styles.relatedPanel}><h3><UiIcon name="file" size={16}/> Engineering artifacts ({linked.size})</h3>
-    {!linked.size&&<p>No related artifacts.</p>}
+  return <section className={styles.relatedPanel}><h3><UiIcon name="file" size={16}/> Requirements and notes ({linked.size})</h3>
+    {!linked.size&&<p>Nothing is linked to this yet.</p>}
     {[...linked.values()].map(a=><button type="button" className={styles.engineeringRelated} key={a.id} onClick={()=>open(a.id)}><UiIcon name={a.kind==="contract"?"code":a.kind==="requirement"?"check":"file"} size={17}/><span><strong>{a.title}</strong><small>{a.kind} · {a.status}</small></span><UiIcon name="right" size={13}/></button>)}
-    <button type="button" disabled={blocked} onClick={create}>New documentation note</button>
+    <button type="button" disabled={blocked} onClick={create}><UiIcon name="plus" size={14}/> Add a note</button>
   </section>;
 }
 export const artifactKinds=["verification","decision","deployment","flow","data-model","event-contract","contract","requirement","documentation"] as const satisfies readonly ArtifactInput["kind"][];
@@ -128,7 +136,7 @@ function TraceEditor({document,id,commands,blocked,navigate}:{document:Architect
       const link:TraceLink={id:editing||crypto.randomUUID(),from:direction==="out"?ref:target,to:direction==="out"?target:ref,kind,note,...(kind==="custom"&&{customKind:customKind.trim()})};
       if(await commands.dispatch({kind:editing?"trace.update":"trace.create",payload:link})){setEditing("");setTarget(undefined);setNote("");}
     }}>
-      <label>Trace source<select value={keyOf(ref)} onChange={e=>{setSource(sources.find(r=>keyOf(r)===e.target.value)??root);setTarget(undefined);}} disabled={blocked}>{sources.map(r=><option key={keyOf(r)} value={keyOf(r)}>{refDescription(document,r)}</option>)}</select></label>
+      <label>Trace source<select value={keyOf(ref)} onChange={e=>{setSource(sources.find(r=>keyOf(r)===e.target.value)??root);setTarget(undefined);}} disabled={blocked}>{sources.map((r,index)=><option key={keyOf(r)} value={keyOf(r)}>{distinctNames(document,sources)[index]}</option>)}</select></label>
       <ReferencePicker document={document} value={target} change={setTarget} label="Related object" exclude={ref} disabled={blocked}/>
       <div className={styles.engineeringTwo}>
         <label>Link direction<select value={direction} onChange={e=>setDirection(e.target.value as typeof direction)} disabled={blocked}><option value="out">Source → object</option><option value="in">Object → source</option></select></label>
@@ -161,13 +169,13 @@ function ArtifactEditor({initial,saved,commands,blocked,navigate,onSave,onDelete
       if(await commands.dispatch({kind:saved?"artifact.update":"artifact.create",payload:parsed.data}))onSave(draft.id);
     }}>
       <div className={styles.engineeringDetailHeading}>
-        <div><small>{saved?<span title={saved.id}>{saved.id.slice(0,8)} · {singular[draft.kind]}</span>:"New "+singular[draft.kind]}</small><h2>{draft.title||"New "+singular[draft.kind]}</h2></div>
-        {tab==="details"&&<button className={styles.primaryAction} type="submit" disabled={blocked||!draft.title.trim()}>Save artifact</button>}
+        <div><small>{saved?<span title={saved.id}>{singular[draft.kind]}</span>:"New "+singular[draft.kind]}</small><h2>{draft.title||"New "+singular[draft.kind]}</h2></div>
+        {tab==="details"&&<button className={styles.primaryAction} type="submit" disabled={blocked||!draft.title.trim()}>Save</button>}
       </div>
-      <div className={styles.detailTabs} role="group" aria-label="Artifact sections">
+      <div className={styles.detailTabs} role="group" aria-label="Sections">
         <button type="button" aria-pressed={tab==="details"} onClick={()=>setTab("details")}>Details</button>
-        <button type="button" disabled={!saved} aria-pressed={tab==="traces"} onClick={()=>setTab("traces")}>Trace links</button>
-        {hasProjection&&<button type="button" aria-pressed={tab==="projection"} onClick={()=>setTab("projection")}>Projection</button>}
+        <button type="button" disabled={!saved} aria-pressed={tab==="traces"} onClick={()=>setTab("traces")}>Links</button>
+        {hasProjection&&<button type="button" aria-pressed={tab==="projection"} onClick={()=>setTab("projection")}>Diagram</button>}
         {draft.kind==="requirement"&&<button type="button" disabled={!saved} aria-pressed={tab==="verification"} onClick={()=>setTab("verification")}>Verification</button>}
       </div>
       <fieldset className={styles.engineeringFields} hidden={tab!=="details"} disabled={blocked||tab!=="details"}>
@@ -176,30 +184,30 @@ function ArtifactEditor({initial,saved,commands,blocked,navigate,onSave,onDelete
           {draft.kind==="requirement"&&<label>Priority<select value={draft.body.priority} onChange={e=>setDraft({...draft,body:{...draft.body,priority:e.target.value as typeof draft.body.priority}})}>{["low","medium","high","critical"].map(p=><option key={p}>{p}</option>)}</select></label>}</div>
         <label>Description<textarea rows={2} value={draft.description} onChange={e=>setDraft({...draft,description:e.target.value})}/></label>
         <ArtifactBodyEditor draft={draft} change={setDraft} disabled={blocked||tab!=="details"} document={document} projectId={commands.projectId}/>
-        <details className={styles.editorDisclosure} open={!saved||undefined}><summary>Ownership and scope {draft.ownerRef?" · "+traceRefLabel(document,draft.ownerRef):""}</summary>
-          <ReferencePicker document={document} label="Owner (optional)" allowArtifact={false} value={draft.ownerRef} change={ownerRef=>setDraft({...draft,ownerRef})}/>
+        <details className={styles.editorDisclosure} open={!saved||undefined}><summary>Belongs to{draft.ownerRef?" · "+traceRefLabel(document,draft.ownerRef):""}</summary>
+          <ReferencePicker document={document} label="Component or area (optional)" allowArtifact={false} value={draft.ownerRef} change={ownerRef=>setDraft({...draft,ownerRef})}/>
         </details>
-        <details className={styles.editorDisclosure}><summary>Tags and provenance</summary>
+        <details className={styles.editorDisclosure}><summary>Tags and source</summary>
           <label>Tags (comma-separated)<input value={tags} onChange={e=>setTags(e.target.value)}/></label>
-          <label>Provenance note<textarea rows={2} value={draft.provenance.note??""} onChange={e=>setDraft({...draft,provenance:{source:"authored",note:e.target.value}})}/></label>
+          <label>Where this comes from<textarea rows={2} value={draft.provenance.note??""} onChange={e=>setDraft({...draft,provenance:{source:"authored",note:e.target.value}})}/></label>
         </details>
       </fieldset>
       {error&&<p role="alert">{error}</p>}
     </form>
     {saved&&<>
       <div hidden={tab!=="details"}>
-        <section className={styles.linkedObjects}><h3>Linked objects</h3>
-          {!linked.size&&<p>No objects linked.</p>}
+        <section className={styles.linkedObjects}><h3>Linked to</h3>
+          {!linked.size&&<p>Not linked to anything yet.</p>}
           {[...linked.values()].map(ref=><button type="button" key={keyOf(ref)} onClick={()=>navigate(ref)}><UiIcon name={ref.kind==="component"?"server":ref.kind==="artifact"?"file":"link"} size={17}/><span>{traceRefLabel(document,ref)}<small>{ref.kind}</small></span><UiIcon name="right" size={14}/></button>)}
-          <button type="button" className={styles.addTraceAction} onClick={()=>setTab("traces")}><UiIcon name="plus" size={16}/> Add or edit trace links</button>
+          <button type="button" className={styles.addTraceAction} onClick={()=>setTab("traces")}><UiIcon name="plus" size={16}/> Add or change links</button>
         </section>
-        {saved.kind==="requirement"&&<section className={styles.linkedObjects}><h3>Verification</h3><button type="button" onClick={()=>setTab("verification")}><UiIcon name="shield" size={17}/><span>{verifications.length} verification definitions</span><UiIcon name="right" size={14}/></button></section>}
-        <details className={styles.editorDisclosure}><summary>Identity and history</summary><code>{saved.id}</code>
+        {saved.kind==="requirement"&&<section className={styles.linkedObjects}><h3>Verification</h3><button type="button" onClick={()=>setTab("verification")}><UiIcon name="shield" size={17}/><span>{verifications.length} {verifications.length===1?"verification":"verifications"}</span><UiIcon name="right" size={14}/></button></section>}
+        <details className={styles.editorDisclosure}><summary>Technical details</summary><code>{saved.id}</code>
           <p>Created {new Date(saved.createdAt).toLocaleString()} · Updated {new Date(saved.updatedAt).toLocaleString()}</p>
-          {saved.ownerRef&&<button type="button" onClick={()=>navigate(saved.ownerRef!)}>Open owner: {refDescription(document,saved.ownerRef)}</button>}
+          {saved.ownerRef&&<button type="button" onClick={()=>navigate(saved.ownerRef!)}>Open {refDescription(document,saved.ownerRef)}</button>}
         </details>
-        <details className={styles.editorDisclosure}><summary>Delete artifact</summary>
-          <button type="button" className={styles.dangerAction} disabled={blocked} onClick={()=>setDeleting(!deleting)}>Preview artifact deletion</button>
+        <details className={styles.editorDisclosure}><summary>Delete</summary>
+          <button type="button" className={styles.dangerAction} disabled={blocked} onClick={()=>setDeleting(!deleting)}>Show what would be deleted</button>
           {deleting&&<RemovalDialog target={{kind:"artifact",id:saved.id}} commands={commands} blocked={blocked} close={()=>setDeleting(false)} onRemoved={onDelete}/>}
         </details>
       </div>
@@ -209,8 +217,8 @@ function ArtifactEditor({initial,saved,commands,blocked,navigate,onSave,onDelete
         {saved.kind==="flow"&&<FlowProjection artifact={saved} commands={commands} blocked={blocked} navigate={navigate}/>}
         {saved.kind==="data-model"&&<DataModelProjection artifact={saved} commands={commands} blocked={blocked}/>}
       </>}
-      {tab==="verification"&&<section className={styles.linkedObjects}><h3>Verification definitions</h3><p>Definitions describe the expected evidence. They are evaluated when a load scenario runs, and each run keeps its results.</p>
-        {!verifications.length&&<p>No verification definitions reference this requirement.</p>}
+      {tab==="verification"&&<section className={styles.linkedObjects}><h3>Verifications</h3><p>They say how to check this requirement. Results appear when a load scenario runs.</p>
+        {!verifications.length&&<p>Nothing checks this requirement yet.</p>}
         {verifications.map(v=><button type="button" key={v.id} onClick={()=>navigate(artifactRef(v.id))}><UiIcon name="shield" size={17}/><span>{v.title}<small>{v.body.mode} · {v.body.readiness}</small></span><UiIcon name="right" size={14}/></button>)}
       </section>}
     </>}
@@ -235,13 +243,26 @@ const engineeringPages=[
 ] as const;
 const pageName=(page:EngineeringPage)=>engineeringPages.find(p=>p.id===page)?.label??page;
 const isKind=(page:EngineeringPage):page is ArtifactInput["kind"]=>artifactKinds.some(k=>k===page);
-const singular:Record<ArtifactInput["kind"],string>={requirement:"requirement",contract:"interface contract","event-contract":"event contract","data-model":"data model",flow:"flow",deployment:"deployment",decision:"decision",documentation:"documentation note",verification:"verification definition"};
+const singular:Record<ArtifactInput["kind"],string>={requirement:"requirement",contract:"interface contract","event-contract":"event contract","data-model":"data model",flow:"flow",deployment:"deployment",decision:"decision",documentation:"note",verification:"verification"};
+
+const pageHelp:Partial<Record<EngineeringPage,string>>&{overview:string}={
+  overview:"Add requirements, interfaces, data models, flows and decisions, and connect them to the components they belong to.",
+  requirement:"Say what the system must do, for example “Customers can cancel an order”.",
+  contract:"Describe an interface other parts can call: its operations, inputs and answers.",
+  "event-contract":"Describe a message that parts of the system send to each other.",
+  "data-model":"List your entities, their fields and how they relate. You get a diagram of them.",
+  flow:"List the steps of one request. Simulations can play the flow.",
+  deployment:"Show where the components run in each environment.",
+  decision:"Write down a choice, its reasons and what it leads to.",
+  documentation:"Write a note in Markdown about any part of the system.",
+  verification:"Define how you check that a requirement holds.",
+};
 
 export function EngineeringWorkspace({commands,blocked,mode,setMode,focus,scopeId,close,navigate}:{commands:Commands;blocked:boolean;mode:"build"|"explore";setMode:(mode:"build"|"explore")=>void;focus:EngineeringFocus;scopeId:string;close:()=>void;navigate:Navigate}){
   const document=commands.working.state;
   const panel=useRef<HTMLElement>(null);useEffect(()=>panel.current?.focus({preventScroll:true}),[]);
   const [selected,setSelected]=useState(focus.id??""),[draft,setDraft]=useState<ArtifactInput|undefined>(()=>focus.owner?newArtifact("documentation",focus.owner):undefined);
-  const [page,setPage]=useState<EngineeringPage>(()=>focus.owner?"documentation":focus.id?document.semantic.artifacts?.[focus.id]?.kind??"overview":"overview");
+  const [page,setPage]=useState<EngineeringPage>(()=>focus.page??(focus.owner?"documentation":focus.id?document.semantic.artifacts?.[focus.id]?.kind??"overview":"overview"));
   const [query,setQuery]=useState(""),[status,setStatus]=useState(""),[scope,setScope]=useState(""),[owner,setOwner]=useState(""),[newKind,setNewKind]=useState<ArtifactInput["kind"]>("documentation");
   const [filtersOpen,setFiltersOpen]=useState(false);
   const [expanded,setExpanded]=useState(false);
@@ -284,52 +305,52 @@ export function EngineeringWorkspace({commands,blocked,mode,setMode,focus,scopeI
         </nav>
         <h3>Reports</h3>
         <nav aria-label="Reports">{engineeringPages.slice(10).map(p=><button type="button" key={p.id} aria-current={page===p.id?"page":undefined} onClick={()=>choosePage(p.id)}><UiIcon name={p.icon} size={19}/><span>{p.label}</span></button>)}</nav>
-        <div className={styles.engineeringNavBottom}><small>{all.length} artifacts · {Object.keys(document.semantic.traceLinks??{}).length} trace links</small><button type="button" onClick={close}><UiIcon name="architecture" size={16}/> Architecture</button></div>
+        <div className={styles.engineeringNavBottom}><small>{all.length} items · {Object.keys(document.semantic.traceLinks??{}).length} links</small><button type="button" onClick={close}><UiIcon name="architecture" size={16}/> Architecture</button></div>
       </aside>
       <div className={styles.engineeringContent}>
         <header className={styles.engineeringContentHeader}>
           <div className={styles.engineeringBreadcrumb}>Engineering <UiIcon name="right" size={13}/> {pageName(page)}</div>
           <div className={styles.engineeringTitleRow}><h1>{pageName(page)}{!report&&<span className={styles.countPill}>{relevant.length}</span>}</h1>
-            <div className={styles.modeSwitch} role="group" aria-label="Engineering mode"><button type="button" aria-pressed={mode==="build"} onClick={()=>setMode("build")}>Build</button><button type="button" aria-pressed={mode==="explore"} onClick={()=>setMode("explore")}>Explore</button></div>
+            <div className={styles.modeSwitch} role="group" aria-label="Engineering mode"><button type="button" aria-pressed={mode==="build"} onClick={()=>setMode("build")}><UiIcon name="edit" size={14}/> Edit</button><button type="button" aria-pressed={mode==="explore"} onClick={()=>setMode("explore")}><UiIcon name="eye" size={14}/> View</button></div>
           </div>
-          {mode==="explore"&&<p className={styles.railNote}>Read-only workspace. Switch to Build to edit artifacts.</p>}
+          {mode==="explore"&&<p className={styles.railNote}>You are only looking. Switch to Edit to make changes.</p>}
         </header>
         {report?<div className={styles.engineeringReport}>{page==="matrix"?<TraceMatrix document={document} navigate={go}/>:page==="generated"?<GeneratedDocumentation document={document} workingVersion={commands.working.workingVersion}/>:<RequirementCoverage document={document} coverage={coverage} navigate={go}/>}</div>:
         <div className={styles.engineeringMasterDetail} data-editing={editing} data-expanded={expanded&&editing}>
           <section className={styles.engineeringMaster} aria-label="Artifacts list">
             <div className={styles.artifactToolbar}>
-              {!isKind(page)&&<select aria-label="New artifact kind" value={newKind} onChange={e=>setNewKind(e.target.value as ArtifactInput["kind"])}>{artifactKinds.map(k=><option key={k} value={k}>{singular[k]}</option>)}</select>}
-              <button className={styles.primaryAction} type="button" disabled={blocked} onClick={create}><UiIcon name="plus" size={17}/> {isKind(page)?"New "+singular[page]:"New artifact"}</button>
-              <label className={styles.artifactSearch}><UiIcon name="search" size={16}/><input aria-label="Search artifacts" value={query} onChange={e=>setQuery(e.target.value)} placeholder={page==="overview"?"Search artifacts…":"Search "+pageName(page).toLowerCase()+"…"}/></label>
+              {!isKind(page)&&<select aria-label="Kind of item to add" value={newKind} onChange={e=>setNewKind(e.target.value as ArtifactInput["kind"])}>{artifactKinds.map(k=><option key={k} value={k}>{singular[k][0]!.toUpperCase()+singular[k].slice(1)}</option>)}</select>}
+              <button className={styles.primaryAction} type="button" disabled={blocked} onClick={create}><UiIcon name="plus" size={17}/> {isKind(page)?"New "+singular[page]:"Add"}</button>
+              <label className={styles.artifactSearch}><UiIcon name="search" size={16}/><input aria-label="Search items" value={query} onChange={e=>setQuery(e.target.value)} placeholder={page==="overview"?"Search…":"Search "+pageName(page).toLowerCase()+"…"}/></label>
               <button type="button" aria-expanded={filtersOpen} onClick={()=>setFiltersOpen(v=>!v)}><UiIcon name="filter" size={16}/> Filter{status||scope||owner?" •":""}</button>
             </div>
             <div className={styles.artifactFilters} hidden={!filtersOpen}>
               <label>Status<select value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option>{artifactStatuses.map(s=><option key={s}>{s}</option>)}</select></label>
-              <label>Scope<select value={scope} onChange={e=>setScope(e.target.value)}><option value="">All scopes</option>{Object.values(document.semantic.scopes).map(s=><option key={s.id} value={s.id}>{s.name} · {s.id.slice(0,8)}</option>)}</select></label>
-              <label>Owner<select value={owner} onChange={e=>setOwner(e.target.value)}><option value="">All owners</option><option value="unowned">Unowned</option>{owners.map(ref=><option key={keyOf(ref)} value={keyOf(ref)}>{refDescription(document,ref)}</option>)}</select></label>
+              <label>Scope<select value={scope} onChange={e=>setScope(e.target.value)}><option value="">All scopes</option>{Object.values(document.semantic.scopes).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+              <label>Owner<select value={owner} onChange={e=>setOwner(e.target.value)}><option value="">All owners</option><option value="unowned">Unowned</option>{owners.map((ref,index)=><option key={keyOf(ref)} value={keyOf(ref)}>{distinctNames(document,owners)[index]}</option>)}</select></label>
               <button type="button" onClick={()=>{setStatus("");setScope("");setOwner("");}}>Clear filters</button>
             </div>
             <div className={styles.artifactTableFrame}>
-              <table className={styles.artifactTable}><thead><tr><th>ID</th><th>{page==="requirement"?"Requirement":"Artifact"}</th>{page==="requirement"?<th>Priority</th>:<th>Kind</th>}<th>Status</th>{page==="requirement"&&<th>Coverage</th>}</tr></thead>
+              <table className={styles.artifactTable}><thead><tr><th>{page==="requirement"?"Requirement":"Name"}</th>{page==="requirement"?<th>Priority</th>:<th>Kind</th>}<th>Status</th>{page==="requirement"&&<th>Coverage</th>}</tr></thead>
                 <tbody>{filtered.map(a=>{
                   const c=coverage.states?.get(a.id);
                   return <tr key={a.id} data-selected={selected===a.id&&!draft} onClick={()=>open(a.id)}>
-                    <td><code title={a.id}>{a.id.slice(0,8)}</code></td><td><button className={styles.artifactTitleButton} type="button" aria-pressed={selected===a.id&&!draft} onClick={e=>{e.stopPropagation();open(a.id);}}>{a.title}</button></td>
+                    <td><button className={styles.artifactTitleButton} type="button" aria-pressed={selected===a.id&&!draft} onClick={e=>{e.stopPropagation();open(a.id);}}>{a.title}</button></td>
                     <td>{page==="requirement"&&a.kind==="requirement"?<span className={styles.artifactPriority} data-priority={a.body.priority}>{a.body.priority}</span>:singular[a.kind]}</td>
                     <td><span className={styles.artifactStatus} data-status={a.status}>{a.status}</span></td>
                     {page==="requirement"&&<td><span className={styles.coverageState} data-state={c}><UiIcon name={c==="verified"?"check":"link"} size={14}/>{c?coverageLabels[c]:"Loading…"}</span></td>}
                   </tr>;
                 })}</tbody>
               </table>
-              {!filtered.length&&<div className={styles.engineeringEmpty}><UiIcon name="file" size={30}/><h2>{relevant.length?"No matching artifacts":"No "+(isKind(page)?pageName(page).toLowerCase():"artifacts")+" yet"}</h2><p>{relevant.length?"Adjust the search or filters.":"Create an artifact to begin modeling this part of your system."}</p>{!relevant.length&&<button type="button" className={styles.primaryAction} disabled={blocked} onClick={create}>Create {isKind(page)?singular[page]:"artifact"}</button>}</div>}
+              {!filtered.length&&<div className={styles.engineeringEmpty}><UiIcon name="file" size={30}/><h2>{relevant.length?"Nothing matches":isKind(page)?"No "+pageName(page).toLowerCase()+" yet":"Describe your system in words and models"}</h2><p>{relevant.length?"Adjust the search or filters.":pageHelp[page]??pageHelp.overview}</p>{!relevant.length&&<button type="button" className={styles.primaryAction} disabled={blocked} onClick={create}>{isKind(page)?"New "+singular[page]:"Add a "+singular[newKind]}</button>}</div>}
             </div>
           </section>
           <div className={styles.engineeringMain} role="region" aria-label="Artifact editor">{editing&&<div className={styles.expandEditor}><button type="button" aria-pressed={expanded} onClick={()=>setExpanded(v=>!v)}><UiIcon name="fit" size={15}/> {expanded?"Show list":"Expand editor"}</button></div>}{draft||artifact?<ArtifactEditor key={draft?.id??artifact!.id+":"+artifact!.updatedAt} initial={draft??inputOf(artifact!)} saved={draft?undefined:artifact}
             commands={commands} blocked={blocked} navigate={go} onSave={id=>{setDraft(undefined);setSelected(id);}} onDelete={()=>{setDraft(undefined);setSelected("");}}/>:
-            <div className={styles.engineeringEmpty}><UiIcon name="file" size={32}/><h2>Select an artifact</h2><p>Open an item to edit its details, trace links and model.</p></div>}</div>
+            <div className={styles.engineeringEmpty}><UiIcon name="file" size={32}/><h2>Nothing open</h2><p>Select an item from the list to read or change it.</p></div>}</div>
         </div>}
       </div>
     </div>
-    <div className={styles.statusBar}><span>{commands.status.kind==="saving"?"Saving…":commands.status.kind==="error"||commands.status.kind==="conflict"?"Review required":commands.status.kind==="loading"?"Loading…":"Saved"} · {all.length} artifacts</span><span>{Object.keys(document.semantic.traceLinks??{}).length} trace links</span><span>Working v{commands.working.workingVersion}</span></div>
+    <div className={styles.statusBar}><span>{commands.status.kind==="saving"?"Saving…":commands.status.kind==="error"||commands.status.kind==="conflict"?"Review required":commands.status.kind==="loading"?"Loading…":"Saved"} · {all.length} items</span><span>{Object.keys(document.semantic.traceLinks??{}).length} links</span><span>Working v{commands.working.workingVersion}</span></div>
   </section>;
 }

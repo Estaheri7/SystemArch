@@ -3,16 +3,18 @@ import type { ArchitectureDocument, Artifact, Component, Relationship, View } fr
 import { InterchangeError } from "../errors.js";
 import type { Report } from "../external/report.js";
 import { boundaryCard, boundaryMarkers } from "./boundary.js";
-import { drawBuilding } from "./buildings.js";
-import type { Palette } from "./buildings.js";
+import { cardFrame, cardLayout, cardSize, skinInside } from "./card.js";
 import { interpolate, project, routePoints, selfLoop } from "./geometry.js";
 import type { Point } from "./geometry.js";
 import { relationshipStyle, routeLegend } from "./relationships.js";
-import { bounds, fitText, hex, Recorder, textWidth, themes } from "./scene.js";
+import { bounds, fitText, hex, textWidth, themes } from "./scene.js";
 import type { Scene, Shape, Theme } from "./scene.js";
+import { skinShapes } from "./skin-art.js";
+import { skinOf } from "./skins.js";
+import type { SkinSource } from "./skins.js";
 
 export interface DiagramStyle { theme: Theme; title: boolean; legend: boolean }
-export interface CustomVisual { silhouette: string; colors: Omit<Palette, "height">; icon: boolean }
+export type CustomVisual = NonNullable<SkinSource["visual"]> & { icon: boolean };
 export type Visuals = ReadonlyMap<string, CustomVisual>;
 export interface GraphItem { id: string; label: string }
 export interface GraphLink { id: string; source: string; target: string; label: string }
@@ -22,8 +24,19 @@ export const relationshipName = (document: ArchitectureDocument, edge: Relations
 export const definitionOf = (document: ArchitectureDocument, component: Component) => document.semantic.definitions?.find(({ definition }) =>
   definition.id === component.definitionRef.definitionId && definition.version === component.definitionRef.version)?.definition;
 
-const card = { width: 184, height: 70 };
+const card = cardSize;
+const plate = (name: string) => { const shown = fitText(name, 12, 200, true); return { shown, width: Math.max(50, textWidth(shown, 12, true) + 16) }; };
 const dashes = { solid: undefined, dash: [8, 4], dot: [2, 5], "dash-dot": [8, 9] };
+
+interface Box { x: number; y: number; width: number; height: number }
+/** The first spot on a line where its label hides nothing that is already written. */
+function freeSpot(points: Point[], text: string, taken: Box[]): Point {
+  const [from, to] = [points[0]!, points.at(-1)!], width = textWidth(fitText(text, 11, 230), 11) + 14, height = 21;
+  const spots = points.length === 2 ? [.6, .5, .7, .4].flatMap((part) => [0, -15, 15, -28, 28].map((shift) => { const spot = interpolate(from, to, part); return { x: spot.x, y: spot.y + shift, cost: Math.abs(shift) }; })).sort((a, b) => a.cost - b.cost) : [middle(points)];
+  const spot = spots.find(({ x, y }) => taken.every((box) => Math.abs(box.x - x) >= (box.width + width) / 2 || Math.abs(box.y - y) >= (box.height + height) / 2)) ?? spots[0]!;
+  taken.push({ x: spot.x, y: spot.y, width, height });
+  return spot;
+}
 
 function label(shapes: Shape[], text: string, at: Point, color: string, style: DiagramStyle) {
   const theme = themes[style.theme], shown = fitText(text, 11, 230), width = textWidth(shown, 11);
@@ -31,6 +44,8 @@ function label(shapes: Shape[], text: string, at: Point, color: string, style: D
   shapes.push({ kind: "rect", x: at.x - width / 2 - 5, y: at.y - 9, width: width + 10, height: 18, radius: 4, fill: theme.background, fillOpacity: .95, stroke: color, strokeWidth: .7 });
   shapes.push({ kind: "text", x: at.x, y: at.y + 4, text: shown, size: 11, bold: false, anchor: "middle", fill: theme.text });
 }
+
+const moved = (shapes: Shape[], { x, y }: Point): Shape[] => shapes.map((shape) => shape.kind === "path" ? { ...shape, points: shape.points.map((point) => ({ x: point.x + x, y: point.y + y })) } : { ...shape, x: shape.x + x, y: shape.y + y });
 
 /** Where a line towards `from` leaves a rectangle centered at `center`. */
 export function edgeOfBox(center: Point, from: Point, width: number, height: number): Point {
@@ -101,6 +116,7 @@ export function viewScene(document: ArchitectureDocument, savedView: View, style
   const edges = Object.values(semantic.relationships ?? {}).filter(({ source, target }) => ids.has(source.componentId) && ids.has(target.componentId)).sort((a, b) => a.id < b.id ? -1 : 1);
   const pairs = new Map<string, number>(), total = new Map<string, number>(), pairOf = (edge: Relationship) => [edge.source.componentId, edge.target.componentId].sort().join();
   for (const edge of edges) total.set(pairOf(edge), (total.get(pairOf(edge)) ?? 0) + 1);
+  const taken = world ? components.map((component): Box => { const at = place(position(component.id)); return { x: at.x, y: at.y + 41, width: plate(component.name).width, height: 38 }; }) : [];
   for (const edge of edges) {
     const appearance = relationshipStyle(edge.kind), color = hex(appearance.color), key = pairOf(edge), index = pairs.get(key) ?? 0;
     pairs.set(key, index + 1);
@@ -128,7 +144,8 @@ export function viewScene(document: ArchitectureDocument, savedView: View, style
       }
     }
     arrow(shapes, points, color, dashes[appearance.pattern]);
-    label(labels, edge.label || relationshipName(document, edge), middle(points), color, style);
+    const name = edge.label || relationshipName(document, edge);
+    label(labels, name, world ? freeSpot(points, name, taken) : middle(points), color, style);
   }
 
   for (const marker of boundaryMarkers(document, view, ids)) {
@@ -150,33 +167,26 @@ export function viewScene(document: ArchitectureDocument, savedView: View, style
   for (const component of ordered) {
     const definition = definitionOf(document, component), at = place(position(component.id));
     const visual = definition && visuals?.get(`${definition.visualRef.id}@${definition.visualRef.version}`), category = definition?.category ?? "Structure";
+    const skin = skinOf({ category, definitionId: definition?.id, derivedFrom: definition?.provenance.derivedFrom?.definitionId, visual });
     if (visual?.icon) icons += 1;
     const inside = interiors.has(component.id) ? " · contains a scope" : "";
     if (world) {
       const saved = position(component.id);
-      drawBuilding(new Recorder(shapes, at), visual?.silhouette ?? category, "rotation" in saved ? saved.rotation : 0, component.name, visual?.colors);
-      const shown = fitText(component.name, 12, 200, true), width = Math.max(50, textWidth(shown, 12, true) + 16);
+      shapes.push(...skinShapes(skin, at, 1, "rotation" in saved ? saved.rotation : 0));
+      const { shown, width } = plate(component.name);
       labels.push({ kind: "rect", x: at.x - width / 2, y: at.y + 24, width, height: 21, radius: 5, fill: theme.panel, fillOpacity: .96, stroke: theme.line, strokeWidth: .75 });
       labels.push({ kind: "text", x: at.x, y: at.y + 39, text: shown, size: 12, bold: true, anchor: "middle", fill: theme.text });
       labels.push({ kind: "text", x: at.x, y: at.y + 57, text: category + inside, size: 10, bold: false, anchor: "middle", fill: theme.muted });
     } else {
-      const accent = visual ? hex(visual.colors.accent) : theme.line;
-      shapes.push({ kind: "rect", x: at.x, y: at.y, ...card, radius: 8, fill: theme.panel, stroke: accent, strokeWidth: 1.4 });
-      shapes.push({ kind: "text", x: at.x + 14, y: at.y + 31, text: fitText(component.name, 14, card.width - 28, true), size: 14, bold: true, anchor: "start", fill: theme.text });
-      shapes.push({ kind: "text", x: at.x + 14, y: at.y + 50, text: fitText((definition?.name ?? component.definitionRef.definitionId) + inside, 11, card.width - 28), size: 11, bold: false, anchor: "start", fill: theme.muted });
+      const { art, text, textWidth: room } = cardLayout;
+      shapes.push(...moved([...cardFrame(visual?.silhouette ?? category, skin.accent, style.theme), ...skinInside(skin, art)], at));
+      shapes.push({ kind: "text", x: at.x + text, y: at.y + 33, text: fitText(component.name, 13, room, true), size: 13, bold: true, anchor: "start", fill: theme.text });
+      shapes.push({ kind: "text", x: at.x + text, y: at.y + 48, text: fitText((definition?.name ?? component.definitionRef.definitionId) + inside, 10, room), size: 10, bold: false, anchor: "start", fill: theme.muted });
     }
   }
   if (icons) report.warn(view.name, "Custom icons", `${icons} components use an icon image.`, "Their shape and colors are drawn without the icon.");
   const scope = semantic.scopes[view.scopeId]?.name ?? "";
   return finish(view.name, [options.projectName, scope, only ? "selected part" : ""].filter(Boolean).join(" · "), [...shapes, ...labels], kinds, style);
-}
-
-/** One building without a label, for previews. */
-export function buildingScene(category: string, name: string, theme: Theme, visual?: Pick<CustomVisual, "silhouette" | "colors">): Scene {
-  const shapes: Shape[] = [];
-  drawBuilding(new Recorder(shapes, { x: 0, y: 0 }), visual?.silhouette ?? category, 0, name, visual?.colors);
-  const area = bounds(shapes);
-  return { title: name, x: area.left - 6, y: area.top - 6, width: area.right - area.left + 12, height: area.bottom - area.top + 12, background: themes[theme].panel, shapes };
 }
 
 type Graph = Extract<Artifact, { kind: "data-model" | "flow" | "deployment" }>;

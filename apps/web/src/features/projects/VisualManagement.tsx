@@ -3,6 +3,7 @@ import { tagsSchema, scopePath } from "@systemarch/domain";
 import type { ArchitectureDocument, Component, Group, View } from "@systemarch/domain";
 import { useState } from "react";
 import type { useBranchCommands } from "./useBranchCommands.js";
+import { uniqueNames } from "./names.js";
 import styles from "./projects.module.css";
 type Commands=ReturnType<typeof useBranchCommands>;
 export type Filters={kind:string;tag:string;relation:string};
@@ -44,11 +45,11 @@ export function SearchAndFilters({document,components,filters,setFilters,reveal}
   const tags=[...new Set(components.flatMap(c=>c.tags??[]))].sort();
   const relationshipKinds=[...new Set(Object.values(document.semantic.relationships??{}).filter(e=>components.some(c=>c.id===e.source.componentId)).map(e=>e.vocabularyId??e.kind))].sort();
   return <section className={styles.managementPanel} aria-label="Search and filters">
-    <label>Find component in any scope <input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+    <label>Find a component anywhere <input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
     {q&&<><p role="status">{results.length} matches</p><ul className={styles.searchResults}>{results.map(c=><li key={c.id}>
-      <button type="button" onClick={()=>reveal(c)}>{c.name} · {scopePath(document,c.scopeId).map(s=>s.name).join(" / ")} · {c.id.slice(0,8)}</button></li>)}</ul></>}
+      <button type="button" onClick={()=>reveal(c)}>{c.name} · {scopePath(document,c.scopeId).map(s=>s.name).join(" / ")}</button></li>)}</ul></>}
     <div className={styles.form}>
-      {([["kind","Category / kind",kinds],["tag","Tag",tags],["relation","Relationship kind",relationshipKinds]] as const).map(([key,label,options])=>
+      {([["kind","Category",kinds],["tag","Tag",tags],["relation","Connection type",relationshipKinds]] as const).map(([key,label,options])=>
         <label key={key}>{label}<select value={filters[key]} onChange={e=>setFilters({...filters,[key]:e.target.value})}>
           <option value="">All</option>{[...new Set([...options,...(filters[key]?[filters[key]]:[])])].map(option=><option key={option} value={option}>{document.semantic.relationshipKinds?.[option]?.name??option}</option>)}
         </select></label>)}
@@ -73,14 +74,14 @@ export function GroupManager({groups,components,view,scopeId,commands,blocked,se
   const group=groups.find(g=>g.id===editing);
   const [removing,setRemoving]=useState("");
   return <section className={styles.managementPanel} aria-label="Group annotations">
-    <h3>Groups</h3><p className={styles.worldHint}>Non-owning annotations. Members can overlap; collapse affects only this view.</p>
+    <h3>Groups</h3><p className={styles.worldHint}>Draw a frame around components that belong together. Drag with Shift to select several, then make a group.</p>
     <button type="button" disabled={blocked} onClick={()=>setEditing("new")}>New group</button>
     {groups.map(g=><div key={g.id} className={styles.groupRow}>
-      <strong>{g.name}</strong><span>{g.memberIds.length} members</span>
-      <button type="button" onClick={()=>selectIds(g.memberIds)}>Select members</button>
+      <strong>{g.name}</strong><span>{g.memberIds.length} {g.memberIds.length===1?"component":"components"}</span>
+      <button type="button" onClick={()=>selectIds(g.memberIds)}>Select</button>
       {view&&<button type="button" disabled={blocked} aria-pressed={!!view.groupStateById?.[g.id]?.collapsed}
         onClick={()=>{void commands.dispatch({kind:"group.collapse",payload:{id:g.id,viewId:view.id,collapsed:!view.groupStateById?.[g.id]?.collapsed}});}}>
-        {view.groupStateById?.[g.id]?.collapsed?"Expand in view":"Collapse in view"}</button>}
+        {view.groupStateById?.[g.id]?.collapsed?"Open":"Fold"}</button>}
       <button type="button" disabled={blocked} onClick={()=>setEditing(g.id)}>Edit</button>
       <button type="button" disabled={blocked} onClick={()=>setRemoving(g.id)}>Remove</button>
       {removing===g.id&&<RemovalDialog target={{kind:"group",id:g.id}} commands={commands} blocked={blocked} close={()=>setRemoving("")}/>}
@@ -93,6 +94,7 @@ function GroupForm({group,components,selection,scopeId,commands,blocked,close}:{
   group?:Group;components:Component[];selection:string[];scopeId?:string;commands:Commands;blocked:boolean;close:()=>void;
 }){
   const [name,setName]=useState(group?.name??"");
+  const names=uniqueNames(components);
   const [members,setMembers]=useState(group?.memberIds??selection.filter(id=>components.some(c=>c.id===id)));
   return <form className={styles.scopeForm} onSubmit={async e=>{
     e.preventDefault();if(!scopeId)return;
@@ -102,27 +104,28 @@ function GroupForm({group,components,selection,scopeId,commands,blocked,close}:{
     if(result)close();
   }}>
     <label>Group name<input value={name} disabled={blocked} required maxLength={256} onChange={e=>setName(e.target.value)}/></label>
-    <div className={styles.searchResults}>{components.map(c=><label key={c.id}><input type="checkbox" disabled={blocked} checked={members.includes(c.id)} onChange={e=>setMembers(prev=>e.target.checked?[...prev,c.id]:prev.filter(id=>id!==c.id))}/>{c.name} · {c.id.slice(0,8)}</label>)}</div>
+    <div className={styles.searchResults}>{components.map(c=><label key={c.id}><input type="checkbox" disabled={blocked} checked={members.includes(c.id)} onChange={e=>setMembers(prev=>e.target.checked?[...prev,c.id]:prev.filter(id=>id!==c.id))}/>{names.get(c.id)}</label>)}</div>
     <div className={styles.editorActions}><button disabled={blocked||!name.trim()||!scopeId}>Save group</button><button type="button" onClick={close}>Cancel</button></div>
   </form>;
 }
 export function BulkSelection({components,ids,setIds,view,commands,blocked}:{
   components:Component[];ids:string[];setIds:(ids:string[])=>void;view?:View;commands:Commands;blocked:boolean;
 }){
+  const names=uniqueNames(components);
   const [dx,setDx]=useState("1"),[dy,setDy]=useState("0");
   const [error,setError]=useState("");
   const world=view?.kind==="world",placed=view?ids.flatMap(id=>view.layoutByEntityId[id]?[{componentId:id,position:view.layoutByEntityId[id]!}]:[]):[];
-  return <details className={styles.managementPanel}><summary>Multi-selection · {ids.length} selected</summary>
-    <div className={styles.editorActions}><button type="button" onClick={()=>setIds(components.map(c=>c.id))}>Select all in scope</button><button type="button" onClick={()=>setIds([])}>Clear selection</button></div>
-    <div className={styles.searchResults}>{components.map(c=><label key={c.id}><input type="checkbox" checked={ids.includes(c.id)} onChange={e=>setIds(e.target.checked?[...ids,c.id]:ids.filter(id=>id!==c.id))}/>{c.name} · {c.id.slice(0,8)}</label>)}</div>
+  return <details className={styles.managementPanel}><summary>Select several · {ids.length} selected</summary>
+    <div className={styles.editorActions}><button type="button" onClick={()=>setIds(components.map(c=>c.id))}>Select all</button><button type="button" onClick={()=>setIds([])}>Clear</button></div>
+    <div className={styles.searchResults}>{components.map(c=><label key={c.id}><input type="checkbox" checked={ids.includes(c.id)} onChange={e=>setIds(e.target.checked?[...ids,c.id]:ids.filter(id=>id!==c.id))}/>{names.get(c.id)}</label>)}</div>
     {view&&<form className={styles.form} onSubmit={async e=>{
       e.preventDefault();const x=Number(dx),y=Number(dy);
       const placements=placed.map(p=>({componentId:p.componentId,position:{...p.position,x:p.position.x+x,y:p.position.y+y}}));
       if(!dx.trim()||!dy.trim()||!Number.isFinite(x)||!Number.isFinite(y)||placements.some(p=>Math.max(Math.abs(p.position.x),Math.abs(p.position.y))>1_000_000)){setError("Enter a valid offset within the coordinate limits.");return;}
       if(await commands.dispatch({kind:"view.layout",payload:{id:view.id,placements}}))setError("");
-    }}><label>Δ X {world?"tiles":"units"}<input type="number" step="any" value={dx} disabled={blocked} required onChange={e=>setDx(e.target.value)}/></label>
-      <label>Δ Y {world?"tiles":"units"}<input type="number" step="any" value={dy} disabled={blocked} required onChange={e=>setDy(e.target.value)}/></label>
-      <button disabled={blocked||!placed.length}>Move {placed.length} placed components</button>{error&&<p role="alert">{error}</p>}</form>}
-    {view&&placed.length!==ids.length&&<p>Unplaced selections are not moved.</p>}
+    }}><label>Move sideways ({world?"tiles":"units"})<input type="number" step="any" value={dx} disabled={blocked} required onChange={e=>setDx(e.target.value)}/></label>
+      <label>Move up or down ({world?"tiles":"units"})<input type="number" step="any" value={dy} disabled={blocked} required onChange={e=>setDy(e.target.value)}/></label>
+      <button disabled={blocked||!placed.length}>Move {placed.length} {placed.length===1?"component":"components"}</button>{error&&<p role="alert">{error}</p>}</form>}
+    {view&&placed.length!==ids.length&&<p>Components that are not placed yet stay where they are.</p>}
   </details>;
 }

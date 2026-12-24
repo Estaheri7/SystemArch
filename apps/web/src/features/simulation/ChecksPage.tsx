@@ -1,6 +1,7 @@
 import { traceRefLabel } from "@systemarch/domain";
 import type { ArchitectureDocument, TraceRef } from "@systemarch/domain";
 import type { RunSummary } from "@systemarch/local-http";
+import { EmptyState } from "../../components/ToolShell.js";
 import styles from "../projects/projects.module.css";
 import { coverageLabels, coverageState, isStale, latestChecks, linkedVerifications } from "./coverage.js";
 import type { ShownCheck } from "./coverage.js";
@@ -37,9 +38,7 @@ export function ChecksPage({ commands: { working }, runs = [], semanticHash, nav
   };
   return (
     <>
-      <h2>Checks</h2>
-      <p>Checks come from verifications under Engineering. A check passes only with complete evidence for the current model.</p>
-      {checks.length ? <CheckTable document={document} checks={checks} navigate={navigate} semanticHash={semanticHash} /> : <p>No verifications yet.</p>}
+      {checks.length ? <CheckTable document={document} checks={checks} navigate={navigate} semanticHash={semanticHash} /> : <EmptyState icon="check" title="No checks yet">Add a verification under Engineering › Verification, such as “95% of requests finish within 200 ms”.</EmptyState>}
       {requirements.length > 0 && (
         <>
           <h3>Requirements</h3>

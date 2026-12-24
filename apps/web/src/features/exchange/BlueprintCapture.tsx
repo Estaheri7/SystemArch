@@ -62,14 +62,12 @@ export function BlueprintCapture({ project, branch, working, added }: {
 
   return (
     <>
-      <h2>New blueprint</h2>
-      <p>Save part of this branch as a template. Nothing outside your selection is included without being listed below.</p>
-      <div className={styles.form}>
+      <div className={`${styles.form} ${styles.toolCard}`}>
         <label>Content<select value={selection.mode} onChange={(event) => change({ mode: event.target.value as BlueprintSelection["mode"], componentIds: [] })}>
-          <option value="project">Whole project</option><option value="scope">One scope</option><option value="components">Selected components</option>
+          <option value="project">Whole project</option><option value="scope">One level</option><option value="components">Selected components</option>
         </select></label>
         {selection.mode !== "project" && (
-          <label>Scope<select value={selection.scopeId} onChange={(event) => change({ scopeId: event.target.value, componentIds: [] })}>
+          <label>Level<select value={selection.scopeId} onChange={(event) => change({ scopeId: event.target.value, componentIds: [] })}>
             {Object.values(semantic.scopes).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select></label>
         )}
@@ -82,11 +80,11 @@ export function BlueprintCapture({ project, branch, working, added }: {
         )}
         <Choices title="Views to include" items={Object.values(presentation.views ?? {}).map((view) => ({ id: view.id, label: `${view.name} · ${semantic.scopes[view.scopeId]?.name ?? ""}` }))}
           chosen={selection.viewIds} change={(viewIds) => change({ viewIds })} />
-        <button type="button" disabled={busy} onClick={() => void review(selection)}>Review content</button>
+        <button type="button" disabled={busy} onClick={() => void review(selection)}>Show what is included</button>
         {error && <p role="alert">{error}</p>}
       </div>
       {preview && inside && (
-        <section className={styles.engineeringSection} aria-label="Blueprint content">
+        <section className={styles.toolCard} aria-label="Blueprint content">
           <h3>Included</h3>
           <p>{inside.size} components, {preview.definitions.length} definitions, {preview.attachments.length} images. Text in descriptions and documents is copied as written, so check it for private details.</p>
           {preview.omitted.length > 0 && <><h3>Removed</h3><ul>{preview.omitted.map((entry) => <li key={entry}>{entry}</li>)}</ul></>}

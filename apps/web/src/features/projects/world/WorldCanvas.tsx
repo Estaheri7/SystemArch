@@ -1,98 +1,156 @@
-import { UiIcon } from "../../../components/UiIcon.js";
 import { nextWorldPosition } from "@systemarch/domain";
-import type { ArchitectureDocument, Component, WorldView, WorldPosition, Group } from "@systemarch/domain";
+import type { ArchitectureDocument, Component, Definition, Group, WorldPosition, WorldView } from "@systemarch/domain";
+import { boundaryMarkers, routeLegend } from "@systemarch/interchange/render";
+import type { Point } from "@systemarch/interchange/render";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import type { Scene, WorldAdapter, Interaction } from "./adapter.js";
-import type { Point } from "./geometry.js";
-import type { CanvasOverlay } from "../canvas-overlay.js";
-import type { WorldLink } from "./routes.js";
-import { boundaryMarkers } from "@systemarch/interchange/render";
-import { routeLegend } from "./route-legend.js";
+import { componentSkin } from "../../../components/ComponentArt.js";
+import { UiIcon } from "../../../components/UiIcon.js";
 import { useVisuals, visualKey } from "../../exchange/visuals.js";
-import { localGet,localSet } from "../VisualManagement.js";
-import styles from "../projects.module.css";
+import type { CanvasOverlay } from "../canvas-overlay.js";
 import type { ConnectionGesture, ConnectionPoint } from "../QuickConnect.js";
+import { localGet, localSet } from "../VisualManagement.js";
+import styles from "../projects.module.css";
+import type { Interaction, Scene, WorldAdapter } from "./adapter.js";
+import type { WorldLink } from "./routes.js";
 
-export function WorldCanvas({marks,toolbar,view,components,document,selectedId,select,selectArea,enter,fallback,build,editable,workingVersion,placement,place,move,cancel,links,selectedEdge,groups,multi,focusRequest,connection,beginConnection,pickConnectionTarget}:{
-  marks?:CanvasOverlay["marks"];toolbar:ReactNode;view:WorldView;components:Component[];document:ArchitectureDocument;selectedId:string;select:(id:string,additive?:boolean)=>void;selectArea:(ids:string[],additive:boolean)=>void;enter:(id:string)=>void;fallback:ReactNode;
-  build:boolean;editable:boolean;workingVersion:number;placement?:{name:string;category:string};place:(position:Point)=>void;move:(positions:ReadonlyMap<string,WorldPosition>)=>Promise<boolean>;
-  connection?:ConnectionGesture;beginConnection:(id:string,point:ConnectionPoint)=>void;pickConnectionTarget:(id:string,point:ConnectionPoint)=>void;
-  cancel:()=>void;links:WorldLink[];selectedEdge:string;groups:Group[];multi:string[];focusRequest:number;
+const views = [["corner", "3D"], ["top", "Top"], ["front", "Front"], ["side", "Side"]] as const;
+const isFlag = (value: unknown): value is boolean => typeof value === "boolean";
+function useFlag(key: string, initial: boolean) {
+  const [value, setValue] = useState(() => localGet(key, initial, isFlag));
+  return [value, (next: boolean) => { setValue(next); localSet(key, next); }] as const;
+}
+
+export function WorldCanvas({ marks, toolbar, view, components, document, fallback, build, editable, workingVersion, placement, links, selectedId, selectedEdge, groups, multi, focusRequest, connection, ...handlers }: Interaction & {
+  marks?: CanvasOverlay["marks"]; toolbar: ReactNode; view: WorldView; components: Component[]; document: ArchitectureDocument; fallback: ReactNode;
+  build: boolean; editable: boolean; workingVersion: number; placement?: { name: string; definition: Definition };
+  links: WorldLink[]; selectedId: string; selectedEdge: string; groups: Group[]; multi: string[]; focusRequest: number; connection?: ConnectionGesture;
 }) {
-  const host=useRef<HTMLDivElement>(null), mini=useRef<HTMLCanvasElement>(null), adapter=useRef<WorldAdapter>(null);
-  const actions=useRef<Interaction>({select,selectArea,move,place,cancel,enter,beginConnection,pickConnectionTarget});actions.current={select,selectArea,move,place,cancel,enter,beginConnection,pickConnectionTarget};
-  const [zoomPercent,setZoomPercent]=useState(100);
-  const [status,setStatus]=useState<"loading"|"ready"|"failed">("loading");
-  const [snap,setSnap]=useState(()=>localGet("systemarch.world.snap",true,(v):v is boolean=>typeof v==="boolean"));
-  const visuals=useVisuals();
-  const pins=new Map(document.semantic.definitions?.map(({definition})=>[`${definition.id}@${definition.version}`,definition]));
-  const interiors=new Set(Object.values(document.semantic.scopes).flatMap(scope=>scope.ownerComponentId?[scope.ownerComponentId]:[]));
-  const portCounts=new Map<string,{count:number;unmapped:number}>();
-  for(const port of Object.values(document.semantic.interfaces??{})){
-    const count=portCounts.get(port.ownerComponentId)??{count:0,unmapped:0};count.count++;if(!port.mapping)count.unmapped++;
-    portCounts.set(port.ownerComponentId,count);
-  }
-  const boundary=useMemo(()=>boundaryMarkers(document,view,new Set(components.map(({id})=>id))),[document,view,components]);
-  const scene:Scene={selectedId,multi,boundary,links,selectedEdge,build,editable,workingVersion,connection,
-    groups:groups.map(g=>({id:g.id,name:g.name,collapsed:!!view.groupStateById?.[g.id]?.collapsed,positions:g.memberIds.flatMap(id=>view.layoutByEntityId[id]?[view.layoutByEntityId[id]!]:[])})),
-    placement:build?placement:undefined,snap,objects:components.flatMap(c=>{
-    const position=view.layoutByEntityId[c.id]; if(!position)return [];
-    const interior=interiors.has(c.id);
-    const definition=pins.get(`${c.definitionRef.definitionId}@${c.definitionRef.version}`);
-    const counts=portCounts.get(c.id);
-    return [{id:c.id,mark:marks&&(marks[c.id]??"dimmed"),name:c.name,interior,publicPorts:counts?.count??0,unmapped:counts?.unmapped??0,category:definition?.category??"Structure",visual:definition&&visuals.get(visualKey(definition.visualRef)),position}];
-  })};
-  const latest=useRef(scene);latest.current=scene;
-  useEffect(()=>{
-    let cancelled=false;let instance:WorldAdapter|undefined;
-    void import("./adapter.js").then(async ({WorldAdapter})=>{
-      if(cancelled||!host.current)return;
-      instance=new WorldAdapter(host.current,mini.current,{select:(id,additive)=>actions.current.select(id,additive),selectArea:(ids,additive)=>actions.current.selectArea(ids,additive),move:positions=>actions.current.move(positions),
-        place:p=>actions.current.place(p),enter:id=>actions.current.enter(id),cancel:()=>actions.current.cancel(),
-        beginConnection:(id,p)=>actions.current.beginConnection(id,p),pickConnectionTarget:(id,p)=>actions.current.pickConnectionTarget(id,p)},()=>{if(!cancelled)setStatus("failed");},setZoomPercent);
-      adapter.current=instance;instance.update(latest.current);await instance.mount();
-      if(!cancelled)setStatus(s=>s==="failed"?s:"ready");
-    }).catch(()=>{if(!cancelled)setStatus("failed");});
-    return ()=>{cancelled=true;instance?.destroy();adapter.current=null;};
-  },[]);
-  useEffect(()=>{adapter.current?.update(scene);});
-  const fitted=useRef(0);
-  useEffect(()=>{if(focusRequest&&focusRequest!==fitted.current&&status==="ready"&&selectedId){
-    fitted.current=focusRequest;adapter.current?.fit([selectedId]);
-  }},[focusRequest,status,selectedId]);
-  useEffect(()=>{if(placement&&editable)host.current?.focus({preventScroll:true});},[placement]);
-  const fitIds=(multi.length?multi:[selectedId]).filter(id=>scene.objects.some(o=>o.id===id));
-  const collisions=new Set<string>();
-  let overlap=false;
-  for(const object of scene.objects){const key=`${object.position.x},${object.position.y}`;if(collisions.has(key))overlap=true;collisions.add(key);}
-  return <section className={styles.worldPanel} aria-label="Isometric world">
-    <div className={styles.worldFrame} hidden={status==="failed"}>
-      <div ref={host} className={styles.worldCanvas} data-connecting={connection?.phase==="pick"} tabIndex={0} role="region" aria-label="World canvas; use arrow keys to pan, plus or minus to zoom, Enter to enter a composite" />
-      {status==="ready"&&<div className={styles.worldSceneTitle}><strong>{view.name}</strong><small>{scene.objects.length} visible · {build?"Build":"Explore"}</small></div>}
-      {status==="loading"&&<div className={styles.worldSceneTitle} role="status">Preparing world renderer…</div>}
-      {status==="ready"&&scene.objects.length===0&&!placement&&<div className={styles.worldBlank} role="status">
-        <h3>No placed components</h3><p>{build?"Choose a component in the catalog and place it on the grid, or clear filters.":"Switch to Build to place components, or clear filters."}</p>
+  const host = useRef<HTMLDivElement>(null), mini = useRef<HTMLCanvasElement>(null), gizmo = useRef<HTMLCanvasElement>(null), adapter = useRef<WorldAdapter>(null);
+  const actions = useRef<Interaction>(handlers);
+  actions.current = handlers;
+  const [zoomPercent, setZoomPercent] = useState(100);
+  const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
+  const [snap, setSnap] = useFlag("systemarch.world.snap", true), [overview, setOverview] = useFlag("systemarch.world.overview", true), [flat, setFlat] = useFlag("systemarch.world.flat", false);
+  const visuals = useVisuals();
+  const boundary = useMemo(() => boundaryMarkers(document, view, new Set(components.map(({ id }) => id))), [document, view, components]);
+  const scene = useMemo((): Scene => {
+    const pins = new Map(document.semantic.definitions?.map(({ definition }) => [`${definition.id}@${definition.version}`, definition]));
+    const interiors = new Set(Object.values(document.semantic.scopes).flatMap((scope) => scope.ownerComponentId ? [scope.ownerComponentId] : []));
+    const ports = new Map<string, { count: number; unmapped: number }>();
+    for (const port of Object.values(document.semantic.interfaces ?? {})) {
+      const count = ports.get(port.ownerComponentId) ?? { count: 0, unmapped: 0 };
+      count.count++;
+      if (!port.mapping) count.unmapped++;
+      ports.set(port.ownerComponentId, count);
+    }
+    return {
+      selectedId, multi, boundary, links, selectedEdge, build, editable, workingVersion, snap, ...(connection && { connection }),
+      ...(build && placement && { placement: { name: placement.name, skin: componentSkin(placement.definition, visuals.get(visualKey(placement.definition.visualRef))) } }),
+      groups: groups.map((group) => ({ id: group.id, name: group.name, collapsed: !!view.groupStateById?.[group.id]?.collapsed, positions: group.memberIds.flatMap((id) => view.layoutByEntityId[id] ?? []) })),
+      objects: components.flatMap((component) => {
+        const position = view.layoutByEntityId[component.id];
+        if (!position) return [];
+        const definition = pins.get(`${component.definitionRef.definitionId}@${component.definitionRef.version}`), visual = definition && visuals.get(visualKey(definition.visualRef)), count = ports.get(component.id), mark = marks && (marks[component.id] ?? "dimmed");
+        return [{
+          id: component.id, name: component.name, kind: definition?.name ?? "Component", skin: componentSkin(definition, visual), position, interior: interiors.has(component.id),
+          publicPorts: count?.count ?? 0, unmapped: count?.unmapped ?? 0, ...(visual?.iconHash && { iconHash: visual.iconHash }), ...(mark && { mark }),
+        }];
+      }),
+    };
+  }, [document, view, components, visuals, marks, groups, multi, selectedId, selectedEdge, build, editable, workingVersion, snap, connection, placement, boundary, links]);
+  const latest = useRef(scene);
+  latest.current = scene;
+
+  useEffect(() => {
+    let cancelled = false, instance: WorldAdapter | undefined;
+    void import("./adapter.js").then(({ WorldAdapter }) => {
+      if (cancelled || !host.current) return;
+      const run = (): Interaction => actions.current;
+      instance = new WorldAdapter(host.current, { mini: mini.current, gizmo: gizmo.current, viewId: view.id }, {
+        select: (id, additive) => run().select(id, additive), selectArea: (ids, additive) => run().selectArea(ids, additive), selectEdge: (id) => run().selectEdge(id), move: (positions) => run().move(positions),
+        place: (point) => run().place(point), enter: (id) => run().enter(id), cancel: () => run().cancel(), beginConnection: (id, point) => run().beginConnection(id, point), pickConnectionTarget: (id, point) => run().pickConnectionTarget(id, point),
+      }, () => { if (!cancelled) setStatus("failed"); }, setZoomPercent);
+      adapter.current = instance;
+      instance.update(latest.current);
+      instance.setFlat(flat);
+      instance.mount();
+      if (!cancelled) setStatus((now) => now === "failed" ? now : "ready");
+    }).catch(() => { if (!cancelled) setStatus("failed"); });
+    return () => { cancelled = true; instance?.destroy(); adapter.current = null; };
+  }, []);
+  useEffect(() => { adapter.current?.update(scene); }, [scene]);
+  useEffect(() => { adapter.current?.setFlat(flat); }, [flat]);
+  const fitted = useRef(0);
+  useEffect(() => {
+    if (!focusRequest || focusRequest === fitted.current || status !== "ready" || !selectedId) return;
+    fitted.current = focusRequest;
+    adapter.current?.fit([selectedId]);
+  }, [focusRequest, status, selectedId]);
+  useEffect(() => { if (placement && editable) host.current?.focus({ preventScroll: true }); }, [placement]);
+
+  const ready = status === "ready", chosen = (multi.length ? multi : [selectedId]).filter((id) => scene.objects.some((object) => object.id === id));
+  const tiles = new Set(scene.objects.map(({ position }) => `${position.x},${position.y}`)), overlap = tiles.size < scene.objects.length;
+  const hint = connection?.phase === "pick" ? "Click the component to connect to · Esc cancels"
+    : placement && build ? "Move the pointer over the grid and click to place · Esc cancels"
+      : `Drag the background to turn · Right-drag to move · Scroll to zoom${build ? " · Drag a component to place it elsewhere" : ""}`;
+  const viewButton = (title: string, icon: Parameters<typeof UiIcon>[0]["name"], run: (world: WorldAdapter) => void, enabled = true) =>
+    <button type="button" title={title} aria-label={title} disabled={!ready || !enabled} onClick={() => { if (adapter.current) run(adapter.current); }}><UiIcon name={icon} size={17} /></button>;
+
+  return <section className={styles.worldPanel} aria-label="3D world">
+    <div className={styles.worldFrame} hidden={status === "failed"}>
+      <div ref={host} className={styles.worldCanvas} data-connecting={connection?.phase === "pick"} tabIndex={0} role="region"
+        aria-label="3D world. Arrow keys move the view, Shift and arrow keys turn it, plus and minus zoom, Enter opens a component with an interior." />
+      {status === "loading" && <div className={styles.worldSceneTitle} role="status">Preparing the 3D world…</div>}
+      {ready && !scene.objects.length && !placement && <div className={styles.worldBlank} role="status">
+        <h3>Nothing here yet</h3><p>{build ? "Pick a component from the catalog on the left, then click a tile to place it." : "Switch to Edit to add components."}</p>
       </div>}
-      <div className={styles.worldCamera} role="group" aria-label="World tools">{toolbar}
-        <button type="button" disabled={status!=="ready"} onClick={()=>adapter.current?.fit()} title="Fit world" aria-label="Fit world"><UiIcon name="fit" size={17}/></button>
-        <button type="button" disabled={status!=="ready"||!fitIds.length} onClick={()=>adapter.current?.fit(fitIds)} title="Fit selection" aria-label="Fit selection"><UiIcon name="cursor" size={17}/></button>
-        <button type="button" aria-label="Zoom out" disabled={status!=="ready"} onClick={()=>adapter.current?.zoom(.8)} title="Zoom out"><UiIcon name="minus" size={17}/></button>
-        <span className={styles.zoomValue}>{zoomPercent}%</span><button type="button" aria-label="Zoom in" disabled={status!=="ready"} onClick={()=>adapter.current?.zoom(1.25)} title="Zoom in"><UiIcon name="plus" size={17}/></button>
+      <div className={styles.worldCamera} role="group" aria-label="Edit tools">{toolbar}</div>
+      <div className={styles.viewDock} role="group" aria-label="Camera">
+        <canvas ref={gizmo} className={styles.viewGizmo} title="Drag to turn the view, or click an axis" aria-label="Orientation. Drag to turn the view, or use the view buttons below." />
+        <div className={styles.viewTools}>
+          {viewButton("Zoom in (+)", "plus", (world) => world.zoom(1.3))}
+          <span className={styles.zoomValue}>{zoomPercent}%</span>
+          {viewButton("Zoom out (−)", "minus", (world) => world.zoom(1 / 1.3))}
+          {viewButton("Turn left (Q)", "turnLeft", (world) => world.turn(-Math.PI / 4))}
+          {viewButton("Turn right (E)", "turnRight", (world) => world.turn(Math.PI / 4))}
+          {viewButton("Show everything (0)", "fit", (world) => world.fit())}
+          {viewButton("Go to the selection (F)", "target", (world) => world.fit(chosen), chosen.length > 0)}
+          <button type="button" title={overview ? "Hide the overview map" : "Show the overview map"} aria-label="Overview map" aria-pressed={overview} onClick={() => setOverview(!overview)}><UiIcon name="map" size={17} /></button>
+        </div>
       </div>
-      {overlap&&<p className={styles.worldOverlap} role="status">Buildings share a tile. Visual overlap only.</p>}
-      <div className={styles.minimap}><canvas ref={mini} width={176} height={112} aria-label="World overview and current viewport. Click to center; use camera buttons or keyboard as alternative."/><span>Overview</span></div>
+      {overlap && <p className={styles.worldOverlap} role="status">Some components share a tile. Drag one of them to a free tile.</p>}
+      <div className={styles.minimap} hidden={!overview}><canvas ref={mini} width={352} height={224} aria-label="Overview map. Click to move the view there." /></div>
     </div>
-    {status==="failed"&&<div className={styles.worldFallback}><p role="alert">WebGL world renderer unavailable. Technical fallback uses this view’s saved positions; use tile placement controls in Build mode.</p>{fallback}</div>}
-    {placement&&build&&<div className={styles.worldPlacement} role="group" aria-label="Place component"><span role="status">Placing {placement.name} · Click a tile</span>
-      <button type="button" disabled={!editable} onClick={()=>place(nextWorldPosition(view.layoutByEntityId))}>Place at next tile</button>
-      <button type="button" disabled={!editable} onClick={cancel}>Cancel</button></div>}
-    <div className={styles.worldBottom}>
-      <ul className={styles.edgeLegend} aria-label="World route legend">{routeLegend.map(entry=><li key={entry.label}>
-        <span style={{color:`#${entry.color.toString(16).padStart(6,"0")}`}} aria-hidden="true">{entry.pattern==="solid"?"━━▶":entry.pattern==="dot"?"···▶":"─ ─▶"}</span>{entry.label}</li>)}</ul>
-      <label className={styles.checkbox}><input type="checkbox" checked={snap} disabled={!editable} onChange={e=>{setSnap(e.target.checked);localSet("systemarch.world.snap",e.target.checked);}}/>Snap to tiles</label>
+    {status === "failed" && <div className={styles.worldFallback}><p role="alert">This browser cannot draw the 3D world, because WebGL is not available. The same layout is shown as a diagram instead.</p>{fallback}</div>}
+    {placement && build && <div className={styles.worldPlacement} role="group" aria-label="Place component"><span role="status">Placing <strong>{placement.name}</strong></span>
+      <button type="button" disabled={!editable} onClick={() => handlers.place(nextWorldPosition(view.layoutByEntityId) as Point)}>Use the next free tile</button>
+      <button type="button" disabled={!editable} onClick={handlers.cancel}>Cancel</button></div>}
+    <div className={styles.worldBottom} hidden={status === "failed"}>
+      <div className={styles.viewPresets} role="group" aria-label="View direction">
+        {views.map(([key, label]) => <button key={key} type="button" disabled={!ready} title={{ corner: "Look from the corner", top: "Look straight down (7)", front: "Look from the front (1)", side: "Look from the side (3)" }[key]}
+          onClick={() => adapter.current?.look(key)}>{label}</button>)}
+      </div>
+      <span className={styles.canvasHint}>{hint}</span>
+      <label className={styles.checkbox} title="Show equal sizes near and far"><input type="checkbox" checked={flat} onChange={(event) => setFlat(event.target.checked)} />No perspective</label>
+      <label className={styles.checkbox}><input type="checkbox" checked={snap} disabled={!editable} onChange={(event) => setSnap(event.target.checked)} />Snap to tiles</label>
+      <CanvasHelp legend={routeLegend.map(({ label, color, pattern }) => ({ label, color: `#${color.toString(16).padStart(6, "0")}`, dash: { solid: undefined, dash: "7 4", dot: "2 4", "dash-dot": "10 3" }[pattern] }))} keys={worldKeys} />
     </div>
-    <details className={styles.canvasHelp}><summary title="World keyboard shortcuts"><UiIcon name="help" size={16}/> Controls</summary><div>Wheel: zoom · Space + drag: pan · Drag the background: select an area · {connection?"Click another component to connect":build?"Drag: move, with the rest of the selection · Right-click: connect":"Click: inspect"} · Shift-click: select multiple · Double-click: enter interior · Delete: delete the selection · Esc: cancel</div></details>
-    {overlap&&status==="failed"&&<p className={styles.sceneNotice} role="status">Buildings share a tile. This is a visual overlap, not a model error.</p>}
   </section>;
+}
+
+const worldKeys = [
+  ["Drag the background", "Turn the view"], ["Right-drag or Space + drag", "Move the view"], ["Scroll", "Zoom to the pointer"], ["Shift + drag", "Select an area"], ["Shift + click", "Add to the selection"],
+  ["Right-click a component", "Connect it"], ["Double-click", "Open the interior, or go closer"], ["R", "Turn the selected component"], ["Delete", "Delete the selection"],
+  ["1 · 3 · 7 · 0", "Front, side, top, everything"], ["Q · E", "Turn the view left or right"], ["F", "Go to the selection"], ["Esc", "Cancel"],
+] as const;
+
+/** Colors of the lines and the controls, one click away in both canvases. */
+export function CanvasHelp({ legend, keys }: { legend: readonly { label: string; color: string; dash?: string | undefined }[]; keys: readonly (readonly [string, string])[] }) {
+  return <details className={styles.canvasHelp}><summary><UiIcon name="help" size={16} /> Help</summary><div>
+    <h4>Lines</h4>
+    <ul className={styles.edgeLegend}>{legend.map(({ label, color, dash }) => <li key={label}><svg width="26" height="10" aria-hidden="true"><line x1="0" y1="5" x2="26" y2="5" stroke={color} strokeWidth="2.5" strokeDasharray={dash} /></svg>{label}</li>)}</ul>
+    <h4>Controls</h4>
+    <dl className={styles.keyList}>{keys.map(([key, does]) => <div key={key}><dt>{key}</dt><dd>{does}</dd></div>)}</dl>
+  </div></details>;
 }

@@ -25,8 +25,6 @@ export function RulesPage({ commands }: PageProps) {
   );
   return (
     <>
-      <h2>Rules</h2>
-      <p>Settings are saved with the project and its revisions.</p>
       {(status.kind === "error" || status.kind === "conflict") && <p role="alert">{status.message}</p>}
       <h3>Your rules</h3>
       {Object.values(reviewRules).map((rule) => (
@@ -42,7 +40,7 @@ export function RulesPage({ commands }: PageProps) {
       ))}
       {!draft && <button type="button" disabled={busy} onClick={() => setDraft(newRule())}>New rule</button>}
       {draft && (
-        <form className={styles.form} onSubmit={(event) => {
+        <form className={`${styles.form} ${styles.toolCard}`} onSubmit={(event) => {
           event.preventDefault();
           void dispatch({ kind: "review-rule.save", payload: draft })?.then((result) => { if (result) setDraft(undefined); });
         }}>

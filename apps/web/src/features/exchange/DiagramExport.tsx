@@ -7,6 +7,7 @@ import { writeZip } from "@systemarch/interchange/zip";
 import type { Branch, InteropDiagnostic, Project } from "@systemarch/local-http";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { assetUrl, errorMessage } from "../projects/api.js";
+import { UiIcon } from "../../components/UiIcon.js";
 import styles from "../projects/projects.module.css";
 import { saveBlob } from "./api.js";
 import { LossReport } from "./Interop.js";
@@ -101,6 +102,11 @@ export function DiagramExport({ project, branch, document }: { project: Project;
     return report.diagnostics;
   });
 
+  const status = <>
+    {busy && <p role="status">Working…</p>}
+    {message && <p role="alert">{message}</p>}
+    {notes && <LossReport entries={notes} />}
+  </>;
   const views = Object.values(presentation.views ?? {}).sort((a, b) => a.name.localeCompare(b.name));
   const artifacts = Object.values(semantic.artifacts ?? {}).sort((a, b) => a.title.localeCompare(b.title));
   const layouts = Object.values(presentation.engineeringViews ?? {}).sort((a, b) => a.name.localeCompare(b.name));
@@ -108,10 +114,11 @@ export function DiagramExport({ project, branch, document }: { project: Project;
     <option key={`${artifactId}|${environment}|${layout?.id ?? ""}`} value={`artifact|${artifactId}|${environment}|${layout?.id ?? ""}`}>{text}{layout && ` (${layout.name})`}</option>
   ));
   return (
-    <section className={styles.engineeringSection}>
-      <h3>Diagrams and report</h3>
-      <p>Pictures are drawn from the saved state of {branch.name}. They open without a network connection.</p>
-      <div className={styles.form}>
+    <>
+    <section className={styles.toolCard}>
+      <h3><UiIcon name="monitor" size={18} /> Pictures</h3>
+      <p>Save the 3D world or a diagram as an image, a PDF or Mermaid text.</p>
+      <div className={styles.exportOptions}>
         <label>Diagram
           <select value={choice} disabled={busy} onChange={({ target }) => { setChoice(target.value); setPart(""); setNotes(undefined); setMessage(""); }}>
             <option value="">Choose a diagram</option>
@@ -145,15 +152,16 @@ export function DiagramExport({ project, branch, document }: { project: Project;
           {artifact?.kind === "flow" && <button type="button" disabled={busy} onClick={() => saveMermaid("sequence")}>Mermaid sequence</button>}
         </div>
       </>}
-      <h4>Full report</h4>
-      <p>All scopes, diagrams and engineering content of this branch.</p>
+      {status}
+    </section>
+    <section className={styles.toolCard}>
+      <h3><UiIcon name="book" size={18} /> Full report</h3>
+      <p>One document with every diagram and all engineering content of {branch.name}.</p>
       <div className={styles.editorActions}>
         <button type="button" disabled={busy} onClick={() => saveReport("markdown")}>Markdown with images (.zip)</button>
         <button type="button" disabled={busy} onClick={() => saveReport("pdf")}>PDF</button>
       </div>
-      {busy && <p role="status">Working…</p>}
-      {message && <p role="alert">{message}</p>}
-      {notes && <LossReport entries={notes} />}
     </section>
+    </>
   );
 }

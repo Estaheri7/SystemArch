@@ -24,7 +24,7 @@ export function PropertyFields({ properties, text, change, document, disabled }:
 }) {
   return properties.map((property) => {
     const props = { property, text: text(property.key), change: (next: string) => change(property.key, next), document, disabled };
-    const title = `${property.label} (${property.type === "quantity" ? property.unit : property.type})`;
+    const title = property.type === "quantity" ? `${property.label} (${property.unit})` : property.label;
     if (property.type === "list") return <fieldset key={property.key} className={styles.engineeringPicker}><legend>{title}</legend><PropertyInput {...props} /><small>{property.description}</small></fieldset>;
     return <label key={property.key}>{title}<PropertyInput {...props} /><small>{property.description}</small></label>;
   });
@@ -36,7 +36,7 @@ export function PropertyInput({ property, text, change, document, disabled }: In
     case "enum":
     case "boolean":
       return <select value={text} required={property.required} disabled={disabled} onChange={({ target }) => change(target.value)}>
-        <option value="">Unknown</option>{(property.type === "enum" ? property.options : ["true", "false"]).map((option) => <option key={option}>{option}</option>)}
+        <option value="">Unknown</option>{property.type === "enum" ? property.options.map((option) => <option key={option}>{option}</option>) : <><option value="true">Yes</option><option value="false">No</option></>}
       </select>;
     case "number":
     case "integer":

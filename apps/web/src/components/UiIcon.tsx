@@ -42,22 +42,23 @@ const paths = {
   undo: "M9 4 3 10l6 6M3 10h12a6 6 0 0 1 6 6v4",
   redo: "m15 4 6 6-6 6m6-6H9a6 6 0 0 0-6 6v4",
   help: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM9 8a3 3 0 1 1 5 2c-2 1-2 2-2 4m0 3h.01",
+  gear: "M10.3 2h3.4l.6 2.7 1.9.8 2.4-1.5 2.4 2.4-1.5 2.4.8 1.9 2.7.6v3.4l-2.7.6-.8 1.9 1.5 2.4-2.4 2.4-2.4-1.5-1.9.8-.6 2.7h-3.4l-.6-2.7-1.9-.8-2.4 1.5L3 19.6l1.5-2.4-.8-1.9L1 14.7v-3.4l2.7-.6.8-1.9L3 6.400l2.400-2.400 2.400 1.500 1.900-.8ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z",
+  turnLeft: "M4 4v6h6M4.500 10a8 8 0 1 1-.5 4",
+  turnRight: "M20 4v6h-6M19.500 10a8 8 0 1 0 .5 4",
+  eye: "M2 12c5-9 15-9 20 0-5 9-15 9-20 0ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z",
+  edit: "M4 20l1-5L16 4l4 4L9 19Z M14 6l4 4",
+  clock: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM12 6v6l4 3",
+  book: "M4 4h6a2 2 0 0 1 2 2v15a2 2 0 0 0-2-2H4Z M20 4h-6a2 2 0 0 0-2 2v15a2 2 0 0 1 2-2h6Z",
+  play: "M7 4l13 8-13 8Z",
+  download: "M12 3v12m-5-5 5 5 5-5M4 20h16",
+  upload: "M12 16V4m-5 5 5-5 5 5M4 20h16",
+  close: "M5 5l14 14M19 5 5 19",
+  map: "M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3Z M9 3v15m6-12v15",
+  target: "M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM12 1v6m0 10v6M1 12h6m10 0h6",
+  alert: "M12 3 2 20h20ZM12 9v5m0 3h.01",
   info: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM12 11v6m0-10h.01",
 } as const;
 export type UiIconName=keyof typeof paths;
 export function UiIcon({name,size=18,...props}:SVGProps<SVGSVGElement>&{name:UiIconName;size?:number}) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" {...props}><path d={paths[name]}/></svg>;
-}
-export function componentIcon(category:string,name=""):UiIconName {
-  const title=name.toLowerCase();
-  if (category==="Clients") return /mobile|phone/.test(title)?"phone":/cli|terminal/.test(title)?"terminal":/actor|user/.test(title)?"user":"monitor";
-  if (category==="Compute") return /worker|job|task/.test(title)?"settings":"server";
-  if (category==="Routing") return "architecture";
-  if (category==="Messaging") return "message";
-  if (category==="Data"||category==="Data & AI") return "database";
-  if (category==="Storage") return "storage";
-  if (category==="Security") return "shield";
-  if (category==="Observability") return "chart";
-  if (category==="Delivery") return "flow";
-  return "box";
 }

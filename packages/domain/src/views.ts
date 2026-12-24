@@ -51,7 +51,7 @@ export function nextStructuralPosition(layout: StructuralView["layoutByEntityId"
   return placementSlots(layout)();
 }
 
-// Deterministic expanding square, spaced two tiles apart for labels and buildings.
+// Deterministic expanding square, spaced two tiles apart for labels and models.
 function worldSlots(layout: View["layoutByEntityId"]) {
   const occupied = new Set(Object.values(layout).map(({ x, y }) => `${x},${y}`));
   let x = 0, y = 0, dx = 0, dy = -1;

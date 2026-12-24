@@ -55,13 +55,12 @@ function PortForm({ port, componentId, commands, blocked, close,openArtifact }: 
 
   return (
     <>
-      {port && <p>Port ID <code>{port.id}</code></p>}
       <form className={styles.scopeForm} onSubmit={save}>
         <label>Port name <input required maxLength={256} value={name} onChange={(event) => setName(event.target.value)} /></label>
         <label>Direction
           <select value={direction} onChange={(event) => setDirection(event.target.value as Port["direction"])}>
             {interfaceDirections.map((option) => <option key={option} value={option}>
-              {option === "in" ? "Input" : option === "out" ? "Output" : "Bidirectional"}
+              {option === "in" ? "Input" : option === "out" ? "Output" : "Both ways"}
             </option>)}
           </select>
         </label>
@@ -70,13 +69,13 @@ function PortForm({ port, componentId, commands, blocked, close,openArtifact }: 
             {interfaceInteractions.map((option) => <option key={option}>{option}</option>)}
           </select>
         </label>
-        <label>Protocol <input maxLength={80} value={protocol} placeholder="Unspecified"
+        <label>Protocol <input maxLength={80} value={protocol} placeholder="http"
           onChange={(event) => setProtocol(event.target.value)} /></label>
         <div className={styles.editorActions}>
           <button type="submit" disabled={blocked || !name.trim()}>{port ? "Save port" : "Create port"}</button>
-          <button type="button" onClick={close}>Close port editor</button>
+          <button type="button" onClick={close}>Close</button>
           {port && <button type="button" disabled={blocked} onClick={() => setDeleting(true)}>
-            Preview port deletion
+            Delete…
           </button>}
         </div>
       </form>

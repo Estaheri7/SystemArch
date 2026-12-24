@@ -3,6 +3,7 @@ import type { ArchitectureDocument } from "@systemarch/domain";
 import type { Branch, InteropDiagnostic, InteropExportFormat, InteropFile, InteropImport, InteropPreview, NodeChoice, Project } from "@systemarch/local-http";
 import { useEffect, useState } from "react";
 import { errorMessage, readCatalog } from "../projects/api.js";
+import { UiIcon } from "../../components/UiIcon.js";
 import styles from "../projects/projects.module.css";
 import type { useBranchCommands } from "../projects/useBranchCommands.js";
 import { applyInterop, exportInterop, previewInterop, saveBlob } from "./api.js";
@@ -48,9 +49,9 @@ export function InteropExport({ project, branch, document }: { project: Project;
     try { setFile(await exportInterop(project.id, branch.id, format as InteropExportFormat, id)); } catch (error) { setMessage(errorMessage(error)); }
   }
   return (
-    <section className={styles.engineeringSection}>
-      <h3>Export to another format</h3>
-      <p>These formats hold less than a project file. The report lists what is left out.</p>
+    <section className={styles.toolCard}>
+      <h3><UiIcon name="code" size={18} /> Other tools</h3>
+      <p>For use in other programs. These formats hold less than a project file, and you will see what is left out.</p>
       <label>Item and format
         <select value={choice} onChange={({ target }) => void show(target.value)}>
           <option value="">Choose what to export</option>
@@ -138,9 +139,9 @@ export function InteropImportForm({ project, branch, commands }: { project: Proj
   const names = [...new Map(catalog.map(({ definition }) => [definition.id, definition.name])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
 
   return (
-    <section className={styles.engineeringSection}>
-      <h3>Import from another format</h3>
-      <p>Preview the result first. References to other files or websites are never opened.</p>
+    <section className={styles.toolCard}>
+      <h3><UiIcon name="code" size={18} /> Other tools</h3>
+      <p>Paste or choose a description from another tool, then look at the result before adding it. Links to other files or websites are never opened.</p>
       <div className={styles.form}>
         <label>Format
           <select value={format} disabled={busy} onChange={({ target }) => {

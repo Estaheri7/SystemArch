@@ -3,7 +3,7 @@ import type { UiIconName } from "../../components/UiIcon.js";
 import type { EngineeringFocus } from "./EngineeringWorkspace.js";
 import { mayDiscardDraft } from "./unsaved-draft.js";
 import type { Project } from "@systemarch/local-http";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { archiveProject, duplicateProject, errorMessage, openProject, projectPage, readProject, updateProject } from "./api.js";
 import { StructuralEditor } from "./StructuralEditor.js";
@@ -75,7 +75,16 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
   const [name, setName] = useState(project.name), [description, setDescription] = useState(project.description);
   const [copyName, setCopyName] = useState(project.name.length <= 249 ? `${project.name} (copy)` : "");
   const [busy, setBusy] = useState(false);
-  const [drawer,setDrawer]=useState<"settings"|"model">();
+  const [drawer,setDrawer]=useState(false), drawerRef=useRef<HTMLElement>(null);
+  // Drafts in the drawer stay when it closes.
+  useEffect(()=>{
+    if(!drawer)return;
+    const outside=(event:PointerEvent)=>{if(event.target instanceof Element&&!drawerRef.current?.contains(event.target)&&!event.target.closest("[aria-controls=project-settings-drawer]"))setDrawer(false);};
+    const escape=(event:KeyboardEvent)=>{if(event.key==="Escape"){event.stopPropagation();setDrawer(false);}};
+    document.addEventListener("pointerdown",outside,true);
+    document.addEventListener("keydown",escape,true);
+    return()=>{document.removeEventListener("pointerdown",outside,true);document.removeEventListener("keydown",escape,true);};
+  },[drawer]);
   const [feedback, setFeedback] = useState<{ kind: "updated" | "error"; message: string }>();
 
   async function change(action: () => Promise<Project>, message: string) {
@@ -140,18 +149,18 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
         </nav>
         <div className={styles.headerActions}>
           <span className={styles.saveIndicator} data-status={commands.status.kind} role="status">{commands.status.kind==="saving"?"Saving…":commands.status.kind==="loading"?"Loading…":commands.status.kind==="error"||commands.status.kind==="conflict"?"Review required":"Saved"} <span>v{working.workingVersion}</span></span>
-          <button className={styles.iconButton} type="button" title="Settings" aria-label="Settings" aria-expanded={drawer==="settings"} aria-controls="project-settings-drawer" onClick={()=>setDrawer(drawer==="settings"?undefined:"settings")}><UiIcon name="settings"/></button>
-          <button type="button" aria-expanded={drawer==="model"} aria-controls="project-model-drawer" onClick={()=>setDrawer(drawer==="model"?undefined:"model")}><UiIcon name="layers"/> Model</button>
+          <button className={styles.iconButton} type="button" title="Settings" aria-label="Settings" aria-expanded={drawer} aria-controls="project-settings-drawer" onClick={()=>setDrawer(!drawer)}><UiIcon name="gear"/></button>
         </div>
       </header>
       <StructuralEditor commands={commands} mode={mode} setMode={setMode} engineering={engineering} setEngineering={(focus)=>{setTool(undefined);setEngineering(focus);}}
         overlay={overlay} clearOverlay={()=>setOverlay(undefined)}
         tool={ToolPanel&&((navigate)=><ToolPanel project={project} branch={branch} commands={branchCommands} close={()=>openTool(undefined)} navigate={navigate}
+          createFlow={()=>{setTool(undefined);setEngineering({page:"flow"});}}
           showOverlay={next=>{setOverlay(next);openTool(undefined);}}/>)} />
-      <aside className={styles.workbenchDrawer} id="project-settings-drawer" hidden={drawer!=="settings"} aria-label="Project and scope settings" onKeyDown={e=>{if(e.key==="Escape")setDrawer(undefined);}}>
-        <div className={styles.drawerHeading}><h2>Settings</h2><button type="button" onClick={()=>setDrawer(undefined)}>Close</button></div>
+      <aside className={styles.workbenchDrawer} id="project-settings-drawer" ref={drawerRef} hidden={!drawer} aria-label="Settings">
+        <div className={styles.drawerHeading}><h2>Settings</h2><button type="button" onClick={()=>setDrawer(false)}><UiIcon name="close" size={14}/> Close</button></div>
         <section className={styles.drawerSection} aria-labelledby="project-actions">
-        <h2 id="project-actions">Project settings</h2>
+        <h2 id="project-actions">Project</h2>
         <form className={styles.form} onSubmit={(event) => {
           event.preventDefault();
           if (!edited) return;
@@ -165,11 +174,11 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
             Description
             <textarea rows={3} value={description} maxLength={65536} onChange={(event) => setDescription(event.target.value)} />
           </label>
-          <button type="submit" disabled={busy || !edited}>Save details</button>
+          <button type="submit" disabled={busy || !edited}>Save</button>
         </form>
         <form className={styles.form} onSubmit={copy}>
           <label>
-            Name for duplicate
+            Make a copy named
             <input value={copyName} maxLength={256} required onChange={(event) => setCopyName(event.target.value)} />
           </label>
           <button type="submit" disabled={busy || !copyName.trim()}>Duplicate project</button>
@@ -192,18 +201,16 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
         }}>Reload project settings</button>}
         </section>
         <ScopeEditor commands={commands} readOnly={mode==="explore"} />
-        <section className={styles.drawerSection}><h2>Identity</h2><dl className={styles.identity}>
+        <details className={styles.drawerSection}><summary>Advanced</summary><dl className={styles.identity}>
           <dt>Project ID</dt><dd><code>{project.id}</code></dd>
-          <dt>Root scope</dt><dd><code>{working.state.semantic.rootScopeId}</code></dd>
-          <dt>Working version</dt><dd>{working.workingVersion}</dd>
-          <dt>Metadata version</dt><dd>{project.metaVersion}</dd>
-        </dl></section>
+          <dt>Top level ID</dt><dd><code>{working.state.semantic.rootScopeId}</code></dd>
+          <dt>Design version</dt><dd>{working.workingVersion}</dd>
+          <dt>Settings version</dt><dd>{project.metaVersion}</dd>
+        </dl>
+        {drawer&&<><details><summary>Design data (JSON)</summary><pre>{JSON.stringify(working.state.semantic, null, 2)}</pre></details>
+        <details><summary>Layout data (JSON)</summary><pre>{JSON.stringify(working.state.presentation, null, 2)}</pre></details></>}
+        </details>
       </aside>
-      {drawer==="model"&&<aside className={styles.workbenchDrawer} id="project-model-drawer" aria-label="Saved working model" onKeyDown={e=>{if(e.key==="Escape")setDrawer(undefined);}}>
-        <div className={styles.drawerHeading}><h2>Saved working model</h2><button type="button" onClick={()=>setDrawer(undefined)}>Close</button></div>
-        <details open><summary>Semantic model</summary><pre>{JSON.stringify(working.state.semantic, null, 2)}</pre></details>
-        <details open><summary>Presentation</summary><pre>{JSON.stringify(working.state.presentation, null, 2)}</pre></details>
-      </aside>}
     </>
   );
 }

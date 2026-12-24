@@ -6,6 +6,7 @@ import type { ResourceMetrics, SimulationResult } from "@systemarch/simulation";
 import { useEffect, useState } from "react";
 import { readHistory } from "../history/api.js";
 import { errorMessage, projectPage } from "../projects/api.js";
+import { EmptyState } from "../../components/ToolShell.js";
 import styles from "../projects/projects.module.css";
 import { cancelRun, deleteRun, readRun, startRun } from "./api.js";
 import { CheckTable } from "./ChecksPage.js";
@@ -29,9 +30,8 @@ export function RunsPage(props: SimulationProps & { selected: string | undefined
   const title = (entry: RunSummary) => `${entry.scenarioName}${entry.label ? ` · ${entry.label}` : ""}`;
   return (
     <>
-      <h2>Runs</h2>
       {error && <p role="alert">{error}</p>}
-      {!runs.length && <p>No runs yet. Start one from a load scenario.</p>}
+      {!runs.length && <EmptyState icon="play" title="No runs yet">Open a scenario that sends many requests, then press Run.</EmptyState>}
       {runs.length > 0 && (
         <table className={styles.engineeringTable}>
           <thead><tr><th>Compare</th><th>Run</th><th>Status</th><th>Revision</th><th>Started</th><th></th></tr></thead>
@@ -49,8 +49,8 @@ export function RunsPage(props: SimulationProps & { selected: string | undefined
           ))}</tbody>
         </table>
       )}
-      <div className={styles.editorActions}>
-        <button type="button" disabled={picked.length < 2} onClick={() => setComparing([...picked])}>Compare {picked.length} runs</button>
+      <div className={styles.editorActions} hidden={!runs.length}>
+        <button type="button" disabled={picked.length < 2} onClick={() => setComparing([...picked])}>{picked.length < 2 ? "Compare runs" : `Compare ${picked.length} runs`}</button>
         {run && runs.filter(({ groupId, resultHash }) => groupId === run.groupId && resultHash).length > 1 && (
           <button type="button" onClick={() => setComparing(runs.filter(({ groupId, resultHash }) => groupId === run.groupId && resultHash).map(({ id }) => id))}>Compare the whole set</button>
         )}
@@ -73,13 +73,12 @@ function RunView({ summary, ...props }: SimulationProps & { summary: RunSummary 
   if (!run) return <p role="status">Loading the run…</p>;
   const { result } = run;
   return (
-    <section className={styles.engineeringSection}>
+    <section className={styles.toolCard}>
       <h3>{run.scenarioName}{run.label && ` · ${run.label}`}</h3>
       <p role="status"><strong>{statusLabels[run.status]}</strong>{run.message && `. ${run.message}`}</p>
       {semanticHash && run.semanticHash !== semanticHash && <p role="alert">The branch changed after this run. These results describe “{run.revisionLabel}”, not the current model.</p>}
       <p>
-        <a href={projectPage(project.id, branch.id, run.revisionId)}>Open the simulated revision</a>
-        {" "}· scenario version {run.scenarioVersion} · input {run.inputHash.slice(0, 12)}{run.resultHash && ` · result ${run.resultHash.slice(0, 12)}`}
+        <a href={projectPage(project.id, branch.id, run.revisionId)} title={`Scenario version ${run.scenarioVersion}, input ${run.inputHash.slice(0, 12)}${run.resultHash ? `, result ${run.resultHash.slice(0, 12)}` : ""}`}>Open the design as it was simulated</a>
       </p>
       {run.scenario.assumptions && <p>Assumptions: {run.scenario.assumptions}</p>}
       {result && (
@@ -102,6 +101,12 @@ function Metrics({ result }: { result: SimulationResult }) {
   return (
     <>
       {result.status !== "completed" && <p role="alert">Only part of the workload finished, so these numbers cannot support a conclusion.</p>}
+      <dl className={styles.statTiles}>
+        <div><dt>Succeeded</dt><dd>{requests.planned ? `${(requests.succeeded / requests.planned * 100).toLocaleString(undefined, { maximumFractionDigits: 1 })}%` : "None"}</dd></div>
+        <div><dt>Successes per second</dt><dd>{number(result.throughputPerSecond)}</dd></div>
+        <div><dt>Typical time (p50)</dt><dd>{milliseconds(latency?.p50Us)}</dd></div>
+        <div><dt>Slow requests (p95)</dt><dd>{milliseconds(latency?.p95Us)}</dd></div>
+      </dl>
       <table className={styles.engineeringTable}>
         <tbody>
           <tr><th>Requests</th><td>{requests.succeeded} of {requests.planned} succeeded, {requests.failed} failed{reasons && ` (${reasons})`}, {requests.open} unfinished</td></tr>
@@ -155,7 +160,7 @@ function Comparison({ projectId, ids }: { projectId: string; ids: string[] }) {
   const rows = compareResults(complete.map(({ result }) => result));
   const { version: _version, name: _name, assumptions: _assumptions, ...base } = first.scenario;
   return (
-    <section className={styles.engineeringSection}>
+    <section className={styles.toolCard}>
       <h3>Comparison</h3>
       {complete.some(({ status }) => status !== "completed") && <p role="alert">At least one run did not complete. Its numbers cover only part of the workload.</p>}
       {complete.some(({ scenario }) => !comparable(first.scenario, scenario)) && <p role="alert">These runs differ in workload, seed or duration, so a difference may come from that.</p>}

@@ -5,7 +5,10 @@ import { installExample, instantiateProject } from "../exchange/api.js";
 import { ImportForm } from "../exchange/ImportForm.js";
 import { RestoreForm } from "../exchange/RestoreForm.js";
 import { createProject, errorMessage, listProjects, projectPage, savePreferences } from "./api.js";
-import styles from "./projects.module.css";
+import { skinOf } from "@systemarch/interchange/render";
+import { skinImage } from "../../components/ComponentArt.js";
+import { UiIcon } from "../../components/UiIcon.js";
+import styles from "../../styles/landing.module.css";
 
 type ListState =
   | { kind: "loading" }
@@ -18,6 +21,7 @@ export function ProjectList() {
   const [name, setName] = useState(""), [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [panel, setPanel] = useState<"create" | "open" | "none">();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -75,59 +79,60 @@ export function ProjectList() {
     ? state.projects.filter((project) => state.preferences.showArchived || !project.archived)
     : [];
 
+  if (state.kind === "loading") return <p role="status">Loading projects…</p>;
+  if (state.kind === "error") return <div className={styles.offline}><p role="alert">{state.message}</p>
+    <button type="button" onClick={() => { setState({ kind: "loading" }); setAttempt((current) => current + 1); }}>Retry</button></div>;
+
+  const archived = state.projects.filter((project) => project.archived).length, first = !state.projects.length, creating = panel === "create" || first && !panel;
+  const toggle = (next: "create" | "open") => setPanel(panel === next ? "none" : next);
   return (
-    <section className={`${styles.surface} ${styles.landingProjects}`} aria-labelledby="projects-heading">
-      <h2 id="projects-heading">Local projects</h2>
-      {state.kind === "loading" && <p role="status">Loading projects…</p>}
-      {state.kind === "error" && (
+    <section aria-labelledby="projects-heading">
+      <div className={styles.hero}>
         <div>
-          <p role="alert">{state.message}</p>
-          <button type="button" onClick={() => {
-            setState({ kind: "loading" });
-            setAttempt((current) => current + 1);
-          }}>Retry projects</button>
+          <h1 id="projects-heading">{first ? "Design your first system" : "Your projects"}</h1>
+          <p>{first ? "Build an architecture from ready-made components, in 3D or as a diagram. Everything stays on this computer." : "Everything here stays on this computer."}</p>
+        </div>
+        <div className={styles.actions}>
+          <button type="button" className={styles.primary} aria-expanded={creating} onClick={() => first && !panel ? setPanel("none") : toggle("create")}><UiIcon name="plus" size={16} /> New project</button>
+          <button type="button" disabled={busy} onClick={() => void createExample()}><UiIcon name="box" size={16} /> Try the example</button>
+          <button type="button" aria-expanded={panel === "open"} onClick={() => toggle("open")}><UiIcon name="upload" size={16} /> Open a file</button>
+        </div>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {busy && <p role="status">Working…</p>}
+      {creating && (
+        <form onSubmit={create} className={styles.card}>
+          <label>Name<input autoFocus value={name} placeholder="For example: Online shop" onChange={(event) => setName(event.target.value)} required maxLength={256} /></label>
+          <label>Description (optional)<input value={description} placeholder="What the system is for" onChange={(event) => setDescription(event.target.value)} maxLength={4096} /></label>
+          <button type="submit" className={styles.primary} disabled={busy || !name.trim()}>Create project</button>
+        </form>
+      )}
+      {panel === "open" && (
+        <div className={styles.pair}>
+          <div className={styles.card}><h2>Import a project</h2><p>A project file or a project folder from another computer.</p><ImportForm /></div>
+          <div className={styles.card}><h2>Restore a backup</h2><p>Brings back a project with its whole history. Nothing here is replaced.</p><RestoreForm /></div>
         </div>
       )}
-      {state.kind === "ready" && (
-        <>
-          <form onSubmit={create} className={styles.form}>
-            <label>
-              Project name
-              <input value={name} onChange={(event) => setName(event.target.value)} required maxLength={256} />
-            </label>
-            <label>
-              Description (optional)
-              <textarea rows={2} value={description} onChange={(event) => setDescription(event.target.value)} maxLength={4096} />
-            </label>
-            <button type="submit" disabled={busy || !name.trim()}>Create project</button>
-          </form>
-          <label className={styles.checkbox}>
-            <input type="checkbox" checked={state.preferences.showArchived} disabled={busy}
-              onChange={(event) => { void setShowArchived(event.target.checked); }} />
-            Show archived projects
-          </label>
-          {visible.length === 0 ? <p>No projects in this list.</p> : (
-            <ul className={styles.list}>
-              {visible.map((project) => (
-                <li key={project.id}>
-                  <a className={styles.projectTile} href={projectPage(project.id)}>
-                    <span className={styles.projectTileMark} aria-hidden="true">◈</span>
-                    <span><strong>{project.name}</strong>{project.description&&<small className={styles.projectSummary}>{project.description}</small>}<small>{project.archived?"Archived project":"Open workspace"}</small></span>
-                    <span aria-hidden="true">→</span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className={styles.editorActions}>
-            <button type="button" disabled={busy} onClick={() => void createExample()}>Create the example project</button>
-          </div>
-          <details><summary>Import a project</summary><ImportForm /></details>
-          <details><summary>Restore a full backup</summary><RestoreForm /></details>
-          {busy && <p role="status">Saving…</p>}
-        </>
-      )}
-      {error && <p role="alert">{error}</p>}
+      {!first && !visible.length && <p>All projects are archived.</p>}
+      <ul className={styles.grid}>
+        {visible.map((project) => (
+          <li key={project.id}>
+            <a className={styles.project} href={projectPage(project.id)}>
+              <span className={styles.art} aria-hidden="true">{pictures(project.id).map((slug) => <img key={slug} src={skinImage(skinOf({ category: "", definitionId: `systemarch.core/${slug}` }))} alt="" width={78} height={78} />)}</span>
+              <span className={styles.copy}><strong>{project.name}</strong><small>{project.description || "No description"}</small></span>
+              {project.archived && <span className={styles.tag}>Archived</span>}
+            </a>
+          </li>
+        ))}
+      </ul>
+      {archived > 0 && <label className={styles.archived}>
+        <input type="checkbox" checked={state.preferences.showArchived} disabled={busy} onChange={(event) => { void setShowArchived(event.target.checked); }} />
+        Show archived projects ({archived})
+      </label>}
     </section>
   );
 }
+
+const sets = [["web-client", "service", "relational-db"], ["mobile-client", "api-gateway", "cache"], ["queue", "worker", "object-store"], ["python-service", "vector-search", "modeled-agent"], ["cdn", "node-service", "search"], ["identity-provider", "vault", "firewall"]];
+/** Every project keeps its own picture. It only helps to recognize the project and says nothing about its content. */
+const pictures = (id: string) => sets[[...id].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % sets.length]!;
