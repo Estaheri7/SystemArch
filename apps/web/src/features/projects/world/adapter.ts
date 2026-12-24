@@ -5,6 +5,8 @@ import { clampZoom, inverse, project, toScene, toTile } from "./geometry.js";
 import { drawLink } from "./routes.js";
 import type { WorldLink } from "./routes.js";
 import type { WorldPosition } from "@systemarch/domain";
+import { interpolate } from "@systemarch/interchange/render";
+import type { BoundaryMarker } from "@systemarch/interchange/render";
 import { markColors } from "../canvas-overlay.js";
 import type { CanvasMark } from "../canvas-overlay.js";
 import type { VisualEntry } from "@systemarch/local-http";
@@ -13,9 +15,9 @@ import type { Camera, Point } from "./geometry.js";
 import type { ConnectionGesture, ConnectionPoint } from "../QuickConnect.js";
 export type WorldObject = { id: string; name: string; category: string; position: WorldPosition; interior:boolean; publicPorts:number; unmapped:number; visual?:VisualEntry; mark?:CanvasMark };
 export type WorldGroup={id:string;name:string;collapsed:boolean;positions:Point[]};
-export type Scene = { objects: WorldObject[]; selectedId: string; multi:string[]; groups:WorldGroup[]; links:WorldLink[]; selectedEdge:string;
+export type Scene = { objects: WorldObject[]; selectedId: string; multi:string[]; groups:WorldGroup[]; boundary:BoundaryMarker[]; links:WorldLink[]; selectedEdge:string;
   build:boolean; editable:boolean; workingVersion:number; connection?:ConnectionGesture; snap:boolean; placement?:{name:string;category:string}; };
-export type Interaction = { select:(id:string,additive?:boolean)=>void; selectArea:(ids:string[],additive:boolean)=>void; move:(id:string,position:WorldPosition)=>Promise<boolean>;
+export type Interaction = { select:(id:string,additive?:boolean)=>void; selectArea:(ids:string[],additive:boolean)=>void; move:(positions:ReadonlyMap<string,WorldPosition>)=>Promise<boolean>;
   place:(position:Point)=>void; cancel:()=>void; enter:(id:string)=>void;
   beginConnection:(id:string,point:ConnectionPoint)=>void; pickConnectionTarget:(id:string,point:ConnectionPoint)=>void; };
 
@@ -29,6 +31,8 @@ export class WorldAdapter {
   private objects = new Container();
   private routes = new Container();
   private groupLayer = new Container();
+  private boundaryLayer = new Container();
+  private boundaryKey="";
   private connectionWire = new Graphics();
   private connectionPointer?:Point;
   /** Drawn on their own layers, so neither one rebuilds a building. */
@@ -39,11 +43,11 @@ export class WorldAdapter {
   private groupKey="";
   private miniBounds?:{x:number;y:number;scale:number};
   private ghost = new Container();
-  private preview?: {id:string;position:WorldPosition};
-  private pending?: {id:string;position:WorldPosition;workingVersion:number};
+  private preview?: ReadonlyMap<string,WorldPosition>;
+  private pending?: {positions:ReadonlyMap<string,WorldPosition>;workingVersion:number};
   private ghostPoint?:Point;
   private nodes = new Map<string, { container: Container; outline: Graphics; label:Text; badge:Graphics; detail:Text; marker?:Text; key: string }>();
-  private scene: Scene = { objects: [], selectedId: "",multi:[],groups:[], links:[], selectedEdge:"",build:false,editable:false,workingVersion:0,snap:true };
+  private scene: Scene = { objects: [], selectedId: "",multi:[],groups:[],boundary:[], links:[], selectedEdge:"",build:false,editable:false,workingVersion:0,snap:true };
   private camera: Camera = { x: 0, y: 0, zoom: 1 };
   private width = 1;
   private height = 1;
@@ -63,7 +67,7 @@ export class WorldAdapter {
       if (this.disposed) { this.cleanup(); return; }
       this.host.appendChild(this.app.canvas);
       this.app.stage.addChild(this.grid,this.world,this.lasso);
-      this.world.addChild(this.platform,this.tileGrid,this.groupLayer, this.routes, this.connectionWire, this.hover, this.objects, this.ghost);
+      this.world.addChild(this.platform,this.tileGrid,this.groupLayer, this.routes, this.connectionWire, this.hover, this.objects, this.boundaryLayer, this.ghost);
       this.mini?.addEventListener("click", this.miniClick);
       const canvas = this.app.canvas;
       canvas.addEventListener("pointerdown", this.down);
@@ -87,7 +91,7 @@ export class WorldAdapter {
     if(!scene.editable&&this.scene.editable){this.preview=undefined;if(!this.drag?.pan)this.drag=undefined;}
     // A confirmed branch response is authoritative. Until it arrives keep the
     // dropped visual at its preview coordinate rather than flashing back.
-    if(this.pending&&(scene.workingVersion!==this.pending.workingVersion||!scene.objects.some(o=>o.id===this.pending!.id)))this.pending=undefined;
+    if(this.pending&&(scene.workingVersion!==this.pending.workingVersion||![...this.pending.positions.keys()].every(id=>scene.objects.some(o=>o.id===id))))this.pending=undefined;
     if(!scene.placement)this.ghostPoint=undefined;
     if(scene.connection?.phase!==this.scene.connection?.phase||scene.connection?.originId!==this.scene.connection?.originId)this.connectionPointer=undefined;
     if(scene.connection&&!this.scene.connection){this.preview=undefined;if(!this.drag?.pan)this.drag=undefined;}
@@ -100,8 +104,8 @@ export class WorldAdapter {
     this.width = w; this.height = h; this.app.renderer.resize(w,h); this.invalidate();
   }
   private sorted() {
-    const moving=this.preview??this.pending;
-    return this.scene.objects.map(o=>moving?.id===o.id?{...o,position:moving.position}:o).sort((a,b) => a.position.x+a.position.y-b.position.x-b.position.y || a.id.localeCompare(b.id));
+    const moving=this.preview??this.pending?.positions;
+    return this.scene.objects.map(o=>{const position=moving?.get(o.id);return position?{...o,position}:o;}).sort((a,b) => a.position.x+a.position.y-b.position.x-b.position.y || a.id.localeCompare(b.id));
   }
   private sync() {
     const ids = new Set(this.scene.objects.map(o => o.id));
@@ -141,7 +145,32 @@ export class WorldAdapter {
       const p = project(o.position); node.container.position.set(p.x,p.y);
       this.objects.addChild(node.container);
     }
-    this.syncGroups(); this.syncGhost(); this.invalidate();
+    this.syncGroups(); this.syncBoundary(); this.syncGhost(); this.invalidate();
+  }
+  /** Public ports of the open interior, with a line to the building each one leads to. */
+  private syncBoundary(){
+    const positions=new Map(this.sorted().map(o=>[o.id,o.position]));
+    const key=JSON.stringify(this.scene.boundary.map(m=>[m,m.target&&positions.get(m.target)]));
+    if(key===this.boundaryKey)return;this.boundaryKey=key;
+    for(const child of this.boundaryLayer.removeChildren())child.destroy({children:true});
+    for(const marker of this.scene.boundary){
+      const at=project(marker.position),target=marker.target?positions.get(marker.target):undefined,color=target?0xffe6a1:0x9aa5b5,g=new Graphics();
+      if(target){
+        const inner=project(target),length=Math.hypot(inner.x-at.x,inner.y-at.y)||1,end=interpolate(inner,at,Math.min(.45,50/length));
+        const step=Math.max(10,length/200),distance=Math.hypot(end.x-at.x,end.y-at.y)||1;
+        for(let d=0;d<distance;d+=step){const f=interpolate(at,end,d/distance),t=interpolate(at,end,Math.min(1,(d+step*.55)/distance));g.moveTo(f.x,f.y).lineTo(t.x,t.y);}
+        g.stroke({color,width:1.6,alpha:.85});
+        // The arrow stands in the middle, because the marker and the building cover the ends.
+        const tip=interpolate(at,end,.5),angle=Math.atan2(end.y-at.y,end.x-at.x)+(marker.inbound?0:Math.PI);
+        g.poly([tip.x,tip.y,tip.x-Math.cos(angle-.48)*11,tip.y-Math.sin(angle-.48)*11,tip.x-Math.cos(angle+.48)*11,tip.y-Math.sin(angle+.48)*11]).fill(color);
+      }
+      const name=new Text({text:marker.name.length>23?marker.name.slice(0,22)+"…":marker.name,style:{fontFamily:"Inter, Arial, sans-serif",fontSize:12,fontWeight:"600",fill:color}});
+      const detail=new Text({text:marker.detail,style:{fontFamily:"Inter, Arial, sans-serif",fontSize:9,fill:0xa9b4c2}});
+      const width=Math.max(name.width,detail.width)+22;
+      name.anchor.set(.5,1);name.position.set(at.x,at.y+2);detail.anchor.set(.5,0);detail.position.set(at.x,at.y+2);
+      g.roundRect(at.x-width/2,at.y-17,width,34,17).fill({color:0x181a1f,alpha:.96}).stroke({color,width:1.2});
+      this.boundaryLayer.addChild(g,name,detail);
+    }
   }
   private syncGroups(){
     const key=JSON.stringify(this.scene.groups);if(key===this.groupKey)return;this.groupKey=key;
@@ -211,6 +240,7 @@ export class WorldAdapter {
     const selected=ids&&new Set(ids);
     for(const o of this.scene.objects)if(!selected||selected.has(o.id))include(o.position);
     if(!selected)for(const g of this.scene.groups)for(const p of g.positions)include(p);
+    if(!selected)for(const marker of this.scene.boundary)include(marker.position);
     if(minX===Infinity)return {minX:0,maxX:0,minY:0,maxY:0,empty:true};
     return {minX,maxX,minY,maxY,empty:false};
   }
@@ -221,6 +251,7 @@ export class WorldAdapter {
     for(const o of this.sorted())include(o.position);
     for(const g of this.scene.groups)for(const p of g.positions)include(p);
     for(const l of this.scene.links)for(const p of l.route?.waypoints??[])include(p);
+    for(const marker of this.scene.boundary)include(marker.position);
     if(minX===Infinity)return {a:-3.5,b:3.5,c:-3.5,d:3.5};
     const cx=(minX+maxX)/2,cy=(minY+maxY)/2;
     const rx=Math.max(2.5,(maxX-minX)/2+1.5),ry=Math.max(2.5,(maxY-minY)/2+1.5);
@@ -374,7 +405,10 @@ export class WorldAdapter {
     d.moved=true;
     const delta=inverse({x:(p.x-d.start.x)/this.camera.zoom,y:(p.y-d.start.y)/this.camera.zoom});
     const pos={x:d.object.position.x+delta.x,y:d.object.position.y+delta.y};
-    this.preview={id:d.object.id,position:{...d.object.position,x:this.scene.snap?Math.round(pos.x):pos.x,y:this.scene.snap?Math.round(pos.y):pos.y}};
+    const target={x:this.scene.snap?Math.round(pos.x):pos.x,y:this.scene.snap?Math.round(pos.y):pos.y},from=d.object.position,id=d.object.id;
+    // Dragging one of several selected buildings moves all of them by the same offset.
+    const moving=this.scene.multi.includes(id)?this.scene.objects.filter(o=>this.scene.multi.includes(o.id)):[d.object];
+    this.preview=new Map(moving.map(o=>[o.id,o.id===id?{...from,...target}:{...o.position,x:o.position.x+target.x-from.x,y:o.position.y+target.y-from.y}]));
     this.sync();
   };
   private up = (e: PointerEvent) => {
@@ -394,15 +428,15 @@ export class WorldAdapter {
     }
     const preview=this.preview;this.preview=undefined;
     if(preview&&d.moved){
-      const original=d.object?.position;
-      if(!this.scene.editable||this.pending||!original||
-          (original.x===preview.position.x&&original.y===preview.position.y)){
+      const original=d.object?.position,next=d.object&&preview.get(d.object.id);
+      if(!this.scene.editable||this.pending||!original||!next||
+          (original.x===next.x&&original.y===next.y)){
         this.sync();return;
       }
-      const pending={...preview,workingVersion:this.scene.workingVersion};
+      const pending={positions:preview,workingVersion:this.scene.workingVersion};
       this.pending=pending;
       this.sync();
-      void this.actions.move(preview.id,preview.position).then(ok=>{
+      void this.actions.move(preview).then(ok=>{
         if(!ok&&this.pending===pending){this.pending=undefined;if(!this.disposed)this.sync();}
       }).catch(()=>{
         if(this.pending===pending){this.pending=undefined;if(!this.disposed)this.sync();}

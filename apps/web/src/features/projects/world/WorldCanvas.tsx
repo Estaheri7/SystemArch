@@ -1,12 +1,13 @@
 import { UiIcon } from "../../../components/UiIcon.js";
 import { nextWorldPosition } from "@systemarch/domain";
 import type { ArchitectureDocument, Component, WorldView, WorldPosition, Group } from "@systemarch/domain";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Scene, WorldAdapter, Interaction } from "./adapter.js";
 import type { Point } from "./geometry.js";
 import type { CanvasOverlay } from "../canvas-overlay.js";
 import type { WorldLink } from "./routes.js";
+import { boundaryMarkers } from "@systemarch/interchange/render";
 import { routeLegend } from "./route-legend.js";
 import { useVisuals, visualKey } from "../../exchange/visuals.js";
 import { localGet,localSet } from "../VisualManagement.js";
@@ -15,7 +16,7 @@ import type { ConnectionGesture, ConnectionPoint } from "../QuickConnect.js";
 
 export function WorldCanvas({marks,toolbar,view,components,document,selectedId,select,selectArea,enter,fallback,build,editable,workingVersion,placement,place,move,cancel,links,selectedEdge,groups,multi,focusRequest,connection,beginConnection,pickConnectionTarget}:{
   marks?:CanvasOverlay["marks"];toolbar:ReactNode;view:WorldView;components:Component[];document:ArchitectureDocument;selectedId:string;select:(id:string,additive?:boolean)=>void;selectArea:(ids:string[],additive:boolean)=>void;enter:(id:string)=>void;fallback:ReactNode;
-  build:boolean;editable:boolean;workingVersion:number;placement?:{name:string;category:string};place:(position:Point)=>void;move:(id:string,position:WorldPosition)=>Promise<boolean>;
+  build:boolean;editable:boolean;workingVersion:number;placement?:{name:string;category:string};place:(position:Point)=>void;move:(positions:ReadonlyMap<string,WorldPosition>)=>Promise<boolean>;
   connection?:ConnectionGesture;beginConnection:(id:string,point:ConnectionPoint)=>void;pickConnectionTarget:(id:string,point:ConnectionPoint)=>void;
   cancel:()=>void;links:WorldLink[];selectedEdge:string;groups:Group[];multi:string[];focusRequest:number;
 }) {
@@ -32,7 +33,8 @@ export function WorldCanvas({marks,toolbar,view,components,document,selectedId,s
     const count=portCounts.get(port.ownerComponentId)??{count:0,unmapped:0};count.count++;if(!port.mapping)count.unmapped++;
     portCounts.set(port.ownerComponentId,count);
   }
-  const scene:Scene={selectedId,multi,links,selectedEdge,build,editable,workingVersion,connection,
+  const boundary=useMemo(()=>boundaryMarkers(document,view,new Set(components.map(({id})=>id))),[document,view,components]);
+  const scene:Scene={selectedId,multi,boundary,links,selectedEdge,build,editable,workingVersion,connection,
     groups:groups.map(g=>({id:g.id,name:g.name,collapsed:!!view.groupStateById?.[g.id]?.collapsed,positions:g.memberIds.flatMap(id=>view.layoutByEntityId[id]?[view.layoutByEntityId[id]!]:[])})),
     placement:build?placement:undefined,snap,objects:components.flatMap(c=>{
     const position=view.layoutByEntityId[c.id]; if(!position)return [];
@@ -46,7 +48,7 @@ export function WorldCanvas({marks,toolbar,view,components,document,selectedId,s
     let cancelled=false;let instance:WorldAdapter|undefined;
     void import("./adapter.js").then(async ({WorldAdapter})=>{
       if(cancelled||!host.current)return;
-      instance=new WorldAdapter(host.current,mini.current,{select:(id,additive)=>actions.current.select(id,additive),selectArea:(ids,additive)=>actions.current.selectArea(ids,additive),move:(id,p)=>actions.current.move(id,p),
+      instance=new WorldAdapter(host.current,mini.current,{select:(id,additive)=>actions.current.select(id,additive),selectArea:(ids,additive)=>actions.current.selectArea(ids,additive),move:positions=>actions.current.move(positions),
         place:p=>actions.current.place(p),enter:id=>actions.current.enter(id),cancel:()=>actions.current.cancel(),
         beginConnection:(id,p)=>actions.current.beginConnection(id,p),pickConnectionTarget:(id,p)=>actions.current.pickConnectionTarget(id,p)},()=>{if(!cancelled)setStatus("failed");},setZoomPercent);
       adapter.current=instance;instance.update(latest.current);await instance.mount();
@@ -90,7 +92,7 @@ export function WorldCanvas({marks,toolbar,view,components,document,selectedId,s
         <span style={{color:`#${entry.color.toString(16).padStart(6,"0")}`}} aria-hidden="true">{entry.pattern==="solid"?"━━▶":entry.pattern==="dot"?"···▶":"─ ─▶"}</span>{entry.label}</li>)}</ul>
       <label className={styles.checkbox}><input type="checkbox" checked={snap} disabled={!editable} onChange={e=>{setSnap(e.target.checked);localSet("systemarch.world.snap",e.target.checked);}}/>Snap to tiles</label>
     </div>
-    <details className={styles.canvasHelp}><summary title="World keyboard shortcuts"><UiIcon name="help" size={16}/> Controls</summary><div>Wheel: zoom · Space + drag: pan · Drag the background: select an area · {connection?"Click another component to connect":build?"Drag: move · Right-click: connect":"Click: inspect"} · Shift-click: select multiple · Double-click: enter interior · Delete: delete the selection · Esc: cancel</div></details>
+    <details className={styles.canvasHelp}><summary title="World keyboard shortcuts"><UiIcon name="help" size={16}/> Controls</summary><div>Wheel: zoom · Space + drag: pan · Drag the background: select an area · {connection?"Click another component to connect":build?"Drag: move, with the rest of the selection · Right-click: connect":"Click: inspect"} · Shift-click: select multiple · Double-click: enter interior · Delete: delete the selection · Esc: cancel</div></details>
     {overlap&&status==="failed"&&<p className={styles.sceneNotice} role="status">Buildings share a tile. This is a visual overlap, not a model error.</p>}
   </section>;
 }

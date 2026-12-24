@@ -2,6 +2,7 @@ import { completeViewLayout, traceRefLabel } from "@systemarch/domain";
 import type { ArchitectureDocument, Artifact, Component, Relationship, View } from "@systemarch/domain";
 import { InterchangeError } from "../errors.js";
 import type { Report } from "../external/report.js";
+import { boundaryCard, boundaryMarkers } from "./boundary.js";
 import { drawBuilding } from "./buildings.js";
 import type { Palette } from "./buildings.js";
 import { interpolate, project, routePoints, selfLoop } from "./geometry.js";
@@ -130,6 +131,19 @@ export function viewScene(document: ArchitectureDocument, savedView: View, style
     label(labels, edge.label || relationshipName(document, edge), middle(points), color, style);
   }
 
+  for (const marker of boundaryMarkers(document, view, ids)) {
+    // An export of a selected part shows only the ports that lead to it.
+    if (only && !marker.target) continue;
+    const at = place(marker.position), { width, height } = boundaryCard;
+    if (marker.target) {
+      const inner = place(center(marker.target)), near = edgeOfBox(at, inner, width, height), far = world ? interpolate(inner, at, Math.min(.45, 50 / (Math.hypot(at.x - inner.x, at.y - inner.y) || 1))) : edgeOfBox(inner, at, card.width + 4, card.height + 4);
+      arrow(shapes, marker.inbound ? [near, far] : [far, edgeOfBox(at, inner, width + 4, height + 4)], theme.muted, [5, 4]);
+    }
+    labels.push({ kind: "rect", x: at.x - width / 2, y: at.y - height / 2, width, height, radius: 18, fill: theme.panel, stroke: theme.muted, strokeWidth: 1.4, dash: [5, 4] });
+    labels.push({ kind: "text", x: at.x, y: at.y - 2, text: fitText(marker.name, 12, width - 24, true), size: 12, bold: true, anchor: "middle", fill: theme.text });
+    labels.push({ kind: "text", x: at.x, y: at.y + 12, text: fitText(marker.detail, 9, width - 18), size: 9, bold: false, anchor: "middle", fill: theme.muted });
+  }
+
   const interiors = new Map(Object.values(semantic.scopes).map((scope) => [scope.ownerComponentId, scope.name]));
   let icons = 0;
   const ordered = [...components].sort((a, b) => world ? position(a.id).x + position(a.id).y - position(b.id).x - position(b.id).y || (a.id < b.id ? -1 : 1) : a.id < b.id ? -1 : 1);
@@ -155,6 +169,14 @@ export function viewScene(document: ArchitectureDocument, savedView: View, style
   if (icons) report.warn(view.name, "Custom icons", `${icons} components use an icon image.`, "Their shape and colors are drawn without the icon.");
   const scope = semantic.scopes[view.scopeId]?.name ?? "";
   return finish(view.name, [options.projectName, scope, only ? "selected part" : ""].filter(Boolean).join(" · "), [...shapes, ...labels], kinds, style);
+}
+
+/** One building without a label, for previews. */
+export function buildingScene(category: string, name: string, theme: Theme, visual?: Pick<CustomVisual, "silhouette" | "colors">): Scene {
+  const shapes: Shape[] = [];
+  drawBuilding(new Recorder(shapes, { x: 0, y: 0 }), visual?.silhouette ?? category, 0, name, visual?.colors);
+  const area = bounds(shapes);
+  return { title: name, x: area.left - 6, y: area.top - 6, width: area.right - area.left + 12, height: area.bottom - area.top + 12, background: themes[theme].panel, shapes };
 }
 
 type Graph = Extract<Artifact, { kind: "data-model" | "flow" | "deployment" }>;

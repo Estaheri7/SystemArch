@@ -444,6 +444,11 @@
 .diagramNode[data-category=Observability] { --node-accent:#e4d59a; }
 .diagramNode[data-selected=true] { border-color:#5eead4; box-shadow:0 0 0 2px #5eead450,0 4px 14px #10242d66; background:#163333; }
 .diagramNode:hover { border-color:var(--node-accent); }
+.boundaryNode { display:grid; align-content:center; justify-items:center; width:150px; height:40px; padding:3px 12px; border:1px dashed #ffe6a1; border-radius:20px; background:#1e2229; color:#ffe6a1; }
+.boundaryNode[data-mapped=false] { border-color:#7d8798; color:#a9b4c2; }
+.boundaryNode strong,.boundaryNode small { max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.boundaryNode strong { font-size:12px; }
+.boundaryNode small { font-size:9px; color:#a9b4c2; }
 .lasso { position:absolute; z-index:6; border:1px solid #5eead4; background:#5eead41a; pointer-events:none; }
 .diagramCategoryMark { position:absolute; top:8px; left:8px; width:8px; height:8px; border-radius:2px; background:var(--node-accent); }
 .diagramNode strong,.diagramNode small { display:block; max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
@@ -524,6 +529,8 @@
 .studioPanel { position:fixed; z-index:30; top:60px; bottom:0; right:0; width:min(540px,95vw); overflow:auto; background:#181a1f; border-left:1px solid #424a56; padding:16px; box-shadow:-8px 0 25px #0e202999; }
 .studioPanel textarea { font-family:ui-monospace,monospace!important; font-size:.78rem!important; resize:vertical; }
 .studioPreview { display:flex; align-items:center; gap:12px; padding:12px; background:#20232a; border:1px solid #3b414b; border-radius:8px; margin-bottom:12px; }
+.studioPreview img { max-height:96px; width:auto; }
+.studioPreview .studioIcon { width:32px; height:32px; }
 .catalogFilters { display:grid; gap:5px; margin-bottom:8px; }
 .catalogFilters label { display:grid; gap:3px; }
 .componentGlyph[data-category=Security] { --glyph-top:#d9beb0;--glyph-left:#a18271;--glyph-right:#755b51; }

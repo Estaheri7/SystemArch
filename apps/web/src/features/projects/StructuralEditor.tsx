@@ -12,7 +12,7 @@ import { completeViewLayout, nextStructuralPosition, parentArtifact, resolveTrac
 import type { RemovalTarget, ArchitectureDocument, Component, Definition, PropertyValues, Relationship, Route, StructuralView, View } from "@systemarch/domain";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
-import { edgeOfBox, middle, routePoints } from "@systemarch/interchange/render";
+import { boundaryCard, boundaryMarkers, edgeOfBox, middle, routePoints } from "@systemarch/interchange/render";
 import { PropertyFields, readValues, valueText } from "./PropertyFields.js";
 import type { VisualEntry } from "@systemarch/local-http";
 import { iconUrl, useVisuals, visualKey } from "../exchange/visuals.js";
@@ -169,9 +169,10 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     const result=await dispatch({kind:"component.create",payload:{id,scopeId,viewId:view.id,definitionRef:activePlacement.definitionRef,position,values:activePlacement.values}});
     if(result?.state.semantic.components[id]){select(id);setPlacement(undefined);}
   };
-  const moveWorld=async(id:string,position:WorldPosition)=>{
-    if(blocked||view?.kind!=="world")return false;
-    return !!(await dispatch({kind:"view.layout",payload:{id:view.id,placements:[{componentId:id,position}]}}));
+  /** One command for the whole selection, so that one undo restores it. */
+  const moveWorld=async(positions:ReadonlyMap<string,WorldPosition>)=>{
+    if(blocked||view?.kind!=="world"||!positions.size)return false;
+    return !!(await dispatch({kind:"view.layout",payload:{id:view.id,placements:[...positions].map(([componentId,position])=>({componentId,position}))}}));
   };
   function enter(id: string) {
     setPlacement(undefined);setConnection(undefined);setViewMenu(false);
@@ -302,7 +303,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
               selectEdge={selectEdge} enter={enterComponent} build={build} blocked={true} layoutReadOnly connectionBlocked={blocked} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} workingVersion={working.workingVersion} move={async()=>undefined}/>}
             /> : view?.kind==="structural" ? <StructuralCanvas marks={marks} toolbar={canvasActions} key={view.id} view={view} components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId}
               select={toggleSelected} selectArea={selectArea} document={document} openedEdge={openedEdge} selectEdge={selectEdge} enter={enterComponent} build={build} blocked={blocked} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} workingVersion={working.workingVersion}
-              move={(id,position)=>dispatch({kind:"component.move",payload:{id,viewId:view.id,position}})}/>
+              move={positions=>dispatch({kind:"view.layout",payload:{id:view.id,placements:[...positions].map(([componentId,position])=>({componentId,position}))}})}/>
             : <div className={styles.emptyStage}>
                 <div className={styles.emptyIsland} aria-hidden="true"/>
                 <h2>{scopedViews.length?"Open an architecture view":"Start building your architecture"}</h2>
@@ -432,7 +433,16 @@ function DiagramComponent({data,selected}:NodeProps){
     <span className={styles.diagramNodeText}><strong title={String(data.label)}>{String(data.label)}</strong><small title={String(data.subtitle)}>{String(data.subtitle)}{data.interior?" · Interior":""}</small></span>
   </div>;
 }
-const nodeTypes={groupAnnotation:GroupAnnotation,architectureComponent:DiagramComponent};
+/** A public port of the component that owns this interior. It cannot be moved or edited here. */
+function BoundaryPort({data}:NodeProps){
+  return <div className={styles.boundaryNode} data-mapped={!!data.target} title={`${String(data.label)} · ${String(data.detail)}`}>
+    <Handle type="source" id="out" position={Position.Right} isConnectable={false} className={styles.diagramTarget}/>
+    <Handle type="target" id="in" position={Position.Left} isConnectable={false} className={styles.diagramTarget}/>
+    <strong>{String(data.label)}</strong><small>{String(data.detail)}</small>
+  </div>;
+}
+const nodeTypes={groupAnnotation:GroupAnnotation,architectureComponent:DiagramComponent,boundaryPort:BoundaryPort};
+const isComponent=(node:Node)=>node.type==="architectureComponent";
 
 function edgeSides(source:XYPosition,target:XYPosition,loop:boolean) {
   if(loop)return {source:Position.Right,target:Position.Bottom};
@@ -442,7 +452,7 @@ function edgeSides(source:XYPosition,target:XYPosition,loop:boolean) {
 }
 
 // Preserve measured dimensions and stable node objects across semantic updates.
-function reconcileDiagramNodes(previous:Node[],model:Node[],retainId?:string):Node[]{
+function reconcileDiagramNodes(previous:Node[],model:Node[],retained?:ReadonlySet<string>):Node[]{
   const byId=new Map(previous.map(node=>[node.id,node]));
   const equal=(a:object|undefined,b:object|undefined)=>{
     if(a===b)return true;if(!a||!b)return false;
@@ -451,11 +461,11 @@ function reconcileDiagramNodes(previous:Node[],model:Node[],retainId?:string):No
   };
   const next=model.map(spec=>{
     const old=byId.get(spec.id);if(!old)return spec;
-    const position=spec.id===retainId?old.position:spec.position;
+    const position=retained?.has(spec.id)?old.position:spec.position;
     if(old.type===spec.type&&old.selected===spec.selected&&old.className===spec.className&&
-        old.width===spec.width&&old.height===spec.height&&(!old.dragging||spec.id===retainId)&&old.position.x===position.x&&old.position.y===position.y&&
+        old.width===spec.width&&old.height===spec.height&&(!old.dragging||retained?.has(spec.id))&&old.position.x===position.x&&old.position.y===position.y&&
         equal(old.data,spec.data)&&equal(old.style,spec.style))return old;
-    return {...old,...spec,position,measured:old.measured,dragging:spec.id===retainId?old.dragging:false};
+    return {...old,...spec,position,measured:old.measured,dragging:retained?.has(spec.id)?old.dragging:false};
   });
   return next.length===previous.length&&next.every((node,index)=>node===previous[index])?previous:next;
 }
@@ -466,7 +476,7 @@ function StructuralCanvas({ marks, toolbar, view, components, selectedId, select
   beginConnection:(id:string,anchor?:ConnectionPoint)=>void; pickConnectionTarget:(id:string,anchor:ConnectionPoint)=>void;
   document: ArchitectureDocument; openedEdge: string; selectEdge: (id: string) => void;
   enter: (id:string)=>void; groups:Group[];multi:string[];focusRequest:number;
-  move: (id: string, position: XYPosition) => ReturnType<Commands["dispatch"]>;
+  move: (positions: ReadonlyMap<string, XYPosition>) => ReturnType<Commands["dispatch"]>;
 }) {
   const instance=useRef<ReactFlowInstance<Node,Edge>|null>(null);
   const [initialized,setInitialized]=useState(false);
@@ -485,10 +495,11 @@ function StructuralCanvas({ marks, toolbar, view, components, selectedId, select
   }},[focusRequest,initialized,selectedId]);
   // React Flow owns the transient node measurements and pointer positions.
   // Never rebuild the entire controlled array on each pointer-move callback.
-  const activeDrag=useRef<string|null>(null);
-  const pendingDrag=useRef<{id:string;workingVersion:number}|null>(null);
+  const activeDrag=useRef<ReadonlySet<string>|null>(null);
+  const pendingDrag=useRef<{ids:ReadonlySet<string>;workingVersion:number}|null>(null);
   const savingDrag=useRef(false);
   const visuals=useVisuals();
+  const markers=useMemo(()=>boundaryMarkers(document,view,new Set(components.map(({id})=>id))),[document,view,components]);
   const modelNodes=useMemo<Node[]>(()=>{
     const interiors=new Set(Object.values(document.semantic.scopes).map(scope=>scope.ownerComponentId));
     const nodes:Node[]=components.flatMap(component=>{
@@ -498,7 +509,7 @@ function StructuralCanvas({ marks, toolbar, view, components, selectedId, select
         width:184,height:70,initialWidth:184,initialHeight:70,
         data:{mark:marks&&(marks[component.id]??"dimmed"),label:component.name,category:definition?.category??"Structure",visual:definition&&visuals.get(visualKey(definition.visualRef)),
           subtitle:definition?.name!==component.name?definition?.name??"Component":definition?.category??"Component",
-          interior:interiors.has(component.id),connection:connection?.originId===component.id?"origin":connection?.targetId===component.id?"target":undefined},selected:component.id===selectedId,
+          interior:interiors.has(component.id),connection:connection?.originId===component.id?"origin":connection?.targetId===component.id?"target":undefined},selected:component.id===selectedId||multi.includes(component.id),
         className:multi.includes(component.id)?styles.multiSelected:undefined}];
     });
     const annotations:Node[]=groups.flatMap(g=>{
@@ -509,8 +520,10 @@ function StructuralCanvas({ marks, toolbar, view, components, selectedId, select
       return [{id:"group:"+g.id,type:"groupAnnotation",position:{x:minX,y:minY},data:{label:g.name+(view.groupStateById?.[g.id]?.collapsed?" (collapsed)":"")},
         width:maxX-minX,height:maxY-minY,style:{pointerEvents:"none"},draggable:false,selectable:false,connectable:false,zIndex:-1}];
     });
-    return [...annotations,...nodes];
-  },[components,view,document,groups,multi,selectedId,connection?.originId,connection?.targetId,visuals,marks]);
+    const boundary:Node[]=markers.map(({id,name,detail,position,target})=>({id:"boundary:"+id,type:"boundaryPort",position:{x:position.x-boundaryCard.width/2,y:position.y-boundaryCard.height/2},
+      width:boundaryCard.width,height:boundaryCard.height,initialWidth:boundaryCard.width,initialHeight:boundaryCard.height,data:{label:name,detail,target},draggable:false,selectable:false,connectable:false}));
+    return [...annotations,...boundary,...nodes];
+  },[components,view,document,groups,multi,selectedId,connection?.originId,connection?.targetId,visuals,marks,markers]);
   const latestModel=useRef(modelNodes);latestModel.current=modelNodes;
   const [flowNodes,setFlowNodes,onNodesChange]=useNodesState(modelNodes);
   const handleNodesChange=useCallback<OnNodesChange<Node>>((changes)=>{
@@ -519,7 +532,7 @@ function StructuralCanvas({ marks, toolbar, view, components, selectedId, select
     onNodesChange(new NodeChangeset(changes.toArray().filter(change=>{
       if(change.type==="dimensions"||change.type==="select")return true;
       if(change.type!=="position"||!change.position)return false;
-      return (change.id===activeDrag.current&&!blocked||change.id===pendingDrag.current?.id)&&
+      return (!!activeDrag.current?.has(change.id)&&!blocked||!!pendingDrag.current?.ids.has(change.id))&&
         Number.isFinite(change.position.x)&&Number.isFinite(change.position.y);
     })));
   },[blocked,onNodesChange]);
@@ -527,16 +540,16 @@ function StructuralCanvas({ marks, toolbar, view, components, selectedId, select
     // Authoritative edits (including undo/redo) replace positions only once
     // the branch version advances. Preserve pointer drafts until then.
     if(pendingDrag.current&&pendingDrag.current.workingVersion!==workingVersion)pendingDrag.current=null;
-    const retained=activeDrag.current??pendingDrag.current?.id;
+    const retained=activeDrag.current??pendingDrag.current?.ids;
     setFlowNodes(previous=>reconcileDiagramNodes(previous,modelNodes,retained));
   },[modelNodes,workingVersion,setFlowNodes]);
   useLayoutEffect(()=>{
     if(!build&&activeDrag.current){
       activeDrag.current=null;
-      setFlowNodes(previous=>reconcileDiagramNodes(previous,latestModel.current,pendingDrag.current?.id));
+      setFlowNodes(previous=>reconcileDiagramNodes(previous,latestModel.current,pendingDrag.current?.ids));
     }
   },[build,setFlowNodes]);
-  const nodes=flowNodes.filter(n=>n.type!=="groupAnnotation");
+  const nodes=flowNodes.filter(isComponent);
   const fitNodes=nodes.filter(n=>multi.length?multi.includes(n.id):n.id===selectedId);
   const visible = new Set(nodes.map(({ id }) => id));
   const positions=new Map(nodes.map(node=>[node.id,node.position]));
@@ -573,6 +586,9 @@ function StructuralCanvas({ marks, toolbar, view, components, selectedId, select
       markerEnd: { type: MarkerType.ArrowClosed, color: appearance.color },
     };
   }));
+  const boundaryEdges:Edge[]=markers.flatMap(({id,inbound,target})=>target&&visible.has(target)?[{id:"boundary:"+id,selectable:false,
+    source:inbound?"boundary:"+id:target,target:inbound?target:"boundary:"+id,sourceHandle:inbound?"out":`out-${Position.Right}`,targetHandle:inbound?`in-${Position.Left}`:"in",
+    type:"smoothstep",style:{stroke:"#ffe6a1",strokeDasharray:"5 4",strokeWidth:1.6},markerEnd:{type:MarkerType.ArrowClosed,color:"#ffe6a1"}}]:[]);
   return (
     <section className={styles.diagramPanel} aria-label="Diagram">
       <div className={styles.diagramFrame}>
@@ -592,33 +608,38 @@ function StructuralCanvas({ marks, toolbar, view, components, selectedId, select
           if(start){const box=event.currentTarget.getBoundingClientRect();setArea({left:Math.min(start.x,event.clientX)-box.left,top:Math.min(start.y,event.clientY)-box.top,width:Math.abs(event.clientX-start.x),height:Math.abs(event.clientY-start.y)});return;}
           if(connection?.phase==="pick"&&instance.current)setWirePointer(instance.current.screenToFlowPosition({x:event.clientX,y:event.clientY},{snapToGrid:false}));}}
         onPointerLeave={()=>{if(connection?.phase==="pick")setWirePointer(undefined);}}>
-        <ReactFlow nodes={flowNodes} onNodesChange={handleNodesChange} edges={edges} edgeTypes={edgeTypes} nodeTypes={nodeTypes} onInit={i=>{instance.current=i;setInitialized(true);setZoomPercent(Math.round(i.getZoom()*100));}} onMove={(_event,viewport)=>setZoomPercent(Math.round(viewport.zoom*100))} fitView fitViewOptions={{maxZoom:1.15,padding:.20}} minZoom={.12} maxZoom={2.5} nodesDraggable={!blocked&&!connection} nodesConnectable={false}
+        <ReactFlow nodes={flowNodes} onNodesChange={handleNodesChange} edges={[...edges,...boundaryEdges]} edgeTypes={edgeTypes} nodeTypes={nodeTypes} onInit={i=>{instance.current=i;setInitialized(true);setZoomPercent(Math.round(i.getZoom()*100));}} onMove={(_event,viewport)=>setZoomPercent(Math.round(viewport.zoom*100))} fitView fitViewOptions={{maxZoom:1.15,padding:.20}} minZoom={.12} maxZoom={2.5} nodesDraggable={!blocked&&!connection} nodesConnectable={false}
           deleteKeyCode={null} multiSelectionKeyCode={null} selectionKeyCode={null} disableKeyboardA11y
-          onEdgeClick={(_event, edge) => {if(!connection)selectEdge(edge.id);}}
-          onNodeContextMenu={(event,node)=>{if(node.type==="groupAnnotation")return;event.preventDefault();
+          onEdgeClick={(_event, edge) => {if(!connection&&!edge.id.startsWith("boundary:"))selectEdge(edge.id);}}
+          onNodeContextMenu={(event,node)=>{if(!isComponent(node))return;event.preventDefault();
             if(!connectionBlocked)beginConnection(node.id,{x:event.clientX,y:event.clientY});}}
-          onNodeClick={(event,node) => {if(node.type==="groupAnnotation")return;
+          onNodeClick={(event,node) => {
+            if(node.type==="boundaryPort"&&!connection&&typeof node.data.target==="string")select(node.data.target);
+            if(!isComponent(node))return;
             if(connection){if(connection.phase==="pick")pickConnectionTarget(node.id,{x:event.clientX,y:event.clientY});}
             else select(node.id,event.shiftKey||event.ctrlKey||event.metaKey);}}
-          onNodeDoubleClick={(_event,node)=>{if(!connection)enter(node.id);}}
+          onNodeDoubleClick={(_event,node)=>{if(!connection&&isComponent(node))enter(node.id);}}
           onNodeDragStart={(_event,node)=>{
             if(blocked||connection||savingDrag.current)return;
-            activeDrag.current=node.id;select(node.id);
+            // Dragging one of several selected components moves all of them.
+            activeDrag.current=new Set(multi.includes(node.id)?nodes.filter(({id})=>multi.includes(id)).map(({id})=>id):[node.id]);select(node.id);
           }}
-          onNodeDragStop={async (_event,node)=>{
-            if(activeDrag.current!==node.id)return;
+          onNodeDragStop={async (_event,node,dragged)=>{
+            const ids=activeDrag.current;
+            if(!ids?.has(node.id))return;
             activeDrag.current=null;
-            const saved=view.layoutByEntityId[node.id];
-            const position={x:node.position.x,y:node.position.y};
-            if(blocked||savingDrag.current||!saved||!Number.isFinite(position.x)||!Number.isFinite(position.y)||
-                (saved.x===position.x&&saved.y===position.y)){
+            const positions=new Map((dragged.some(({id})=>id===node.id)?dragged:[node]).flatMap(({id,position:{x,y}})=>{
+              const saved=view.layoutByEntityId[id];
+              return ids.has(id)&&saved&&Number.isFinite(x)&&Number.isFinite(y)&&(saved.x!==x||saved.y!==y)?[[id,{x,y}] as const]:[];
+            }));
+            if(blocked||savingDrag.current||!positions.size){
               setFlowNodes(previous=>reconcileDiagramNodes(previous,latestModel.current));return;
             }
-            savingDrag.current=true;pendingDrag.current={id:node.id,workingVersion};
-            // Keep the drop visible; onNodesChange has already moved the node.
-            setFlowNodes(previous=>previous.map(n=>n.id===node.id?{...n,position,dragging:false}:n));
+            savingDrag.current=true;pendingDrag.current={ids,workingVersion};
+            // Keep the drop visible; onNodesChange has already moved the nodes.
+            setFlowNodes(previous=>previous.map(n=>{const position=positions.get(n.id);return position?{...n,position,dragging:false}:n;}));
             try{
-              const result=await move(node.id,position);
+              const result=await move(positions);
               if(!result){pendingDrag.current=null;setFlowNodes(previous=>reconcileDiagramNodes(previous,latestModel.current));}
             }catch{
               pendingDrag.current=null;setFlowNodes(previous=>reconcileDiagramNodes(previous,latestModel.current));
@@ -650,7 +671,7 @@ function StructuralCanvas({ marks, toolbar, view, components, selectedId, select
           </svg>{entry.label}
         </li>)}
       </ul>
-      <details className={styles.canvasHelp}><summary title="Diagram keyboard shortcuts"><UiIcon name="help" size={16}/> Controls</summary><div>Wheel: zoom · Drag background: pan · Shift + drag: select an area · Shift-click: select multiple · {connection?"Click another component to connect":build?(layoutReadOnly?"Layout read-only · Right-click: connect":"Drag node: move · Right-click: connect"):"Click: inspect"} · Double-click: enter interior · Delete: delete the selection · Esc: cancel</div></details>
+      <details className={styles.canvasHelp}><summary title="Diagram keyboard shortcuts"><UiIcon name="help" size={16}/> Controls</summary><div>Wheel: zoom · Drag background: pan · Shift + drag: select an area · Shift-click: select multiple · {connection?"Click another component to connect":build?(layoutReadOnly?"Layout read-only · Right-click: connect":"Drag node: move, with the rest of the selection · Right-click: connect"):"Click: inspect"} · Double-click: enter interior · Delete: delete the selection · Esc: cancel</div></details>
     </section>
   );
 }

@@ -42,7 +42,7 @@ export { artifactInputSchema,artifactSchema,traceRefSchema,traceLinkSchema,artif
 export type { Artifact,ArtifactInput,TraceRef,TraceLink } from "./artifact-schema.js";
 export { resolveTraceRef,traceRefs,traceRefLabel,relatedTraces,engineeringBlockers,sameTraceRef,artifactReferences } from "./artifacts.js";
 
-export { quantityUnits,quantitySchema } from "./definitions.js";
+export { behaviorKinds,quantityUnits,quantitySchema,structuralKinds } from "./definitions.js";
 export { comparisonKinds } from "./artifact-schema.js";
 export { artifactChildren,artifactDeleteRefs,parentArtifact,isArchitectureRef,requirementCoverage } from "./artifacts.js";
 

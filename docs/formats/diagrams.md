@@ -9,7 +9,7 @@ Open **Import and export**, then **Diagrams and report**.
 | Flow | Yes | Flowchart, and a sequence of one path |
 | Deployment environment | Yes | No |
 
-Relationships in world and structure views follow their saved route and waypoints. A view can be limited to a group, or to one component and its direct connections. The files are drawn from the saved model, not from the screen, so the selection, zoom and analysis marks do not appear. A data model, flow or deployment can have several named layouts, and each one can be exported. Collapsed groups are drawn open, and icon images from visual packs are left out.
+Relationships in world and structure views follow their saved route and waypoints. A view can be limited to a group, or to one component and its direct connections. The files are drawn from the saved model, not from the screen, so the selection, zoom and analysis marks do not appear. A data model, flow or deployment can have several named layouts, and each one can be exported. A view of an interior also shows the public ports of the component around it, with a dashed line to the component each port leads to. Collapsed groups are drawn open, and icon images from visual packs are left out.
 
 - **SVG** has no scripts, links or web fonts. Text uses Helvetica or Arial, or a similar font on your computer.
 - **PDF** uses the fonts built into every PDF reader. A page with other characters, such as Arabic, Persian or Chinese, is included as an image so that nothing is lost. Its text cannot be selected.
