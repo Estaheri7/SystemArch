@@ -55,6 +55,7 @@ SystemArch never runs Git. For version control, export the project folder and co
 
 ## Documentation
 
+- [Built-in catalog](docs/catalog.md)
 - [Queries, review rules and change impact](docs/analysis.md)
 - [Simulation](docs/simulation.md)
 - [Command line](docs/cli.md)
