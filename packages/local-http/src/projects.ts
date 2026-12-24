@@ -38,6 +38,9 @@ export const branchListSchema = z.array(z.strictObject({
   projectId: entityIdSchema,
   name: z.string().min(1).max(256),
   workingVersion: version,
+  headRevisionId: entityIdSchema.nullable(),
+  // True when the working state differs from the head revision, or none exists.
+  dirty: z.boolean(),
 }));
 export const branchStateSchema = z.strictObject({
   workingVersion: version,

@@ -32,13 +32,13 @@ import type { WorldLink } from "./world/routes.js";
 import type { DefinitionRef, WorldPosition } from "@systemarch/domain";
 import { WorldCanvas } from "./world/WorldCanvas.js";
 
-export function StructuralEditor({ commands, mode, setMode, engineering, setEngineering }: { commands: Commands; mode:"build"|"explore"; setMode:(mode:"build"|"explore")=>void; engineering?:EngineeringFocus; setEngineering:(focus:EngineeringFocus|undefined)=>void }) {
+export function StructuralEditor({ commands, mode, setMode, engineering, setEngineering, tool }: { tool?:ReactNode; commands: Commands; mode:"build"|"explore"; setMode:(mode:"build"|"explore")=>void; engineering?:EngineeringFocus; setEngineering:(focus:EngineeringFocus|undefined)=>void }) {
   const { working, status, dispatch } = commands;
   const document = working.state;
   const { scopes, rootScopeId } = document.semantic;
   const [placement,setPlacement] = useState<{viewId:string;name:string;category:string;definitionRef:DefinitionRef;values?:PropertyValues}>();
   const [catalogRevision,setCatalogRevision]=useState(0);
-  useEffect(()=>{if(engineering){setConnection(undefined);setPlacement(undefined);setViewMenu(false);}},[engineering]);
+  useEffect(()=>{if(engineering||tool){setConnection(undefined);setPlacement(undefined);setViewMenu(false);}},[engineering,!!tool]);
   const [portFocus,setPortFocus]=useState<{id:string;request:number}>();
   const [connection,setConnection]=useState<ConnectionDraft>();
   const creatingConnection=useRef(false);
@@ -206,7 +206,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
   </>;
   return (
     <div className={styles.workbenchGrid} style={{"--left-rail":leftWidth+"px","--right-rail":rightWidth+"px"} as CSSProperties} data-left-collapsed={leftCollapsed} data-right-collapsed={rightCollapsed} aria-label="Architecture workbench">
-      <aside className={styles.leftRail} inert={!!engineering} aria-label="Catalog and navigation">
+      <aside className={styles.leftRail} inert={!!engineering||!!tool} aria-label="Catalog and navigation">
         {!leftCollapsed&&<RailResize side="left" value={leftWidth} change={setLeftWidth}/>}
         <div className={styles.railHeading}><h2 hidden={leftCollapsed}>Workspace</h2><button className={styles.iconButton} type="button" title={leftCollapsed?"Expand catalog":"Collapse catalog"} aria-label={leftCollapsed?"Expand catalog":"Collapse catalog"} aria-expanded={!leftCollapsed} onClick={()=>setLeftCollapsed(v=>!v)}><UiIcon name="panel"/></button></div>
         <div className={styles.railTabs} hidden={leftCollapsed} role="group" aria-label="Left panel">
@@ -235,7 +235,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
         </div>
         <div className={styles.railFooter} hidden={leftCollapsed}>{view?.kind==="world"?"Choose a component and place it on the grid.":"Select a catalog definition to inspect its details."}</div>
       </aside>
-      <section className={styles.centerStage} inert={!!engineering} aria-label="Architecture canvas">
+      <section className={styles.centerStage} inert={!!engineering||!!tool} aria-label="Architecture canvas">
         <div className={styles.sceneHeader}>
           <ScopeBreadcrumb document={document} scopeId={scopeId} enter={enter}/>
           <div className={styles.sceneTabs} role="group" aria-label="Representation">
@@ -288,7 +288,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
         </div>}
         {!view&&<div className={styles.sceneFooter}>{canvasActions}</div>}
       </section>
-      <aside className={styles.rightRail} inert={!!engineering} aria-label="Architecture inspector">
+      <aside className={styles.rightRail} inert={!!engineering||!!tool} aria-label="Architecture inspector">
         {!rightCollapsed&&<RailResize side="right" value={rightWidth} change={setRightWidth}/>}
         <div className={styles.railHeading}><h2 hidden={rightCollapsed}>Inspector</h2><button className={styles.iconButton} type="button" title={rightCollapsed?"Expand inspector":"Collapse inspector"} aria-label={rightCollapsed?"Expand inspector":"Collapse inspector"} aria-expanded={!rightCollapsed} onClick={()=>setRightCollapsed(v=>!v)}><UiIcon name="panel"/></button></div>
         <div className={styles.railTabs} hidden={rightCollapsed} role="group" aria-label="Inspector tab">
@@ -319,6 +319,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
           setDeleteTargetId(undefined);
           void dispatch({ kind: "component.delete", payload: { id: deleteTarget.id } });
         }} />}
+      {tool}
       {engineering&&<EngineeringWorkspace key={engineering.id??engineering.owner?.id??"all"} focus={engineering} commands={commands} blocked={blocked} mode={mode} setMode={setMode} scopeId={scopeId} close={()=>setEngineering(undefined)} navigate={navigateEngineering}/>}
     </div>
   );

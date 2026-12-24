@@ -76,6 +76,25 @@ const migrations = [
       PRIMARY KEY(project_id,hash)
     ) STRICT;
   `,
+  `
+    CREATE TABLE revision_blobs (
+      hash TEXT PRIMARY KEY NOT NULL CHECK (length(hash) = 64),
+      content TEXT NOT NULL CHECK (json_valid(content))
+    ) STRICT;
+    CREATE TABLE revisions (
+      id TEXT PRIMARY KEY NOT NULL,
+      project_id TEXT NOT NULL REFERENCES projects(id),
+      kind TEXT NOT NULL CHECK (kind IN ('named', 'recovery', 'snapshot', 'merge', 'import')),
+      parents_json TEXT NOT NULL CHECK (json_valid(parents_json)),
+      schema_version INTEGER NOT NULL CHECK (schema_version > 0),
+      semantic_hash TEXT NOT NULL REFERENCES revision_blobs(hash),
+      presentation_hash TEXT NOT NULL REFERENCES revision_blobs(hash),
+      label TEXT NOT NULL,
+      note TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX revisions_by_project ON revisions(project_id, created_at);
+  `,
 ];
 
 function checkDatabase(db: Database.Database) {

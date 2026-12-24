@@ -203,5 +203,26 @@ export function workingBranches(db: Database.Database, resolve: Parameters<typeo
     return outcome;
   });
 
-  return { readState, scopeDeletionPreview, execute: execute.immediate };
+  /** Replace a whole branch state as one undoable edit. Call inside a transaction. */
+  function replaceState(projectId: string, branchId: string, expectedVersion: number, input: unknown, summary: string): BranchState {
+    const current = readState(projectId, branchId);
+    if (current.workingVersion !== expectedVersion) {
+      throw new ProjectProblem(409, "working_version_conflict", "Another edit changed this branch. Load the latest version and review again.");
+    }
+    if (expectedVersion === Number.MAX_SAFE_INTEGER) {
+      throw new ProjectProblem(409, "working_version_limit", "This branch has reached its working version limit.");
+    }
+    const candidate = renderCandidate(projectId, input, false);
+    const before = canonicalJson(current.state), after = canonicalJson(candidate.document);
+    if (before !== after) {
+      discardRedo.run(branchId);
+      addHistory.run(branchId, expectedVersion + 1, before, after, summary);
+      trimHistory.run(branchId, branchId, maxHistoryEntries, maxHistoryBytes);
+    }
+    update.run(expectedVersion + 1, candidate.document.schemaVersion, candidate.semantic, candidate.presentation,
+      projectId, branchId, expectedVersion);
+    return readState(projectId, branchId);
+  }
+
+  return { readState, scopeDeletionPreview, renderCandidate, replaceState, execute: execute.immediate };
 }

@@ -18,8 +18,9 @@ import type { FastifyInstance } from "fastify";
 import { ProjectProblem } from "../../infra/db/project-problem.js";
 import type { ProjectRepository } from "../../infra/db/projects.js";
 import { sendError } from "../../infra/http/response.js";
+import { registerRevisions } from "./revision-routes.js";
 
-function parse<T>(schema: { safeParse: (input: unknown) => { success: true; data: T } | { success: false } }, input: unknown): T {
+export function parse<T>(schema: { safeParse: (input: unknown) => { success: true; data: T } | { success: false } }, input: unknown): T {
   const result = schema.safeParse(input);
   if (!result.success) {
     throw new ProjectProblem(400, "invalid_request", "Check the project name, identifiers, and request fields.");
@@ -110,10 +111,11 @@ export function registerProjects(app: FastifyInstance, repository: ProjectReposi
       if (!state.semantic.interfaces?.[id]) throw new ProjectProblem(404, "interface_not_found", "This port no longer exists.");
       return { workingVersion, engineeringReferences:engineeringBlockers(state,[{kind:"interface",id},...portRelationships(state,id).map(e=>({kind:"relationship" as const,id:e.id}))]), relationships: portRelationships(state, id), mappingParents: mappingParents(state,id).map(({id,name,ownerComponentId})=>({id,name,ownerComponentId})) };
     });
-    routes.post(`${one}/branches/:bid/commands`, async (request) => {
+    routes.post(`${one}/branches/:bid/commands`, { bodyLimit: 20 * 1024 * 1024 }, async (request) => {
       const { pid, bid } = parse(branchParamsSchema, request.params);
       return store().executeCommand(pid, bid, parse(branchCommandSchema, request.body));
     });
+    registerRevisions(routes, one, store);
     routes.get(preferencesPath, async () => store().getPreferences());
     routes.patch(preferencesPath, async (request) => store().setPreferences(parse(preferencesSchema, request.body)));
     done();

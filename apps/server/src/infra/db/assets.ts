@@ -51,10 +51,11 @@ export function assetRepository(db:Database.Database){
    const used=db.prepare(`SELECT 1 FROM branches WHERE project_id=? AND instr(semantic_json,?)>0
      UNION ALL SELECT 1 FROM undo_entries u JOIN branches b ON b.id=u.branch_id WHERE b.project_id=? AND (instr(u.before_json,?)>0 OR instr(u.after_json,?)>0)
      UNION ALL SELECT 1 FROM command_receipts c JOIN branches b ON b.id=c.branch_id WHERE b.project_id=? AND instr(c.outcome,?)>0
-     UNION ALL SELECT 1 FROM catalog_definitions WHERE instr(definition_json,?)>0 LIMIT 1`).get(id,hash,id,hash,hash,id,hash,hash);
-   if(used)throw new ProjectProblem(409,"asset_referenced","Image is retained by a document, undo/redo history, command receipt or reusable definition.");
+     UNION ALL SELECT 1 FROM revisions r JOIN revision_blobs b ON b.hash=r.semantic_hash WHERE r.project_id=? AND instr(b.content,?)>0
+     UNION ALL SELECT 1 FROM catalog_definitions WHERE instr(definition_json,?)>0 LIMIT 1`).get(id,hash,id,hash,hash,id,hash,id,hash,hash);
+   if(used)throw new ProjectProblem(409,"asset_referenced","Image is retained by a document, saved revision, undo/redo history, command receipt or reusable definition.");
    db.prepare("DELETE FROM project_assets WHERE project_id=? AND hash=?").run(id,hash);
-   // No global byte GC yet: revisions, backups and exports must be considered first.
+   // Bytes stay in the shared table; other projects may hold the same content.
  });
  return {list,put:put.immediate,release:release.immediate,get(id:string,hash:string){
    const image=find.get(id,hash);if(!image)throw new ProjectProblem(404,"asset_not_found","Image is unavailable in this project.");

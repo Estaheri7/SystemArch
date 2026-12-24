@@ -3,7 +3,7 @@ import { assetMetaSchema,validateDocument } from "@systemarch/domain";
 import type { BranchCommand } from "@systemarch/domain";
 import {
   branchListSchema, branchStateSchema, commandResponseSchema, preferencesPath, preferencesSchema, projectListSchema,
-  portDeletePreviewSchema, projectSchema, projectsPath, scopeDeletePreviewSchema, sessionHeader, sessionPath, sessionResponse,
+  portDeletePreviewSchema, projectSchema, projectsPath, revisionStateSchema, scopeDeletePreviewSchema, sessionHeader, sessionPath, sessionResponse,
 } from "@systemarch/local-http";
 import type { Preferences } from "@systemarch/local-http";
 
@@ -22,7 +22,7 @@ export class ProjectRequestError extends Error {
   }
 }
 
-async function request<T>(
+export async function request<T>(
   path: string, schema: ResponseSchema<T>, signal?: AbortSignal, mutation?: Mutation,
 ): Promise<T> {
   const headers = new Headers({ Accept: "application/json" });
@@ -60,8 +60,8 @@ async function request<T>(
   return parsed.data;
 }
 
-const projectPath = (id: string) => `${projectsPath}/${encodeURIComponent(id)}`;
-const branchPath = (projectId: string, branchId: string) => `${projectPath(projectId)}/branches/${encodeURIComponent(branchId)}`;
+export const projectPath = (id: string) => `${projectsPath}/${encodeURIComponent(id)}`;
+export const branchPath = (projectId: string, branchId: string) => `${projectPath(projectId)}/branches/${encodeURIComponent(branchId)}`;
 
 export function listProjects(signal: AbortSignal) {
   return Promise.all([
@@ -70,16 +70,29 @@ export function listProjects(signal: AbortSignal) {
   ]);
 }
 
-export async function openProject(id: string, signal: AbortSignal) {
+export async function openProject(id: string, signal: AbortSignal, requested: { branchId?: string; revisionId?: string } = {}) {
   const path = projectPath(id);
   const [project, branches] = await Promise.all([
     request(path, projectSchema, signal),
     request(`${path}/branches`, branchListSchema, signal),
   ]);
-  const branch = branches.find((candidate) => candidate.name === "main");
+  const branch = branches.find((candidate) => candidate.id === requested.branchId) ??
+    branches.find((candidate) => candidate.name === "main");
   if (!branch) throw new Error("This project has no main branch.");
+  if (requested.revisionId) {
+    const { revision, state } = await readRevision(id, requested.revisionId, signal);
+    const working = { workingVersion: branch.workingVersion, state, history: { canUndo: false, canRedo: false } };
+    return { project, branch, working, revision };
+  }
   const working = await readBranch(id, branch.id, signal);
   return { project, branch, working };
+}
+
+export async function readRevision(projectId: string, revisionId: string, signal?: AbortSignal) {
+  const saved = await request(`${projectPath(projectId)}/revisions/${encodeURIComponent(revisionId)}`, revisionStateSchema, signal);
+  const parsed = validateDocument(saved.state);
+  if (!parsed.ok) throw new Error("The saved revision failed integrity validation.");
+  return { revision: saved.revision, state: parsed.document };
 }
 
 export async function readBranch(projectId: string, branchId: string, signal: AbortSignal) {
@@ -132,8 +145,9 @@ export function savePreferences(preferences: Preferences) {
   return request(preferencesPath, preferencesSchema, undefined, { method: "PATCH", body: preferences });
 }
 
-export function projectPage(id: string) {
-  return `/projects/${encodeURIComponent(id)}`;
+export function projectPage(id: string, branchId?: string, revisionId?: string) {
+  const query = new URLSearchParams({ ...(branchId && { branch: branchId }), ...(revisionId && { revision: revisionId }) }).toString();
+  return `/projects/${encodeURIComponent(id)}${query && `?${query}`}`;
 }
 
 export function errorMessage(error: unknown) {

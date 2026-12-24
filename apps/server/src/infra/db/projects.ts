@@ -6,6 +6,7 @@ import type { Branch, Preferences, Project, ProjectMetadata } from "@systemarch/
 import type Database from "better-sqlite3";
 
 import { assetRepository } from "./assets.js";
+import { revisionRepository } from "./revisions.js";
 import { ProjectProblem } from "./project-problem.js";
 import { maxStateBytes, workingBranches } from "./working-branches.js";
 
@@ -21,11 +22,12 @@ export function projectRepository(db: Database.Database, resolve: Parameters<typ
   const project = db.prepare<[string], ProjectRow>(
     "SELECT id, metadata_json, meta_version FROM projects WHERE id = ?",
   );
-  const branches = db.prepare<[string], Branch>(
-    "SELECT id, project_id AS projectId, name, working_version AS workingVersion FROM branches WHERE project_id = ? ORDER BY name",
+  const branches = db.prepare<[string], Omit<Branch, "dirty">>(
+    "SELECT id, project_id AS projectId, name, working_version AS workingVersion, head_revision_id AS headRevisionId FROM branches WHERE project_id = ? ORDER BY name",
   );
   const assets=assetRepository(db);
   const working = workingBranches(db, resolve);
+  const revisions = revisionRepository(db, working);
   const addProject = db.prepare("INSERT INTO projects (id, metadata_json, meta_version) VALUES (?, ?, 0)");
   const addMain = db.prepare(`
     INSERT INTO branches (id, project_id, name, working_version, schema_version, semantic_json, presentation_json)
@@ -82,7 +84,7 @@ export function projectRepository(db: Database.Database, resolve: Parameters<typ
   });
   const duplicate = db.transaction((id: string, version: number, name: string) => {
     const source = expectVersion(id, version);
-    const main = branchListSchema.parse(branches.all(id)).find((branch) => branch.name === "main");
+    const main = branches.all(id).find((branch) => branch.name === "main");
     if (!main) throw new ProjectProblem(500, "missing_main_branch", "The project's main branch is unavailable.");
     const copy=insert(name, source.description, duplicateDocument(working.readState(id, main.id).state, randomUUID));
     db.prepare("INSERT INTO project_assets(project_id,hash) SELECT ?,hash FROM project_assets WHERE project_id=?").run(copy.id,id);
@@ -97,6 +99,7 @@ export function projectRepository(db: Database.Database, resolve: Parameters<typ
 
   return {
     assets,
+    revisions,
     list: () => projects.all().map(decode).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id)),
     get,
     create: create.immediate,
@@ -104,7 +107,7 @@ export function projectRepository(db: Database.Database, resolve: Parameters<typ
     duplicate: duplicate.immediate,
     branches: (id: string) => {
       get(id);
-      return branchListSchema.parse(branches.all(id));
+      return branchListSchema.parse(branches.all(id).map((branch) => ({ ...branch, dirty: revisions.isDirty(id, branch.id) })));
     },
     readState: working.readState,
     scopeDeletionPreview: working.scopeDeletionPreview,

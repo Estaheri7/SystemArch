@@ -7,8 +7,10 @@ import { archiveProject, duplicateProject, errorMessage, openProject, projectPag
 import { StructuralEditor } from "./StructuralEditor.js";
 import { ScopeEditor } from "./ScopeEditor.js";
 import { useBranchCommands } from "./useBranchCommands.js";
+import { HistoryPanel } from "../history/HistoryPanel.js";
 import styles from "./projects.module.css";
 
+type WorkspaceTool = "history";
 type OpenProject = Awaited<ReturnType<typeof openProject>>;
 
 export function ProjectWorkspace({ id }: { id: string }) {
@@ -24,7 +26,10 @@ export function ProjectWorkspace({ id }: { id: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    void openProject(id, controller.signal).then((project) => {
+    const query = new URLSearchParams(window.location.search);
+    void openProject(id, controller.signal, {
+      branchId: query.get("branch") ?? undefined, revisionId: query.get("revision") ?? undefined,
+    }).then((project) => {
       if (!controller.signal.aborted) setOpened(project);
     }).catch((error: unknown) => {
       if (!controller.signal.aborted) setFailure(errorMessage(error));
@@ -86,13 +91,18 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
     }
   }
 
-  const { branch } = opened;
-  const [mode,setMode]=useState<"build"|"explore">("build");
+  const { branch, revision } = opened;
+  const [chosenMode,setMode]=useState<"build"|"explore">("build");
+  // A saved revision is immutable, so its workspace always stays read-only.
+  const mode=revision?"explore":chosenMode;
   const [engineering,setEngineering]=useState<EngineeringFocus>();
+  const [tool,setTool]=useState<WorkspaceTool>();
+  const openTool=(next:WorkspaceTool|undefined)=>{setEngineering(undefined);setTool(next);};
   const branchCommands = useBranchCommands(project.id, branch.id, opened.working);
   const commands = { ...branchCommands,
     dispatch: (intent:Parameters<typeof branchCommands.dispatch>[0]) => mode==="build"?branchCommands.dispatch(intent):undefined,
     retry: () => mode==="build"?branchCommands.retry():undefined,
+    refresh: () => revision?Promise.resolve(undefined):branchCommands.refresh(),
   };
   const { working } = commands;
   return (
@@ -102,11 +112,13 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
           <a className={styles.brandLink} href="/" aria-label="SystemArch — all projects"><UiIcon name="logo" size={27} className={styles.brandMark}/> SystemArch</a>
           <span className={styles.headerDivider} aria-hidden="true" />
           <a className={styles.projectPill} href="/" title="Open project list"><UiIcon name="layers"/><strong>{project.name}</strong><UiIcon name="chevron" size={13}/></a>
-          <span className={styles.branchPill} title="Current branch"><UiIcon name="branch" size={16}/> <span>{branch.name}{project.archived?" · archived":""}</span></span>
+          <span className={styles.branchPill} title="Current branch"><UiIcon name="branch" size={16}/> <span>{revision?`${revision.label} · read-only`:branch.name}{project.archived?" · archived":""}</span></span>
+          {revision&&<a href={projectPage(project.id,branch.id)}>Return to {branch.name}</a>}
         </div>
         <nav className={styles.workspaceSwitch} aria-label="Workspace">
-          <button type="button" aria-pressed={!engineering} onClick={()=>setEngineering(undefined)}><UiIcon name="architecture"/> Architecture</button>
-          <button type="button" aria-pressed={!!engineering} onClick={()=>{if(!engineering)setEngineering({});}}><UiIcon name="code"/> Engineering</button>
+          <button type="button" aria-pressed={!engineering&&!tool} onClick={()=>openTool(undefined)}><UiIcon name="architecture"/> Architecture</button>
+          <button type="button" aria-pressed={!!engineering} onClick={()=>{setTool(undefined);if(!engineering)setEngineering({});}}><UiIcon name="code"/> Engineering</button>
+          {!revision&&<button type="button" aria-pressed={tool==="history"} onClick={()=>openTool("history")}><UiIcon name="branch"/> History</button>}
         </nav>
         <div className={styles.headerActions}>
           <span className={styles.saveIndicator} data-status={commands.status.kind} role="status">{commands.status.kind==="saving"?"Saving…":commands.status.kind==="loading"?"Loading…":commands.status.kind==="error"||commands.status.kind==="conflict"?"Review required":"Saved"} <span>v{working.workingVersion}</span></span>
@@ -114,7 +126,8 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
           <button type="button" aria-expanded={drawer==="model"} aria-controls="project-model-drawer" onClick={()=>setDrawer(drawer==="model"?undefined:"model")}><UiIcon name="layers"/> Model</button>
         </div>
       </header>
-      <StructuralEditor commands={commands} mode={mode} setMode={setMode} engineering={engineering} setEngineering={setEngineering} />
+      <StructuralEditor commands={commands} mode={mode} setMode={setMode} engineering={engineering} setEngineering={(focus)=>{setTool(undefined);setEngineering(focus);}}
+        tool={tool==="history"?<HistoryPanel project={project} branch={branch} commands={branchCommands} close={()=>openTool(undefined)}/>:undefined} />
       <aside className={styles.workbenchDrawer} id="project-settings-drawer" hidden={drawer!=="settings"} aria-label="Project and scope settings" onKeyDown={e=>{if(e.key==="Escape")setDrawer(undefined);}}>
         <div className={styles.drawerHeading}><h2>Settings</h2><button type="button" onClick={()=>setDrawer(undefined)}>Close</button></div>
         <section className={styles.drawerSection} aria-labelledby="project-actions">

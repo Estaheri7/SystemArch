@@ -54,3 +54,9 @@ export {decisionStatuses,assetMimeTypes,assetMetaSchema,attachmentSchema} from "
 
 export {verificationMetrics,verificationResultSchema} from "./artifact-schema.js";
 export {verificationReadiness,verificationMetricFields,engineeringTraceMatrix,artifactReferenceEdges} from "./artifacts.js";
+
+export { contentHash } from "./hash.js";
+export { diffDocuments, diffTrees } from "./diff.js";
+export type { DiffEntry } from "./diff.js";
+export { commonRevisions, mergeDocuments } from "./merge.js";
+export type { MergeConflict, MergeOutcome, MergeResolution } from "./merge.js";
