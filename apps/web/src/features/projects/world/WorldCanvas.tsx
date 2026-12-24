@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Scene, WorldAdapter, Interaction } from "./adapter.js";
 import type { Point } from "./geometry.js";
+import type { CanvasOverlay } from "../canvas-overlay.js";
 import type { WorldLink } from "./routes.js";
 import { routeLegend } from "./route-legend.js";
 import { useVisuals, visualKey } from "../../exchange/visuals.js";
@@ -12,8 +13,8 @@ import { localGet,localSet } from "../VisualManagement.js";
 import styles from "../projects.module.css";
 import type { ConnectionGesture, ConnectionPoint } from "../QuickConnect.js";
 
-export function WorldCanvas({toolbar,view,components,document,selectedId,select,enter,fallback,build,editable,workingVersion,placement,place,move,cancel,links,selectedEdge,groups,multi,focusRequest,connection,beginConnection,pickConnectionTarget}:{
-  toolbar:ReactNode;view:WorldView;components:Component[];document:ArchitectureDocument;selectedId:string;select:(id:string,additive?:boolean)=>void;enter:(id:string)=>void;fallback:ReactNode;
+export function WorldCanvas({marks,toolbar,view,components,document,selectedId,select,enter,fallback,build,editable,workingVersion,placement,place,move,cancel,links,selectedEdge,groups,multi,focusRequest,connection,beginConnection,pickConnectionTarget}:{
+  marks?:CanvasOverlay["marks"];toolbar:ReactNode;view:WorldView;components:Component[];document:ArchitectureDocument;selectedId:string;select:(id:string,additive?:boolean)=>void;enter:(id:string)=>void;fallback:ReactNode;
   build:boolean;editable:boolean;workingVersion:number;placement?:{name:string;category:string};place:(position:Point)=>void;move:(id:string,position:WorldPosition)=>Promise<boolean>;
   connection?:ConnectionGesture;beginConnection:(id:string,point:ConnectionPoint)=>void;pickConnectionTarget:(id:string,point:ConnectionPoint)=>void;
   cancel:()=>void;links:WorldLink[];selectedEdge:string;groups:Group[];multi:string[];focusRequest:number;
@@ -38,7 +39,7 @@ export function WorldCanvas({toolbar,view,components,document,selectedId,select,
     const interior=interiors.has(c.id);
     const definition=pins.get(`${c.definitionRef.definitionId}@${c.definitionRef.version}`);
     const counts=portCounts.get(c.id);
-    return [{id:c.id,name:c.name,interior,publicPorts:counts?.count??0,unmapped:counts?.unmapped??0,category:definition?.category??"Structure",visual:definition&&visuals.get(visualKey(definition.visualRef)),position}];
+    return [{id:c.id,mark:marks&&(marks[c.id]??"dimmed"),name:c.name,interior,publicPorts:counts?.count??0,unmapped:counts?.unmapped??0,category:definition?.category??"Structure",visual:definition&&visuals.get(visualKey(definition.visualRef)),position}];
   })};
   const latest=useRef(scene);latest.current=scene;
   useEffect(()=>{

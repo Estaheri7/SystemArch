@@ -9,6 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@systemarch/analysis": "0.1.0",
     "@systemarch/catalog": "0.1.0",
     "@systemarch/domain": "0.1.0",
     "@systemarch/interchange": "0.1.0",

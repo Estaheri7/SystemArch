@@ -13,6 +13,7 @@ const domainSource = fileURLToPath(new URL("../../packages/domain/src/", import.
 
 const catalogSource = fileURLToPath(new URL("../../packages/catalog/src/", import.meta.url));
 
+const analysisSource = fileURLToPath(new URL("../../packages/analysis/src/", import.meta.url));
 const interchangeSource = fileURLToPath(new URL("../../packages/interchange/src/", import.meta.url));
 
 export default defineConfig(({ command }) => {
@@ -55,7 +56,7 @@ export default defineConfig(({ command }) => {
       ws: false,
       hmr: false,
       fs: {
-        allow: [webRoot, sharedSource, domainSource, catalogSource, interchangeSource],
+        allow: [webRoot, sharedSource, domainSource, catalogSource, interchangeSource, analysisSource],
         deny: [
           ".env", ".env.*", "*.{crt,pem,key,p12,pfx,cer,der}", ".npmrc", ".yarnrc.yml", "**/.git/**",
           "**/.systemarch/**", "**/*.sqlite", "**/*.sqlite-*",

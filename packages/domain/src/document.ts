@@ -171,6 +171,11 @@ export function validateDocument(input: unknown): DocumentValidation {
     allIds.add(id);
     const message=traceIssue(document,link);if(message)report("missing_reference",["traceLinks",id],message);
   }
+  for (const [id, rule] of Object.entries(document.semantic.reviewRules ?? {})) {
+    if (id !== rule.id) report("id_mismatch", ["reviewRules", id], "Rule ID must match its map key.");
+    if (allIds.has(id)) report("duplicate_id", ["reviewRules", id], "Rule ID is already in use.");
+    allIds.add(id);
+  }
   for(const [id,positions] of Object.entries(document.presentation.engineeringLayouts??{})){
     const a=document.semantic.artifacts?.[id];
     if(!a||Object.keys(positions).some(node=>!engineeringLayoutIds(a).includes(node)))report("missing_reference",["presentation","engineeringLayouts",id],"Engineering layout refers to a missing graph node.");

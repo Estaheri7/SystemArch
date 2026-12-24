@@ -1,4 +1,5 @@
 import { artifactPayloads, reduceArtifact, engineeringBlockers } from "./artifacts.js";
+import { reduceReview, reviewPayloads } from "./review-schema.js";
 import { upgradePayload,reduceUpgrade } from "./upgrade.js";
 import { groupPayloads, reduceGroup } from "./groups.js";
 import { reduceView, viewPayloads } from "./views.js";
@@ -57,6 +58,9 @@ export const branchCommandSchema = z.discriminatedUnion("kind", [
   z.strictObject({ ...envelope, kind: z.literal("trace.create"), payload: artifactPayloads["trace.create"] }),
   z.strictObject({ ...envelope, kind: z.literal("trace.update"), payload: artifactPayloads["trace.update"] }),
   z.strictObject({ ...envelope, kind: z.literal("trace.delete"), payload: artifactPayloads["trace.delete"] }),
+  z.strictObject({ ...envelope, kind: z.literal("review.configure"), payload: reviewPayloads["review.configure"] }),
+  z.strictObject({ ...envelope, kind: z.literal("review-rule.save"), payload: reviewPayloads["review-rule.save"] }),
+  z.strictObject({ ...envelope, kind: z.literal("review-rule.delete"), payload: reviewPayloads["review-rule.delete"] }),
   z.strictObject({ ...envelope, kind: z.literal("undo"), payload: z.strictObject({}) }),
   z.strictObject({ ...envelope, kind: z.literal("redo"), payload: z.strictObject({}) }),
 ]);
@@ -108,6 +112,9 @@ export function reduceEdit(document: ArchitectureDocument, command: EditCommand,
     case "trace.update":
     case "trace.delete":
       return reduceArtifact(document,command,now);
+    case "review.configure":
+    case "review-rule.save":
+    case "review-rule.delete": return reduceReview(document, command);
     case "component.upgrade": return command.payload.previewVersion===command.expectedWorkingVersion?reduceUpgrade(document,command.payload,resolve,newId):{ok:false,code:"upgrade_preview_changed",message:"Preview the current branch again."};
     case "group.create":
     case "group.update":

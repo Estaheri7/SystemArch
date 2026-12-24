@@ -17,7 +17,7 @@ export async function openStorage(workspaceRoot: string, dataDirectory: string |
   }
   const workspace = await realpath(workspaceRoot);
   const requested = resolve(workspace, dataDirectory ?? ".systemarch/data");
-  const served = ["apps/web", "packages/domain/src", "packages/local-http/src", "packages/catalog/src", "packages/interchange/src"]
+  const served = ["apps/web", "packages/domain/src", "packages/local-http/src", "packages/catalog/src", "packages/interchange/src", "packages/analysis/src"]
     .map((path) => resolve(workspace, path));
   if (served.some((root) => isWithin(requested, root))) {
     throw new Error("The configured data directory is within a web source directory.");

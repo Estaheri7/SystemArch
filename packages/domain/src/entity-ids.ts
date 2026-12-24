@@ -9,6 +9,7 @@ export function ownedEntities(document: ArchitectureDocument) {
   for (const ref of traceRefs(document)) owned.set(ref.id, { kind: ref.kind, label: traceRefLabel(document, ref) });
   for (const entry of Object.values(semantic.relationshipKinds ?? {})) owned.set(entry.id, { kind: "relationship-kind", label: entry.name });
   for (const link of Object.values(semantic.traceLinks ?? {})) owned.set(link.id, { kind: "trace", label: link.customKind ?? link.kind });
+  for (const rule of Object.values(semantic.reviewRules ?? {})) owned.set(rule.id, { kind: "review-rule", label: rule.name });
   for (const view of Object.values(presentation.views ?? {})) owned.set(view.id, { kind: "view", label: view.name });
   return owned;
 }

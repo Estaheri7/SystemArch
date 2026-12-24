@@ -8,18 +8,21 @@ import { archiveProject, duplicateProject, errorMessage, openProject, projectPag
 import { StructuralEditor } from "./StructuralEditor.js";
 import { ScopeEditor } from "./ScopeEditor.js";
 import { useBranchCommands } from "./useBranchCommands.js";
+import { AnalysisPanel } from "../analysis/AnalysisPanel.js";
+import type { CanvasOverlay } from "./canvas-overlay.js";
 import { FilesPanel } from "../exchange/FilesPanel.js";
 import { LibraryPanel } from "../exchange/LibraryPanel.js";
 import { HistoryPanel } from "../history/HistoryPanel.js";
 import styles from "./projects.module.css";
 
-type WorkspaceTool = "history" | "library" | "files";
+type WorkspaceTool = "analysis" | "history" | "library" | "files";
 const tools: { id: WorkspaceTool; label: string; icon: UiIconName }[] = [
+  { id: "analysis", label: "Analyze", icon: "search" },
   { id: "history", label: "History", icon: "branch" },
   { id: "library", label: "Library", icon: "box" },
   { id: "files", label: "Files", icon: "file" },
 ];
-const toolPanels = { history: HistoryPanel, library: LibraryPanel, files: FilesPanel };
+const toolPanels = { analysis: AnalysisPanel, history: HistoryPanel, library: LibraryPanel, files: FilesPanel };
 type OpenProject = Awaited<ReturnType<typeof openProject>>;
 
 export function ProjectWorkspace({ id }: { id: string }) {
@@ -106,6 +109,7 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
   const mode=revision?"explore":chosenMode;
   const [engineering,setEngineering]=useState<EngineeringFocus>();
   const [tool,setTool]=useState<WorkspaceTool>();
+  const [overlay,setOverlay]=useState<CanvasOverlay>();
   const openTool=(next:WorkspaceTool|undefined)=>{setEngineering(undefined);setTool(next);};
   const branchCommands = useBranchCommands(project.id, branch.id, opened.working);
   const commands = { ...branchCommands,
@@ -137,7 +141,9 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
         </div>
       </header>
       <StructuralEditor commands={commands} mode={mode} setMode={setMode} engineering={engineering} setEngineering={(focus)=>{setTool(undefined);setEngineering(focus);}}
-        tool={ToolPanel&&<ToolPanel project={project} branch={branch} commands={branchCommands} close={()=>openTool(undefined)}/>} />
+        overlay={overlay} clearOverlay={()=>setOverlay(undefined)}
+        tool={ToolPanel&&((navigate)=><ToolPanel project={project} branch={branch} commands={branchCommands} close={()=>openTool(undefined)} navigate={navigate}
+          showOverlay={next=>{setOverlay(next);openTool(undefined);}}/>)} />
       <aside className={styles.workbenchDrawer} id="project-settings-drawer" hidden={drawer!=="settings"} aria-label="Project and scope settings" onKeyDown={e=>{if(e.key==="Escape")setDrawer(undefined);}}>
         <div className={styles.drawerHeading}><h2>Settings</h2><button type="button" onClick={()=>setDrawer(undefined)}>Close</button></div>
         <section className={styles.drawerSection} aria-labelledby="project-actions">

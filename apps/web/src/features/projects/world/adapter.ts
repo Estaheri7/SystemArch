@@ -5,11 +5,13 @@ import { clampZoom, inverse, project, toScene, toTile } from "./geometry.js";
 import { drawLink } from "./routes.js";
 import type { WorldLink } from "./routes.js";
 import type { WorldPosition } from "@systemarch/domain";
+import { markColors } from "../canvas-overlay.js";
+import type { CanvasMark } from "../canvas-overlay.js";
 import type { VisualEntry } from "@systemarch/local-http";
 import { loadIcon, visualColors } from "../../exchange/visuals.js";
 import type { Camera, Point } from "./geometry.js";
 import type { ConnectionGesture, ConnectionPoint } from "../QuickConnect.js";
-export type WorldObject = { id: string; name: string; category: string; position: WorldPosition; interior:boolean; publicPorts:number; unmapped:number; visual?:VisualEntry };
+export type WorldObject = { id: string; name: string; category: string; position: WorldPosition; interior:boolean; publicPorts:number; unmapped:number; visual?:VisualEntry; mark?:CanvasMark };
 export type WorldGroup={id:string;name:string;collapsed:boolean;positions:Point[]};
 export type Scene = { objects: WorldObject[]; selectedId: string; multi:string[]; groups:WorldGroup[]; links:WorldLink[]; selectedEdge:string;
   build:boolean; editable:boolean; workingVersion:number; connection?:ConnectionGesture; snap:boolean; placement?:{name:string;category:string}; };
@@ -101,7 +103,7 @@ export class WorldAdapter {
     const ids = new Set(this.scene.objects.map(o => o.id));
     for (const [id,node] of this.nodes) if (!ids.has(id)) { node.container.destroy({children:true}); this.nodes.delete(id); }
     for (const o of this.sorted()) {
-      const key = JSON.stringify([o.name,o.category,o.position.rotation??0,o.interior,o.publicPorts,o.unmapped,o.visual?.id,o.visual?.version]);
+      const key = JSON.stringify([o.name,o.category,o.position.rotation??0,o.interior,o.publicPorts,o.unmapped,o.visual?.id,o.visual?.version,o.mark]);
       let node = this.nodes.get(o.id);
       if (node?.key !== key) {
         node?.container.destroy({children:true});
@@ -122,6 +124,8 @@ export class WorldAdapter {
           icon.anchor.set(.5,1);icon.setSize(24,24);icon.position.set(0,-62);
           container.addChild(icon);this.invalidate();
         }).catch(()=>undefined);
+        container.alpha=o.mark==="dimmed"?.28:1;
+        if(o.mark&&o.mark!=="dimmed")container.addChildAt(new Graphics().poly([0,-32,57,0,0,32,-57,0]).stroke({width:4,color:markColors[o.mark]}),0);
         let marker:Text|undefined;
         if(o.interior){
           marker=new Text({text:`↳ ${o.publicPorts} public${o.unmapped?" · "+o.unmapped+" unmapped":""}`,style:{fontSize:10,fill:0xffe6a1,stroke:{color:0x08121e,width:3}}});

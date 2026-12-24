@@ -14,6 +14,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { formatValue, parseValue } from "./property-values.js";
 import type { VisualEntry } from "@systemarch/local-http";
 import { iconUrl, useVisuals, visualKey } from "../exchange/visuals.js";
+import type { CanvasOverlay } from "./canvas-overlay.js";
 import { PortEditor } from "./PortEditor.js";
 import { RelationshipEditor, relationshipName } from "./RelationshipEditor.js";
 import { QuickConnect, connectionRelationship, defaultConnectionPort, oppositeDirection } from "./QuickConnect.js";
@@ -35,7 +36,7 @@ import type { WorldLink } from "./world/routes.js";
 import type { DefinitionRef, WorldPosition } from "@systemarch/domain";
 import { WorldCanvas } from "./world/WorldCanvas.js";
 
-export function StructuralEditor({ commands, mode, setMode, engineering, setEngineering, tool }: { tool?:ReactNode; commands: Commands; mode:"build"|"explore"; setMode:(mode:"build"|"explore")=>void; engineering?:EngineeringFocus; setEngineering:(focus:EngineeringFocus|undefined)=>void }) {
+export function StructuralEditor({ commands, mode, setMode, engineering, setEngineering, tool, overlay, clearOverlay }: { tool?:(navigate:(ref:TraceRef)=>void)=>ReactNode; overlay?:CanvasOverlay; clearOverlay:()=>void; commands: Commands; mode:"build"|"explore"; setMode:(mode:"build"|"explore")=>void; engineering?:EngineeringFocus; setEngineering:(focus:EngineeringFocus|undefined)=>void }) {
   const { working, status, dispatch } = commands;
   const document = working.state;
   const { scopes, rootScopeId } = document.semantic;
@@ -127,6 +128,8 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     setFilterChoices(prev=>({...prev,[key]:emptyFilters}));localSet("systemarch.filters."+key,emptyFilters);
     setRevealed({viewId:key,id:c.id});setFocusRequest(n=>n+1);
   };
+  // Marks describe one exact model state, so they disappear once the branch changes.
+  const marks=overlay?.workingVersion===working.workingVersion?overlay.marks:undefined;
   const autoPlaced = savedView ? components.filter(({ id }) => !savedView.layoutByEntityId[id]).length : 0;
 
   const worldLinks: WorldLink[] = view?.kind==="world" ? Object.values(document.semantic.relationships??{})
@@ -261,14 +264,15 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
           {autoPlaced>0&&view&&<><span>{autoPlaced} automatically positioned</span>{mode==="build"&&<button type="button" disabled={blocked} onClick={()=>void dispatch({kind:"view.reveal",payload:{id:view.id}})}>Save layout</button>}</>}
           {visible.length!==components.length&&<button type="button" onClick={()=>setLeftPanel("navigator")}>Navigator</button>}
         </div>}
+        {marks&&<div className={styles.sceneNotice} role="status"><span>{overlay?.label} · version {overlay?.workingVersion}</span><button type="button" onClick={clearOverlay}>Clear marks</button></div>}
         <div className={styles.canvasArea}>
-          {view?.kind==="world" ? <WorldCanvas key={view.id} toolbar={canvasActions} view={view} components={visible} document={document} groups={groups} multi={multi} focusRequest={focusRequest}
+          {view?.kind==="world" ? <WorldCanvas key={view.id} marks={marks} toolbar={canvasActions} view={view} components={visible} document={document} groups={groups} multi={multi} focusRequest={focusRequest}
             selectedId={selectedId} select={(id,additive)=>{select(id);if(additive)setMulti(multi.includes(id)?multi.filter(value=>value!==id):[...multi,id]);}}
             enter={enterComponent} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} build={build} editable={!blocked} workingVersion={working.workingVersion} placement={activePlacement} place={placeWorld} move={moveWorld} cancel={()=>{setPlacement(undefined);setConnection(undefined);}} links={worldLinks} selectedEdge={openedEdge}
-            fallback={<StructuralCanvas toolbar={canvasActions} view={{...view,kind:"structural",layoutByEntityId:Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id,p])=>[id,{x:p.x*210,y:p.y*95}]))}}
+            fallback={<StructuralCanvas marks={marks} toolbar={canvasActions} view={{...view,kind:"structural",layoutByEntityId:Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id,p])=>[id,{x:p.x*210,y:p.y*95}]))}}
               components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId} select={select} document={document} openedEdge={openedEdge}
               selectEdge={selectEdge} enter={enterComponent} build={build} blocked={true} layoutReadOnly connectionBlocked={blocked} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} workingVersion={working.workingVersion} move={async()=>undefined}/>}
-            /> : view?.kind==="structural" ? <StructuralCanvas toolbar={canvasActions} key={view.id} view={view} components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId}
+            /> : view?.kind==="structural" ? <StructuralCanvas marks={marks} toolbar={canvasActions} key={view.id} view={view} components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId}
               select={select} document={document} openedEdge={openedEdge} selectEdge={selectEdge} enter={enterComponent} build={build} blocked={blocked} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} workingVersion={working.workingVersion}
               move={(id,position)=>dispatch({kind:"component.move",payload:{id,viewId:view.id,position}})}/>
             : <div className={styles.emptyStage}>
@@ -322,7 +326,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
           setDeleteTargetId(undefined);
           void dispatch({ kind: "component.delete", payload: { id: deleteTarget.id } });
         }} />}
-      {tool}
+      {tool?.(navigateEngineering)}
       {engineering&&<EngineeringWorkspace key={engineering.id??engineering.owner?.id??"all"} focus={engineering} commands={commands} blocked={blocked} mode={mode} setMode={setMode} scopeId={scopeId} close={()=>setEngineering(undefined)} navigate={navigateEngineering}/>}
     </div>
   );
@@ -381,7 +385,7 @@ function GroupAnnotation({data}:NodeProps){return <div className={styles.groupAn
 const sides=[Position.Top,Position.Right,Position.Bottom,Position.Left] as const;
 function DiagramComponent({data,selected}:NodeProps){
   const visual=data.visual as VisualEntry|undefined;
-  return <div className={styles.diagramNode} style={visual&&{"--node-accent":visual.colors.accent} as CSSProperties} data-category={visual?.silhouette??String(data.category)} data-selected={selected} data-connection={data.connection}>
+  return <div className={styles.diagramNode} style={visual&&{"--node-accent":visual.colors.accent} as CSSProperties} data-category={visual?.silhouette??String(data.category)} data-mark={data.mark} data-selected={selected} data-connection={data.connection}>
     {sides.map(side=><span key={side}>
       <Handle type="source" id={`out-${side}`} position={side} isConnectable={false} className={styles.diagramHandle}/>
       <Handle type="target" id={`in-${side}`} position={side} isConnectable={false} className={styles.diagramTarget}/>
@@ -418,8 +422,8 @@ function reconcileDiagramNodes(previous:Node[],model:Node[],retainId?:string):No
   return next.length===previous.length&&next.every((node,index)=>node===previous[index])?previous:next;
 }
 
-function StructuralCanvas({ toolbar, view, components, selectedId, select, build, blocked, connectionBlocked=blocked, layoutReadOnly=false, connection, beginConnection, pickConnectionTarget, workingVersion, move, document, openedEdge, selectEdge, enter, groups, multi, focusRequest }: {
-  toolbar:ReactNode; view: StructuralView; components: Component[]; selectedId: string; select: (id: string) => void; build:boolean; blocked: boolean; workingVersion:number;
+function StructuralCanvas({ marks, toolbar, view, components, selectedId, select, build, blocked, connectionBlocked=blocked, layoutReadOnly=false, connection, beginConnection, pickConnectionTarget, workingVersion, move, document, openedEdge, selectEdge, enter, groups, multi, focusRequest }: {
+  marks?:CanvasOverlay["marks"]; toolbar:ReactNode; view: StructuralView; components: Component[]; selectedId: string; select: (id: string) => void; build:boolean; blocked: boolean; workingVersion:number;
   connectionBlocked?:boolean; layoutReadOnly?:boolean; connection?:ConnectionGesture;
   beginConnection:(id:string,anchor?:ConnectionPoint)=>void; pickConnectionTarget:(id:string,anchor:ConnectionPoint)=>void;
   document: ArchitectureDocument; openedEdge: string; selectEdge: (id: string) => void;
@@ -448,7 +452,7 @@ function StructuralCanvas({ toolbar, view, components, selectedId, select, build
       const definition=definitionOf(document,component);
       return [{id:component.id,type:"architectureComponent",position:{x:saved.x,y:saved.y},
         width:184,height:70,initialWidth:184,initialHeight:70,
-        data:{label:component.name,category:definition?.category??"Structure",visual:definition&&visuals.get(visualKey(definition.visualRef)),
+        data:{mark:marks&&(marks[component.id]??"dimmed"),label:component.name,category:definition?.category??"Structure",visual:definition&&visuals.get(visualKey(definition.visualRef)),
           subtitle:definition?.name!==component.name?definition?.name??"Component":definition?.category??"Component",
           interior:interiors.has(component.id),connection:connection?.originId===component.id?"origin":connection?.targetId===component.id?"target":undefined},selected:component.id===selectedId,
         className:multi.includes(component.id)?styles.multiSelected:undefined}];
@@ -462,7 +466,7 @@ function StructuralCanvas({ toolbar, view, components, selectedId, select, build
         width:maxX-minX,height:maxY-minY,style:{pointerEvents:"none"},draggable:false,selectable:false,connectable:false,zIndex:-1}];
     });
     return [...annotations,...nodes];
-  },[components,view,document,groups,multi,selectedId,connection?.originId,connection?.targetId,visuals]);
+  },[components,view,document,groups,multi,selectedId,connection?.originId,connection?.targetId,visuals,marks]);
   const latestModel=useRef(modelNodes);latestModel.current=modelNodes;
   const [flowNodes,setFlowNodes,onNodesChange]=useNodesState(modelNodes);
   const handleNodesChange=useCallback<OnNodesChange<Node>>((changes)=>{

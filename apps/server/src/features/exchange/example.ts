@@ -48,7 +48,7 @@ export function exampleBlueprint(resolve: (ref: DefinitionRef) => DefinitionPin 
   const web = component("Web", "web-client"), gateway = component("Gateway", "api-gateway", root, { authentication: "token" });
   const orders = component("Orders", "service", root, { replicas: 2 }), database = component("Orders database", "postgresql");
   const broker = component("Order events", "queue", root, { delivery: "at-least-once" }), worker = component("Fulfilment worker", "worker", root, { replicas: 1 });
-  const cache = component("Order cache", "cache"), data = component("Data Pipeline", "service");
+  const cache = component("Order cache", "cache"), data = component("Data Pipeline", "composite");
   const ingest = component("Ingest", "etl-stage", pipeline, { stage: "extract" }), transform = component("Transform", "etl-stage", pipeline, { stage: "transform" });
   const store = component("Store", "object-store", pipeline);
 

@@ -901,3 +901,11 @@
 .workbenchPage .sceneHeader .breadcrumb button { color:var(--sa-text); }
 .workbenchPage :is(.worldPlacement,.viewsMenu,.quickConnect) { border-color:var(--sa-line-strong); }
 @media(max-width:1100px) { .worldCamera { max-width:calc(100% - 14px); gap:1px; } .workbenchPage .worldCamera button { min-width:28px; padding:4px; } }
+
+/* Analysis marks on the diagram. */
+.diagramNode[data-mark=dimmed] { opacity:.3; }
+.diagramNode[data-mark=error] { outline:3px solid #fca5a5; }
+.diagramNode[data-mark=warning] { outline:3px solid #fbbf77; }
+.diagramNode[data-mark=info] { outline:3px solid #93c5fd; }
+.diagramNode[data-mark=focus] { outline:3px solid #5eead4; }
+.ruleCondition { display:grid; gap:8px; padding:10px; border:1px solid #3b414b; border-radius:8px; }

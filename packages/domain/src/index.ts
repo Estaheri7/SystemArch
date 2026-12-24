@@ -66,3 +66,5 @@ export { mentionedIds, ownedEntities, remapIds } from "./entity-ids.js";
 export { isPlainObject } from "./diff.js";
 export { blueprintParameterSchema, blueprintSchema, blueprintSelectionSchema, captureBlueprint, checkBlueprint, instantiateBlueprint, instantiateOptionsSchema, parameterProperty } from "./blueprints.js";
 export type { Blueprint, BlueprintSelection, InstantiateOptions } from "./blueprints.js";
+export { findingSeverities, reviewRuleSchema, ruleLimits } from "./review-schema.js";
+export type { ReviewRule, ReviewSetting, RuleCondition, RuleSelector } from "./review-schema.js";

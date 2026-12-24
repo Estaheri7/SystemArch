@@ -315,7 +315,7 @@ export function instantiateBlueprint(
   const added = assemble(scopeId, entries);
   const merged = { ...base, semantic: { ...base.semantic, definitions: [...pins.values()] }, presentation: { ...base.presentation } };
   for (const area of ["semantic", "presentation"] as const) for (const [collection, items] of Object.entries(added[area])) {
-    if (!isPlainObject(items)) continue;
+    if (!isPlainObject(items) || (target && collection === "reviewSettings")) continue;
     const section = merged[area] as Record<string, unknown>;
     section[collection] = { ...section[collection] as object, ...items };
   }
