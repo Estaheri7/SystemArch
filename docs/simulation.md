@@ -34,7 +34,7 @@ With an environment selected, a service's capacity is multiplied by its replicas
 
 ### Results
 
-- **Completed**: every request and message finished. Only these runs can pass or fail a check.
+- **Completed**: every request and message finished. Only these runs can pass or fail a check. A check can name the load scenario that measures it; without one, every load run does.
 - **Truncated**: the duration or event limit was reached first.
 - **Incomplete, failed, canceled, interrupted**: there is no usable result. Runs stop after 60 seconds of real time, and a run does not survive a server restart.
 
@@ -44,7 +44,7 @@ Limits: 1,000,000 events, 100,000 requests, 100,000 trace entries, 24 hours, 10,
 
 ### Not supported
 
-Receive steps in a load run, redelivery, several consumers for one broker, overlapping faults on one component, and failing accepted work in anything but a service. The preflight blocks these. Recovery paths are ignored with a note; use a recovery step.
+Receive steps in a load run, redelivery, several consumers for one broker, overlapping faults on one component, and failing accepted work in anything but a service. The preflight blocks these. Recovery paths are ignored with a note; use a recovery step. A channel that declares at-least-once or exactly-once delivery also gets a note, because a run never repeats a failed message.
 
 ### An example to check by hand
 

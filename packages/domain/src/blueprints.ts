@@ -158,7 +158,7 @@ export function captureBlueprint(document: ArchitectureDocument, selection: Blue
   const views = new Set(selection.viewIds);
 
   const layouts = (value: Record<string, unknown>) => Object.fromEntries(Object.entries(value).filter(([id]) => components.has(id)));
-  const known = ownedEntities(document);
+  const known = ownedEntities(document), cleared: string[] = [];
   let entries = entriesOf(document).flatMap((entry): Entry[] => {
     const { collection, id, value } = entry;
     const relation = value as { source?: { componentId: string }; target?: { componentId: string } };
@@ -171,7 +171,14 @@ export function captureBlueprint(document: ArchitectureDocument, selection: Blue
         const memberIds = (value.memberIds as string[]).filter((member) => components.has(member));
         return scopes.has(String(value.scopeId)) && (memberIds.length || project) ? [{ ...entry, value: { ...value, memberIds } }] : [];
       }
-      case "artifacts": return artifacts.has(id) ? [entry] : [];
+      case "artifacts": {
+        const body = value.body as { scenarioId?: string };
+        if (!artifacts.has(id) || project || body.scenarioId === undefined) return artifacts.has(id) ? [entry] : [];
+        // Scenarios belong to the whole project, so a partial template cannot carry the link.
+        const { scenarioId: _scenarioId, ...rest } = body;
+        cleared.push(`Cleared the scenario of ${nameOf(entry)}.`);
+        return [{ ...entry, value: { ...value, body: rest } }];
+      }
       case "engineeringLayouts": return artifacts.has(id) ? [entry] : [];
       case "views": {
         if (!views.has(id) || !scopes.has(String(value.scopeId))) return [];
@@ -217,7 +224,7 @@ export function captureBlueprint(document: ArchitectureDocument, selection: Blue
     ? ((value.body as { attachments?: { hash: string; mime: string; size: number }[] }).attachments ?? []).map(({ hash, mime, size }) => [hash, { hash, mime, size }] as const) : []));
   const blueprint = blueprintSchema.parse({
     graph: JSON.parse(canonicalJson(assemble(rootScopeId, entries))) as unknown,
-    definitions, externals, parameters: selection.parameters, attachments: [...attachments.values()], omitted: dropped.omitted,
+    definitions, externals, parameters: selection.parameters, attachments: [...attachments.values()], omitted: [...cleared, ...dropped.omitted],
   });
   checkBlueprint(blueprint);
   return blueprint;

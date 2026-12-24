@@ -6,6 +6,8 @@ import { cycles } from "./graph.js";
 /** `invalid`: the model contradicts itself. `risk`: declared facts allow a problem. `unknown`: a needed fact is not declared. */
 export type Certainty = "invalid" | "risk" | "unknown";
 export type Severity = NonNullable<ReviewSetting["severity"]>;
+export const ruleCategories = ["integrity", "consistency", "architecture", "security", "behavior", "custom"] as const;
+export type RuleCategory = typeof ruleCategories[number];
 export interface Observation {
   subjects: TraceRef[];
   evidence?: TraceRef[];
@@ -20,6 +22,7 @@ export interface BuiltinRule {
   version: number;
   name: string;
   description: string;
+  category: RuleCategory;
   severity: Severity;
   enabled?: boolean;
   parameters?: Record<string, { label: string; default: number }>;
@@ -46,7 +49,7 @@ const isBroker = (context: ReviewContext, entry: Component) => context.definitio
 
 export const builtinRules: BuiltinRule[] = [
   {
-    id: "port-mismatch", version: 1, name: "Port mismatch", severity: "error",
+    id: "port-mismatch", version: 1, category: "consistency", name: "Port mismatch", severity: "error",
     description: "A relationship uses a port in the wrong direction, or its ports declare different protocols or interactions.",
     check: (context) => context.relationships.flatMap((edge) => {
       const from = context.port(edge.source.interfaceId), to = context.port(edge.target.interfaceId), interactions = expected[edge.kind];
@@ -67,7 +70,7 @@ export const builtinRules: BuiltinRule[] = [
     }),
   },
   {
-    id: "missing-port", version: 1, name: "Endpoint without a port", severity: "info",
+    id: "missing-port", version: 1, category: "consistency", name: "Endpoint without a port", severity: "info",
     description: "A communicating relationship does not say which port it uses.",
     check: (context) => context.relationships.filter(({ kind, source, target }) => expected[kind] && (!source.interfaceId || !target.interfaceId)).map((edge) => ({
       subjects: [relationship(edge.id)], evidence: [component(edge.source.componentId), component(edge.target.componentId)], certainty: "unknown",
@@ -76,7 +79,7 @@ export const builtinRules: BuiltinRule[] = [
     })),
   },
   {
-    id: "unbound-boundary", version: 1, name: "Public port not connected inside", severity: "warning",
+    id: "unbound-boundary", version: 1, category: "consistency", name: "Public port not connected inside", severity: "warning",
     description: "A composite's public port has no matching interior port, or the two disagree.",
     check: (context) => Object.values(context.document.semantic.interfaces ?? {}).filter((entry) => isComposite(context.document.semantic, entry.ownerComponentId))
       .flatMap((entry) => mappingNotices(context.document.semantic, entry).map((message) => ({
@@ -86,7 +89,7 @@ export const builtinRules: BuiltinRule[] = [
       }))),
   },
   {
-    id: "missing-contract", version: 1, name: "Missing contract", severity: "info",
+    id: "missing-contract", version: 1, category: "consistency", name: "Missing contract", severity: "info",
     description: "Calls and messages without a bound interface or event contract.",
     check: (context) => context.relationships.filter((edge) => communicating.has(edge.kind) && !edge.contractId && !context.port(edge.source.interfaceId)?.contractId && !context.port(edge.target.interfaceId)?.contractId)
       .map((edge) => ({
@@ -95,7 +98,7 @@ export const builtinRules: BuiltinRule[] = [
       })),
   },
   {
-    id: "contract-mismatch", version: 1, name: "Contract mismatch", severity: "error",
+    id: "contract-mismatch", version: 1, category: "consistency", name: "Contract mismatch", severity: "error",
     description: "A bound contract declares something its port or relationship contradicts.",
     check: (context) => [
       ...context.relationships.map((edge) => ({ ref: relationship(edge.id), contractId: edge.contractId })),
@@ -106,7 +109,7 @@ export const builtinRules: BuiltinRule[] = [
     })) : []),
   },
   {
-    id: "missing-configuration", version: 1, name: "Required value missing", severity: "warning",
+    id: "missing-configuration", version: 1, category: "integrity", name: "Required value missing", severity: "warning",
     description: "A component has no value for a property its definition requires.",
     check: (context) => context.components.flatMap((entry) => {
       const missing = context.definition(entry)?.properties.filter(({ key, required }) => required && entry.values?.[key] === undefined) ?? [];
@@ -117,7 +120,7 @@ export const builtinRules: BuiltinRule[] = [
     }),
   },
   {
-    id: "default-configuration", version: 1, name: "Unreviewed defaults", severity: "info", enabled: false,
+    id: "default-configuration", version: 1, category: "integrity", name: "Unreviewed defaults", severity: "info", enabled: false,
     description: "Values that still equal the definition's default assumption.",
     check: (context) => context.components.flatMap((entry) => {
       const same = context.definition(entry)?.properties.filter(({ key, default: initial }) => initial !== undefined && JSON.stringify(entry.values?.[key]) === JSON.stringify(initial)) ?? [];
@@ -128,7 +131,7 @@ export const builtinRules: BuiltinRule[] = [
     }),
   },
   {
-    id: "missing-capacity", version: 1, name: "Capacity or timing not declared", severity: "info",
+    id: "missing-capacity", version: 1, category: "behavior", name: "Capacity or timing not declared", severity: "info",
     description: "Quantitative inputs that the component definition asks for but nobody entered.",
     check: (context) => context.components.flatMap((entry) => {
       const definition = context.definition(entry);
@@ -141,7 +144,7 @@ export const builtinRules: BuiltinRule[] = [
     }),
   },
   {
-    id: "missing-timeout", version: 1, name: "Synchronous call without a timeout", severity: "warning",
+    id: "missing-timeout", version: 1, category: "behavior", name: "Synchronous call without a timeout", severity: "warning",
     description: "Neither the calling component nor a bound contract declares how long a call may wait.",
     check: (context) => context.relationships.filter((edge) => sync.has(edge.kind)).flatMap((edge) => {
       const caller = context.component(edge.source.componentId);
@@ -154,7 +157,7 @@ export const builtinRules: BuiltinRule[] = [
     }),
   },
   {
-    id: "retry-without-limit", version: 1, name: "Retry without a limit", severity: "warning",
+    id: "retry-without-limit", version: 1, category: "behavior", name: "Retry without a limit", severity: "warning",
     description: "A component declares retry behavior but no maximum number of attempts.",
     check: (context) => context.components.flatMap((entry) => {
       const limited = context.value(entry, (key) => ["max-retries", "retry-limit", "max-attempts", "retry-count"].includes(key)) !== undefined;
@@ -165,7 +168,7 @@ export const builtinRules: BuiltinRule[] = [
     }),
   },
   {
-    id: "synchronous-cycle", version: 1, name: "Cycle of synchronous calls", severity: "error",
+    id: "synchronous-cycle", version: 1, category: "architecture", name: "Cycle of synchronous calls", severity: "error",
     description: "Components that call each other in a loop. A request may wait on itself.",
     check: (context) => cycles(context.graph, sync).map(({ components, relationships }) => ({
       subjects: components.map(component), evidence: relationships.map(relationship), certainty: "risk",
@@ -173,7 +176,7 @@ export const builtinRules: BuiltinRule[] = [
     })),
   },
   {
-    id: "dependency-cycle", version: 1, name: "Dependency cycle", severity: "warning",
+    id: "dependency-cycle", version: 1, category: "architecture", name: "Dependency cycle", severity: "warning",
     description: "Components that depend on each other through calls, data access or declared dependencies.",
     check: (context) => {
       const kinds = new Map(context.relationships.map(({ id, kind }) => [id, kind]));
@@ -185,7 +188,7 @@ export const builtinRules: BuiltinRule[] = [
     },
   },
   {
-    id: "missing-consumer", version: 1, name: "Messages without a consumer", severity: "warning",
+    id: "missing-consumer", version: 1, category: "behavior", name: "Messages without a consumer", severity: "warning",
     description: "A broker receives messages that no component takes, or an event channel lists no subscriber.",
     check: (context) => [
       ...context.components.filter((entry) => isBroker(context, entry)).flatMap((entry) => {
@@ -203,7 +206,7 @@ export const builtinRules: BuiltinRule[] = [
     ],
   },
   {
-    id: "missing-failure-route", version: 1, name: "No failure path in a flow", severity: "info",
+    id: "missing-failure-route", version: 1, category: "behavior", name: "No failure path in a flow", severity: "info",
     description: "A flow step uses another component but declares no failure or timeout path.",
     check: (context) => context.artifactsOf("flow").flatMap((flow) => flow.body.steps
       .filter((step) => ["action", "send"].includes(step.kind) && step.target && !flow.body.edges.some((edge) => edge.fromId === step.id && ["failure", "timeout"].includes(edge.kind)))
@@ -213,7 +216,7 @@ export const builtinRules: BuiltinRule[] = [
       }))),
   },
   {
-    id: "flow-not-ready", version: 1, name: "Incomplete flow", severity: "info", description: "Structural gaps that stop a flow from being simulated.",
+    id: "flow-not-ready", version: 1, category: "behavior", name: "Incomplete flow", severity: "info", description: "Structural gaps that stop a flow from being simulated.",
     check: (context) => context.artifactsOf("flow").flatMap((flow) => {
       const issues = flowReadiness(flow);
       return issues.length ? [{
@@ -223,7 +226,7 @@ export const builtinRules: BuiltinRule[] = [
     }),
   },
   {
-    id: "unlinked-artifact", version: 1, name: "Unlinked engineering document", severity: "info", description: "A document with no owner, reference or trace link.",
+    id: "unlinked-artifact", version: 1, category: "consistency", name: "Unlinked engineering document", severity: "info", description: "A document with no owner, reference or trace link.",
     check: (context) => context.artifacts.filter((entry) => {
       const ref = artifact(entry.id);
       const outside = [...context.graph.in(ref), ...context.graph.out(ref)].some(({ family, kind }) => family === "trace" || family === "contracts" || kind !== "artifact member");
@@ -233,7 +236,7 @@ export const builtinRules: BuiltinRule[] = [
     })),
   },
   {
-    id: "requirement-coverage", version: 1, name: "Requirement coverage", severity: "warning",
+    id: "requirement-coverage", version: 1, category: "consistency", name: "Requirement coverage", severity: "warning",
     description: "Requirements that nothing implements, and requirements that nothing verifies.",
     check: (context) => {
       const checks = context.artifactsOf("verification");
@@ -252,7 +255,7 @@ export const builtinRules: BuiltinRule[] = [
     },
   },
   {
-    id: "zone-crossing", version: 1, name: "Connection between trust zones", severity: "warning",
+    id: "zone-crossing", version: 1, category: "security", name: "Connection between trust zones", severity: "warning",
     description: "A relationship between components with different zone:<name> tags, where authentication is off or not declared. Tags on a composite apply to its interior.",
     check: (context) => context.relationships.filter(({ kind }) => expected[kind]).flatMap((edge) => {
       const source = context.component(edge.source.componentId)!, target = context.component(edge.target.componentId)!;
@@ -268,7 +271,7 @@ export const builtinRules: BuiltinRule[] = [
     }),
   },
   {
-    id: "sensitive-storage", version: 1, name: "Sensitive data without declared encryption", severity: "warning",
+    id: "sensitive-storage", version: 1, category: "security", name: "Sensitive data without declared encryption", severity: "warning",
     description: "Data classified as confidential, restricted or PII in a component that does not declare encryption at rest.",
     check: (context) => context.artifactsOf("data-model").flatMap((model) => {
       const stores = new Map<string, Set<string>>();
@@ -289,7 +292,7 @@ export const builtinRules: BuiltinRule[] = [
     }),
   },
   {
-    id: "unclassified-data", version: 1, name: "Stored data not described", severity: "info",
+    id: "unclassified-data", version: 1, category: "security", name: "Stored data not described", severity: "info",
     description: "A data or storage component that no data model names as an owner.",
     check: (context) => {
       const owners = new Set(context.artifactsOf("data-model").flatMap(({ body }) => [...body.entities, ...body.mappings]).map(({ ownerRef }) => ownerRef?.id));
@@ -300,7 +303,7 @@ export const builtinRules: BuiltinRule[] = [
     },
   },
   {
-    id: "connection-count", version: 1, name: "Many connections", severity: "info", description: "Components with more direct relationships than the chosen limit.",
+    id: "connection-count", version: 1, category: "architecture", name: "Many connections", severity: "info", description: "Components with more direct relationships than the chosen limit.",
     parameters: { limit: { label: "Most relationships allowed", default: 15 } },
     check: (context, { limit = 15 }) => context.components.flatMap((entry) => {
       const links = context.relationships.filter(({ source, target }) => source.componentId === entry.id || target.componentId === entry.id);

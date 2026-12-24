@@ -1,4 +1,4 @@
-import { runReview } from "@systemarch/analysis";
+import { ruleCategories, runReview } from "@systemarch/analysis";
 import type { Finding, ReviewRun } from "@systemarch/analysis";
 import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "../projects/api.js";
@@ -15,7 +15,7 @@ export function FindingList({ findings, graph, navigate }: { findings: readonly 
       {findings.slice(0, 300).map((finding) => (
         <section key={finding.id} className={styles.engineeringSection}>
           <h3>{finding.message}</h3>
-          <p><strong>{finding.severity}</strong> · {certainties[finding.certainty]} · {finding.ruleName} (version {finding.ruleVersion})</p>
+          <p><strong>{finding.severity}</strong> · {finding.category} · {certainties[finding.certainty]} · {finding.ruleName} (version {finding.ruleVersion})</p>
           {finding.suggestion && <p>{finding.suggestion}</p>}
           <div className={styles.editorActions}>{finding.subjectRefs.map((ref) => <RefButton key={`${ref.kind}:${ref.id}`} graph={graph} target={ref} navigate={navigate} />)}</div>
           {finding.evidenceRefs.length > 0 && (
@@ -32,7 +32,7 @@ export function FindingList({ findings, graph, navigate }: { findings: readonly 
 export function ReviewPage({ commands: { working }, graph, semanticHash, navigate, showOverlay }: PageProps) {
   const [run, setRun] = useState<ReviewRun>();
   const [error, setError] = useState("");
-  const [filter, setFilter] = useState({ severity: "", certainty: "", rule: "" });
+  const [filter, setFilter] = useState({ severity: "", category: "", certainty: "", rule: "" });
   const document = working.state;
   const start = useCallback(() => {
     setError("");
@@ -43,7 +43,8 @@ export function ReviewPage({ commands: { working }, graph, semanticHash, navigat
 
   if (!run) return error ? <p role="alert">{error}</p> : <p role="status">Reviewing…</p>;
   const current = run.revisionHash === semanticHash;
-  const findings = run.findings.filter(({ severity, certainty, ruleId }) =>
+  const findings = run.findings.filter(({ severity, category, certainty, ruleId }) =>
+    (!filter.category || category === filter.category) &&
     (!filter.severity || severity === filter.severity) && (!filter.certainty || certainty === filter.certainty) && (!filter.rule || ruleId === filter.rule));
   const rules = new Map(run.findings.map(({ ruleId, ruleName }) => [ruleId, ruleName]));
   const picker = (key: keyof typeof filter, label: string, options: readonly (readonly [string, string])[]) => (
@@ -64,6 +65,7 @@ export function ReviewPage({ commands: { working }, graph, semanticHash, navigat
       </div>
       <div className={styles.engineeringTwo}>
         {picker("severity", "Severity", [["error", "Error"], ["warning", "Warning"], ["info", "Info"]])}
+        {picker("category", "Category", ruleCategories.map((name) => [name, name[0]!.toUpperCase() + name.slice(1)]))}
         {picker("certainty", "Certainty", Object.entries(certainties))}
         {picker("rule", "Rule", [...rules])}
       </div>

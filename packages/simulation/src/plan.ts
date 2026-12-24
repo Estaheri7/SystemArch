@@ -159,6 +159,22 @@ export function compileScenario(document: ArchitectureDocument, scenario: LoadSc
         return [{ ...base, kind: "broker", capacity: profile.capacity, overflow: profile.overflow, consumerId: profile.consumerId }];
     }
   });
+  // Declared delivery guarantees are not part of the engine, so say so instead of implying them.
+  const { artifacts = {}, relationships = {}, interfaces = {} } = document.semantic;
+  for (const { kind, componentId } of resources) if (kind === "broker") {
+    const contracts = new Set([
+      ...Object.values(relationships).filter(({ source, target }) => source.componentId === componentId || target.componentId === componentId)
+        .flatMap(({ contractId, source, target }) => [contractId, interfaces[source.interfaceId ?? ""]?.contractId, interfaces[target.interfaceId ?? ""]?.contractId]),
+      ...Object.values(interfaces).filter(({ ownerComponentId }) => ownerComponentId === componentId).map(({ contractId }) => contractId),
+    ]);
+    for (const id of [...contracts].sort()) {
+      const contract = artifacts[id ?? ""];
+      if (contract?.kind !== "event-contract") continue;
+      for (const channel of contract.body.channels) if (channel.delivery && channel.delivery !== "at-most-once") {
+        note(`“${channel.name}” declares ${channel.delivery} delivery. A run delivers each message of “${name(componentId)}” once and never repeats a failed one.`, { kind: "channel", id: channel.id });
+      }
+    }
+  }
   const finished = new Set<string>(), open = new Set<string>();
   const loops = (id: string): boolean => {
     if (finished.has(id)) return false;

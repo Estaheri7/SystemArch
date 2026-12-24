@@ -104,7 +104,7 @@ export function remapArtifact(artifact:Artifact,replace:(id:string)=>string):Art
   if(artifact.kind==="flow")return {...base,kind:artifact.kind,body:{steps:artifact.body.steps.map(s=>({...s,id:replace(s.id),...(s.target&&{target:remapTraceRef(s.target,replace)}),...(s.joinId&&{joinId:replace(s.joinId)})})),edges:artifact.body.edges.map(e=>({...e,id:replace(e.id),fromId:replace(e.fromId),toId:replace(e.toId)}))}};
   if(artifact.kind==="deployment")return {...base,kind:artifact.kind,body:{environments:artifact.body.environments.map(e=>({...e,id:replace(e.id),zones:e.zones.map(z=>({...z,id:replace(z.id)})),resources:e.resources.map(r=>({...r,id:replace(r.id),...(r.zoneId&&{zoneId:replace(r.zoneId)}),capacity:r.capacity.map(c=>({...c,id:replace(c.id)}))})),instances:e.instances.map(i=>({...i,id:replace(i.id),componentId:replace(i.componentId),...(i.resourceId&&{resourceId:replace(i.resourceId)})})),routes:e.routes.map(r=>({...r,id:replace(r.id),fromId:replace(r.fromId),toId:replace(r.toId)}))}))}};
   if(artifact.kind==="decision")return {...base,kind:artifact.kind,body:{...artifact.body,options:artifact.body.options.map(o=>({...o,id:replace(o.id)})),affected:artifact.body.affected.map(r=>remapTraceRef(r,replace)),...(artifact.body.supersedes&&{supersedes:remapTraceRef(artifact.body.supersedes,replace)})}};
-  if(artifact.kind==="verification")return {...base,kind:artifact.kind,body:{...artifact.body,...(artifact.body.target&&{target:remapTraceRef(artifact.body.target,replace)}),requirements:artifact.body.requirements.map(r=>remapTraceRef(r,replace))}};
+  if(artifact.kind==="verification")return {...base,kind:artifact.kind,body:{...artifact.body,...(artifact.body.target&&{target:remapTraceRef(artifact.body.target,replace)}),requirements:artifact.body.requirements.map(r=>remapTraceRef(r,replace)),...(artifact.body.scenarioId&&{scenarioId:replace(artifact.body.scenarioId)})}};
   return base as Artifact;
 }
 export function remapTraceLink(link:TraceLink,replace:(id:string)=>string):TraceLink{
@@ -218,6 +218,7 @@ export function artifactIssue(document:ArchitectureDocument,artifact:Artifact):s
     if(b.metric&&b.threshold&&!verificationMetricFields[b.metric].units.includes(b.threshold.unit))return "Threshold unit does not match the selected metric.";
     if(b.metric&&b.target&&!verificationMetricFields[b.metric].targets.includes(b.target.kind))return "Target kind does not match the selected metric.";
     if(b.metric&&verificationMetricFields[b.metric].mode!==b.mode)return "Metric does not match static/dynamic mode.";
+    if(b.scenarioId&&(b.mode!=="dynamic"||document.semantic.scenarios?.[b.scenarioId]?.kind!=="load"))return "Only a dynamic check can use a scenario, and it must be an existing load scenario.";
     if(b.readiness==="ready"){const missing=verificationReadiness(artifact,document);if(missing.length)return missing.join(" ");}
 
   }

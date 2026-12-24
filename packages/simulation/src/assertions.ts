@@ -66,6 +66,9 @@ export function evaluate(document: ArchitectureDocument, assertion: Verification
   const issues = verificationReadiness(assertion, document);
   if (issues.length || !metric || !target || !comparison || !threshold) return { ...base, status: "unknown", evidence: [{ description: `Not ready: ${issues.join(" ")}`.slice(0, 256) }] };
   if (body.mode === "dynamic" && !run) return { ...base, status: "unknown", evidence: [{ description: "No run measures this." }] };
+  if (body.mode === "dynamic" && body.scenarioId && body.scenarioId !== run!.scenario.id) {
+    return { ...base, status: "unknown", evidence: [{ description: "This check is measured by another scenario." }] };
+  }
   if (body.mode === "dynamic" && run!.result.status !== "completed") {
     return { ...base, status: run!.result.status === "truncated" ? "truncated" : "incomplete", evidence: [{ description: (run!.result.reason ?? "The run did not complete.").slice(0, 256) }] };
   }

@@ -4,7 +4,7 @@ Analysis reads the authored model. It never changes it, contacts a system or mea
 
 ## Findings
 
-Each finding names its rule and version, the items it concerns, the evidence, and one of three certainties:
+Each finding names its rule and version, a category (integrity, consistency, architecture, security, behavior or custom), the items it concerns, the evidence, and one of three certainties:
 
 | Certainty | Meaning |
 | --- | --- |

@@ -118,7 +118,9 @@ export const decisionFields={...artifactFields,kind:z.literal("decision"),body:z
 export const verificationMetrics=["component-count","relationship-count","port-count","replica-count","latency-p95","throughput","queue-max","error-rate","utilization"] as const;
 export const verificationFields={...artifactFields,kind:z.literal("verification"),body:z.strictObject({
  mode:z.enum(["static","dynamic"]),readiness:z.enum(["draft","ready"]),metric:z.enum(verificationMetrics).optional(),target:traceRefSchema.optional(),
- comparison:z.enum(comparisonKinds).optional(),threshold:quantitySchema.optional(),requirements:z.array(traceRefSchema).max(200),expectedEvidence:artifactText
+ comparison:z.enum(comparisonKinds).optional(),threshold:quantitySchema.optional(),requirements:z.array(traceRefSchema).max(200),expectedEvidence:artifactText,
+ /** The load scenario that measures a dynamic check. Without it, every load run does. */
+ scenarioId:entityIdSchema.optional()
 })};
 
 export const artifactInputSchema=z.discriminatedUnion("kind",[z.strictObject(documentationFields),z.strictObject(requirementFields),z.strictObject(contractFields),z.strictObject(eventFields),z.strictObject(dataModelFields),z.strictObject(flowFields),z.strictObject(deploymentFields),z.strictObject(decisionFields),z.strictObject(verificationFields)]);

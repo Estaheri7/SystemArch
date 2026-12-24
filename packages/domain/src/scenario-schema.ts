@@ -136,6 +136,8 @@ export function reduceScenario(document: ArchitectureDocument, command: Scenario
   const scenarios = { ...document.semantic.scenarios }, current = scenarios[command.payload.id];
   if (command.kind === "scenario.delete") {
     if (!current) return editFailure("scenario_missing", "This scenario no longer exists.");
+    const used = Object.values(document.semantic.artifacts ?? {}).filter((entry) => entry.kind === "verification" && entry.body.scenarioId === current.id);
+    if (used.length) return editFailure("scenario_in_use", `These checks use this scenario: ${used.slice(0, 5).map(({ title }) => `“${title}”`).join(", ")}. Choose another scenario for them first.`);
     delete scenarios[current.id];
   } else {
     const scenario: Scenario = { ...command.payload, version: (current?.version ?? 0) + 1 };

@@ -57,7 +57,7 @@ function runReviewCommand({ document }: Loaded, level: string): Outcome {
   const result = review(document), failing = result.findings.filter(({ severity }) => levels.indexOf(severity) >= threshold).length;
   return {
     code: failing ? 1 : 0, data: { ...result, failing },
-    lines: [...result.findings.map(({ severity, certainty, ruleName, message, suggestion }) => `${severity.toUpperCase()} (${certainty}) ${ruleName}: ${message}${suggestion ? ` ${suggestion}` : ""}`), `${result.findings.length} findings, ${failing} at or above the chosen level.`],
+    lines: [...result.findings.map(({ severity, category, certainty, ruleName, message, suggestion }) => `${severity.toUpperCase()} (${category}, ${certainty}) ${ruleName}: ${message}${suggestion ? ` ${suggestion}` : ""}`), `${result.findings.length} findings, ${failing} at or above the chosen level.`],
     ...(result.truncated && { notes: ["More findings exist than are listed."] }),
   };
 }
