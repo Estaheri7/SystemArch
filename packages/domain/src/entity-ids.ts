@@ -10,6 +10,10 @@ export function ownedEntities(document: ArchitectureDocument) {
   for (const entry of Object.values(semantic.relationshipKinds ?? {})) owned.set(entry.id, { kind: "relationship-kind", label: entry.name });
   for (const link of Object.values(semantic.traceLinks ?? {})) owned.set(link.id, { kind: "trace", label: link.customKind ?? link.kind });
   for (const rule of Object.values(semantic.reviewRules ?? {})) owned.set(rule.id, { kind: "review-rule", label: rule.name });
+  for (const scenario of Object.values(semantic.scenarios ?? {})) {
+    owned.set(scenario.id, { kind: "scenario", label: scenario.name });
+    if (scenario.kind === "load") for (const fault of scenario.faults) owned.set(fault.id, { kind: "fault", label: scenario.name });
+  }
   for (const view of Object.values(presentation.views ?? {})) owned.set(view.id, { kind: "view", label: view.name });
   return owned;
 }

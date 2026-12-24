@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { artifactInputSchema, traceLinkSchema } from "./artifact-schema.js";
 import type { Artifact, TraceRef, TraceLink, SchemaField } from "./artifact-schema.js";
+import { scenarioReferences } from "./scenario-schema.js";
 import { entityIdSchema } from "./identity.js";
 import type { ArchitectureDocument } from "./schema.js";
 import { editFailure, editSuccess } from "./edit-result.js";
@@ -122,6 +123,7 @@ export function engineeringBlockers(document:ArchitectureDocument,refs:TraceRef[
       .map(a=>"Artifact “"+a.title+"” ("+a.id+")"),
     ...Object.values(document.semantic.traceLinks??{}).filter(l=>has(l.from)||has(l.to))
       .map(l=>"Trace "+(l.customKind??l.kind)+" ("+l.id+")"),
+    ...Object.values(document.semantic.scenarios??{}).filter(s=>scenarioReferences(s).some(has)).map(s=>"Scenario “"+s.name+"” ("+s.id+")"),
   ];
 }
 export function artifactIssue(document:ArchitectureDocument,artifact:Artifact):string|undefined{

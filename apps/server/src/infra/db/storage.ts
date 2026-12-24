@@ -4,6 +4,7 @@ import Database from "better-sqlite3";
 import { catalogRepository } from "./catalog.js";
 import { migrateDatabase } from "./migrations.js";
 import { packRepository } from "./packs.js";
+import { runRepository } from "./runs.js";
 import { projectRepository } from "./projects.js";
 
 function isWithin(directory: string, parent: string) {
@@ -17,7 +18,7 @@ export async function openStorage(workspaceRoot: string, dataDirectory: string |
   }
   const workspace = await realpath(workspaceRoot);
   const requested = resolve(workspace, dataDirectory ?? ".systemarch/data");
-  const served = ["apps/web", "packages/domain/src", "packages/local-http/src", "packages/catalog/src", "packages/interchange/src", "packages/analysis/src"]
+  const served = ["apps/web", "packages/domain/src", "packages/local-http/src", "packages/catalog/src", "packages/interchange/src", "packages/analysis/src", "packages/simulation/src"]
     .map((path) => resolve(workspace, path));
   if (served.some((root) => isWithin(requested, root))) {
     throw new Error("The configured data directory is within a web source directory.");
@@ -43,7 +44,7 @@ export async function openStorage(workspaceRoot: string, dataDirectory: string |
     }
     const catalog = catalogRepository(db);
     const repository = projectRepository(db, catalog.resolve);
-    return { version, directory, repository, catalog, packs: packRepository(db, catalog), close: () => db.close() };
+    return { version, directory, repository, catalog, packs: packRepository(db, catalog), runs: runRepository(db), close: () => db.close() };
   } catch (error) {
     db.close();
     throw error;

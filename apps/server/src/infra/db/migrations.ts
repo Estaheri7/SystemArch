@@ -118,6 +118,27 @@ const migrations = [
       bytes BLOB NOT NULL
     ) STRICT;
   `,
+  `
+    CREATE TABLE simulation_runs (
+      id TEXT PRIMARY KEY NOT NULL,
+      project_id TEXT NOT NULL REFERENCES projects(id),
+      group_id TEXT NOT NULL,
+      position INTEGER NOT NULL CHECK (position >= 0),
+      revision_id TEXT NOT NULL REFERENCES revisions(id),
+      scenario_json TEXT NOT NULL CHECK (json_valid(scenario_json)),
+      label TEXT NOT NULL,
+      input_hash TEXT NOT NULL CHECK (length(input_hash) = 64),
+      status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'completed', 'truncated', 'incomplete', 'failed', 'canceled', 'interrupted')),
+      message TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      finished_at TEXT,
+      result_json TEXT CHECK (result_json IS NULL OR json_valid(result_json)),
+      result_hash TEXT CHECK (result_hash IS NULL OR length(result_hash) = 64),
+      checks_json TEXT NOT NULL CHECK (json_valid(checks_json)),
+      trace BLOB
+    ) STRICT;
+    CREATE INDEX simulation_runs_by_project ON simulation_runs(project_id, created_at);
+  `,
 ];
 
 function checkDatabase(db: Database.Database) {

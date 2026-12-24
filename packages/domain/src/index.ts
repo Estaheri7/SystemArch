@@ -68,3 +68,7 @@ export { blueprintParameterSchema, blueprintSchema, blueprintSelectionSchema, ca
 export type { Blueprint, BlueprintSelection, InstantiateOptions } from "./blueprints.js";
 export { findingSeverities, reviewRuleSchema, ruleLimits } from "./review-schema.js";
 export type { ReviewRule, ReviewSetting, RuleCondition, RuleSelector } from "./review-schema.js";
+export { compareValues, isQuantity } from "./quantities.js";
+export type { Quantity } from "./quantities.js";
+export { profileKinds, scenarioIssue, scenarioLimits, scenarioSchema, stepOutcomes } from "./scenario-schema.js";
+export type { BehaviorScenario, CallPolicy, Duration, Fault, LoadScenario, Profile, Scenario, ScenarioInput, ServiceTime } from "./scenario-schema.js";

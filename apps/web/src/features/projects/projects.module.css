@@ -909,3 +909,11 @@
 .diagramNode[data-mark=info] { outline:3px solid #93c5fd; }
 .diagramNode[data-mark=focus] { outline:3px solid #5eead4; }
 .ruleCondition { display:grid; gap:8px; padding:10px; border:1px solid #3b414b; border-radius:8px; }
+
+/* Simulation */
+.replayGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:10px; margin:12px 0; }
+.replayCard { padding:12px; border:1px solid var(--wb-line); border-radius:7px; background:var(--sa-panel); }
+.replayCard[data-state=down] { border-color:#fca5a5; }
+.replayCard[data-state=slow] { border-color:#fbbf77; }
+.replayCard meter { width:100%; }
+.replayLog { max-height:320px; overflow:auto; font-size:.76rem; }

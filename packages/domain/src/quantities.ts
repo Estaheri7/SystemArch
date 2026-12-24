@@ -1,10 +1,11 @@
-import type { PropertyValue } from "@systemarch/domain";
+import type { z } from "zod";
+import type { PropertyValue, quantitySchema } from "./definitions.js";
 
 const scales: Record<string, [dimension: string, factor: number]> = {
   ms: ["time", 1], s: ["time", 1_000], bytes: ["size", 1], MiB: ["size", 1_048_576], GiB: ["size", 1_073_741_824],
   "requests/s": ["request rate", 1], "messages/s": ["message rate", 1], "MiB/s": ["data rate", 1], count: ["count", 1], percent: ["percent", 1], cores: ["cores", 1],
 };
-export interface Quantity { value: number; unit: string }
+export type Quantity = z.infer<typeof quantitySchema>;
 export const isQuantity = (value: unknown): value is Quantity => typeof value === "object" && value !== null && "unit" in value && "value" in value;
 
 /** Undefined when the values cannot be compared, for example time with size. */

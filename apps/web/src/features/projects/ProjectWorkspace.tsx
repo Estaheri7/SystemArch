@@ -12,17 +12,19 @@ import { AnalysisPanel } from "../analysis/AnalysisPanel.js";
 import type { CanvasOverlay } from "./canvas-overlay.js";
 import { FilesPanel } from "../exchange/FilesPanel.js";
 import { LibraryPanel } from "../exchange/LibraryPanel.js";
+import { SimulationPanel } from "../simulation/SimulationPanel.js";
 import { HistoryPanel } from "../history/HistoryPanel.js";
 import styles from "./projects.module.css";
 
-type WorkspaceTool = "analysis" | "history" | "library" | "files";
+type WorkspaceTool = "analysis" | "simulation" | "history" | "library" | "files";
 const tools: { id: WorkspaceTool; label: string; icon: UiIconName }[] = [
   { id: "analysis", label: "Analyze", icon: "search" },
+  { id: "simulation", label: "Simulate", icon: "chart" },
   { id: "history", label: "History", icon: "branch" },
   { id: "library", label: "Library", icon: "box" },
   { id: "files", label: "Files", icon: "file" },
 ];
-const toolPanels = { analysis: AnalysisPanel, history: HistoryPanel, library: LibraryPanel, files: FilesPanel };
+const toolPanels = { analysis: AnalysisPanel, simulation: SimulationPanel, history: HistoryPanel, library: LibraryPanel, files: FilesPanel };
 type OpenProject = Awaited<ReturnType<typeof openProject>>;
 
 export function ProjectWorkspace({ id }: { id: string }) {

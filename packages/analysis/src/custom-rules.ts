@@ -1,8 +1,8 @@
+import { compareValues } from "@systemarch/domain";
 import type { Component, ReviewRule, RuleCondition, RuleSelector, TraceRef } from "@systemarch/domain";
 import type { ReviewContext } from "./context.js";
 import { traverse } from "./graph.js";
 import type { PathStep } from "./graph.js";
-import { compareValues } from "./quantities.js";
 import type { Observation } from "./rules.js";
 
 type Outcome = boolean | "unknown";

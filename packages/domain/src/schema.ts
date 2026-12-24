@@ -3,6 +3,7 @@ import { z } from "zod";
 import { entityIdSchema, definitionRefSchema, entityRefSchema } from "./identity.js";
 import { interfaceSchema, relationshipSchema, vocabularySchema } from "./link-schema.js";
 import { pinSchema, propertyValuesSchema } from "./definitions.js";
+import { scenarioLimits, scenarioSchema } from "./scenario-schema.js";
 import { reviewRuleIdSchema, reviewRuleSchema, reviewSettingSchema } from "./review-schema.js";
 import { artifactSchema, traceLinkSchema } from "./artifact-schema.js";
 
@@ -92,6 +93,7 @@ export const documentSchema = z.strictObject({
     traceLinks: entityMap(traceLinkSchema,10000).optional(),
     reviewSettings: z.record(reviewRuleIdSchema, reviewSettingSchema).refine((map) => Object.keys(map).length <= 200, "Too many review settings.").optional(),
     reviewRules: entityMap(reviewRuleSchema, 200).optional(),
+    scenarios: entityMap(scenarioSchema, scenarioLimits.scenarios).optional(),
   }).readonly(),
   presentation: z.strictObject({ views: entityMap(viewSchema, maxViews).optional(), engineeringLayouts:entityMap(entityMap(pointSchema,2000),5000).optional() }).readonly(),
 }).readonly();
