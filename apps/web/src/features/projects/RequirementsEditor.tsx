@@ -1,5 +1,7 @@
 import { comparisonKinds, quantityUnits, requirementCoverage, engineeringBlockers, traceRefLabel, sameTraceRef } from "@systemarch/domain";
 import type { ArchitectureDocument,ArtifactInput,TraceRef } from "@systemarch/domain";
+import { coverageLabels } from "../simulation/coverage.js";
+import type { useCoverage } from "../simulation/coverage.js";
 import styles from "./projects.module.css";
 type Requirement=Extract<ArtifactInput,{kind:"requirement"}>;
 export function RequirementEditor({draft,change,disabled,document}:{draft:Requirement;change:(next:ArtifactInput)=>void;disabled:boolean;document:ArchitectureDocument}){
@@ -30,11 +32,11 @@ export function RequirementEditor({draft,change,disabled,document}:{draft:Requir
     <p>Use implements, satisfies or verifies trace links to mark design coverage. Coverage does not establish verification.</p>
   </div>;
 }
-export function RequirementCoverage({document,navigate}:{document:ArchitectureDocument;navigate:(ref:TraceRef)=>void}){
+export function RequirementCoverage({document,coverage:{states,problem},navigate}:{document:ArchitectureDocument;coverage:ReturnType<typeof useCoverage>;navigate:(ref:TraceRef)=>void}){
   const requirements=Object.values(document.semantic.artifacts??{}).filter(a=>a.kind==="requirement");
-  return <div className={styles.engineeringDetail}><h2>Requirement coverage</h2><p>Coverage shows links in the design, not proof. Run a load scenario to evaluate the checks; each run keeps its results.</p>
+  return <div className={styles.engineeringDetail}><h2>Requirement coverage</h2><p>Covered means that the design links to the requirement. Verified means that passing checks for the current model reach the requirement or every criterion. A result from an older model is out of date.</p>{problem&&<p role="alert">Saved runs could not be read, so results from runs are missing. {problem}</p>}
     {!requirements.length?<p>Create a requirement to see coverage.</p>:<table className={styles.engineeringTable}><thead><tr><th>Requirement</th><th>Priority</th><th>Coverage</th><th>Criteria</th><th>Linked design / evidence</th></tr></thead><tbody>
-      {requirements.map(a=>{const coverage=requirementCoverage(document,a);return <tr key={a.id}><td><button type="button" onClick={()=>navigate({kind:"artifact",id:a.id})}>{a.title}</button></td><td>{a.body.priority}</td><td data-status={coverage.status}>{coverage.status}</td><td>{coverage.total-coverage.incomplete}/{coverage.total} complete</td><td>{Object.values(document.semantic.artifacts??{}).flatMap(v=>v.kind==="verification"&&v.body.requirements.some(r=>r.kind==="artifact"&&r.id===a.id||r.kind==="criterion"&&a.body.criteria.some(c=>c.id===r.id))?[<button key={v.id} type="button" onClick={()=>navigate({kind:"artifact",id:v.id})}>{v.title}</button>]:[])}{coverage.links.map(l=>{const refs=[{kind:"artifact" as const,id:a.id},...a.body.criteria.map(c=>({kind:"criterion" as const,id:c.id}))];const other=refs.some(r=>sameTraceRef(r,l.from))?l.to:l.from;return <button key={l.id} type="button" onClick={()=>navigate(other)}>{traceRefLabel(document,other)}</button>;})}</td></tr>;})}
+      {requirements.map(a=>{const coverage=requirementCoverage(document,a);return <tr key={a.id}><td><button type="button" onClick={()=>navigate({kind:"artifact",id:a.id})}>{a.title}</button></td><td>{a.body.priority}</td><td data-status={states?.get(a.id)}>{states?coverageLabels[states.get(a.id)??"missing"]:"Loading…"}</td><td>{coverage.total-coverage.incomplete}/{coverage.total} complete</td><td>{Object.values(document.semantic.artifacts??{}).flatMap(v=>v.kind==="verification"&&v.body.requirements.some(r=>r.kind==="artifact"&&r.id===a.id||r.kind==="criterion"&&a.body.criteria.some(c=>c.id===r.id))?[<button key={v.id} type="button" onClick={()=>navigate({kind:"artifact",id:v.id})}>{v.title}</button>]:[])}{coverage.links.map(l=>{const refs=[{kind:"artifact" as const,id:a.id},...a.body.criteria.map(c=>({kind:"criterion" as const,id:c.id}))];const other=refs.some(r=>sameTraceRef(r,l.from))?l.to:l.from;return <button key={l.id} type="button" onClick={()=>navigate(other)}>{traceRefLabel(document,other)}</button>;})}</td></tr>;})}
     </tbody></table>}
   </div>;
 }

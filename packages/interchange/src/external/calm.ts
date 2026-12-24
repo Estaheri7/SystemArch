@@ -88,7 +88,10 @@ export function importCalm(source: string, { newId, options, resolve, document }
       };
       structure.components.push(component);
       report.map(path, "Component", name, componentId);
-      if (node.description.trim()) {
+      if (node.description.trim() && node.description.length <= 4_096) {
+        structure.components[structure.components.length - 1] = { ...component, description: node.description.trim() };
+        report.map(`${path}/description`, "Component description", name, componentId);
+      } else if (node.description.trim()) {
         const id = newId(), documentTitle = `${name.slice(0, 240)} description`;
         artifacts.push({ ...artifactBase(id, documentTitle, "", `CALM ${calmVersion}`), ownerRef: { kind: "component", id: componentId }, kind: "documentation", body: { markdown: longText(report, `${path}/description`, node.description) } });
         report.map(`${path}/description`, "Documentation", documentTitle, id);
@@ -168,21 +171,22 @@ export function exportCalm(document: ArchitectureDocument, scopeId: string): Exp
     const definition = semantic.definitions?.find(({ definition: { id, version } }) => id === component.definitionRef.definitionId && version === component.definitionRef.version)?.definition;
     const written = documents.filter((artifact) => artifact.ownerRef?.kind === "component" && artifact.ownerRef.id === component.id);
     const type = typeByDefinition[component.definitionRef.definitionId] ?? typeByCategory[definition?.category ?? ""] ?? "service";
-    if (!written.length) report.info(component.name, "Description", "No documentation describes this component.", "The description of its type is used.");
-    if (written.length > 1) report.warn(component.name, "Documentation", "CALM nodes have one description.", "Only the first document is included.");
+    if (!component.description && !written.length) report.info(component.name, "Description", "Nothing describes this component.", "The description of its type is used.");
+    if (written.length > (component.description ? 0 : 1)) report.warn(component.name, "Documentation", "CALM nodes have one description.", component.description ? "Only the component's own description is included." : "Only the first document is included.");
     if (!typeByDefinition[component.definitionRef.definitionId]) report.info(component.name, `Type ${definition?.name ?? component.definitionRef.definitionId}`, "CALM has no such node type.", `Written as ${type}.`);
     if (Object.keys(component.values ?? {}).length) report.warn(component.name, "Property values", "They are not part of the CALM node model.");
     if (component.tags?.length) report.warn(component.name, "Tags", "They are not part of the CALM node model.");
     const ports = byName(Object.values(semantic.interfaces ?? {}).filter((port) => port.ownerComponentId === component.id));
     if (ports.some((port) => port.mapping || port.contractId)) report.warn(component.name, "Port mapping and contracts", "They have no matching CALM field.");
     return {
-      "unique-id": component.id, "node-type": type, name: component.name, description: (written[0]?.kind === "documentation" && written[0].body.markdown) || definition?.description || component.name,
+      "unique-id": component.id, "node-type": type, name: component.name, description: component.description || (written[0]?.kind === "documentation" && written[0].body.markdown) || definition?.description || component.name,
       ...(ports.length && { interfaces: ports.map(({ id, name, direction, interaction, protocol }) => ({ "unique-id": id, name, direction, ...(interaction && { interaction }), ...(protocol && { protocol }) })) }),
     };
   });
   const relationships: object[] = byName(Object.values(semantic.relationships ?? {}).filter(({ source, target }) => included.has(source.componentId) && included.has(target.componentId))).map((edge) => {
     const vocabulary = edge.vocabularyId && semantic.relationshipKinds?.[edge.vocabularyId];
     if (edge.contractId) report.warn(edge.label || edge.id, "Relationship contract", "It has no matching CALM field.");
+    if (edge.properties) report.warn(edge.label || edge.id, "Relationship properties", "They are not part of the CALM relationship model.");
     if (vocabulary) report.warn(edge.label || edge.id, `Relationship kind ${vocabulary.name}`, "Custom kinds are not part of CALM.", "Only the name is kept as metadata.");
     const end = ({ componentId, interfaceId }: Relationship["source"]) => ({ node: componentId, ...(interfaceId && { interfaces: [interfaceId] }) });
     const deployed = edge.kind === "deploys-on" && !edge.source.interfaceId && !edge.target.interfaceId;

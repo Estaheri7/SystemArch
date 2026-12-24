@@ -53,9 +53,10 @@ export function buildReport(document: ArchitectureDocument, project: { name: str
     }
     blocks.push({ kind: "mermaid", text: scopeMermaid(document, scope.id, report) });
     table(["Component", "Type", "Tags", "ID"], components.map((component) => [component.name, definitionOf(document, component)?.name ?? component.definitionRef.definitionId, (component.tags ?? []).join(", "), component.id]));
+    for (const component of components) if (component.description) paragraph(`${component.name}: ${component.description}`);
     const ids = new Set(components.map(({ id }) => id));
-    table(["From", "To", "Kind", "Label", "ID"], Object.values(semantic.relationships ?? {}).filter((edge) => ids.has(edge.source.componentId)).sort((a, b) => a.id < b.id ? -1 : 1)
-      .map((edge) => [label(edge.source.componentId), label(edge.target.componentId), relationshipName(document, edge), edge.label, edge.id]));
+    table(["From", "To", "Kind", "Label", "Properties", "ID"], Object.values(semantic.relationships ?? {}).filter((edge) => ids.has(edge.source.componentId)).sort((a, b) => a.id < b.id ? -1 : 1)
+      .map((edge) => [label(edge.source.componentId), label(edge.target.componentId), relationshipName(document, edge), edge.label, Object.entries(edge.properties ?? {}).map(([name, value]) => `${name}: ${value}`).join("; "), edge.id]));
   }
 
   /** Named layouts follow the main diagram of the same artifact. */

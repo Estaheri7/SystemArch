@@ -8,13 +8,14 @@ import { EventContractEditor } from "./EventContractEditor.js";
 import { ContractEditor } from "./ContractsEditor.js";
 import { RequirementEditor } from "./RequirementsEditor.js";
 import { RequirementCoverage } from "./RequirementsEditor.js";
-import { artifactInputSchema, artifactStatuses, artifactChildren,artifactReferenceEdges, isArchitectureRef, parentArtifact, requirementCoverage, relatedTraces, sameTraceRef, traceKinds, traceRefs, traceRefLabel } from "@systemarch/domain";
+import { artifactInputSchema, artifactStatuses, artifactChildren,artifactReferenceEdges, isArchitectureRef, parentArtifact, relatedTraces, sameTraceRef, traceKinds, traceRefs, traceRefLabel } from "@systemarch/domain";
 import type { ArchitectureDocument, Artifact, ArtifactInput, TraceRef, TraceLink } from "@systemarch/domain";
 import { DocumentationEditor,GeneratedDocumentation } from "./DocumentationEditor.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { RemovalDialog } from "./RemovalDialog.js";
 import type { useBranchCommands } from "./useBranchCommands.js";
 import styles from "./projects.module.css";
+import { coverageLabels, useCoverage } from "../simulation/coverage.js";
 import { mayDiscardDraft, useUnsavedDraft } from "./unsaved-draft.js";
 
 type Commands=ReturnType<typeof useBranchCommands>;
@@ -93,19 +94,6 @@ export function newArtifact(kind:ArtifactInput["kind"],ownerRef?:TraceRef):Artif
 }
 function inputOf(artifact:Artifact):ArtifactInput{
   const {createdAt:_created,updatedAt:_updated,...input}=artifact;return input;
-}
-/** Safe text-only Markdown preview: no HTML injection, remote images or network fetch. */
-export function MarkdownPreview({text}:{text:string}){
-  let code=false;
-  return <div className={styles.markdownPreview}>{text.split("\n").map((line,i)=>{
-    if(/^```/.test(line)){code=!code;return null;}
-    if(code)return <pre key={i}>{line||" "}</pre>;
-    const heading=/^(#{1,6})\s+(.+)$/.exec(line);
-    if(heading)return <strong key={i} className={styles.markdownHeading}>{heading[2]}</strong>;
-    const bullet=/^\s*[-*+]\s+(.+)$/.exec(line);
-    if(bullet)return <div key={i}>• {bullet[1]}</div>;
-    return <div key={i}>{line||"\u00a0"}</div>;
-  })}</div>;
 }
 export function ArtifactBodyEditor({draft,change,disabled,document,projectId}:{draft:ArtifactInput;change:(next:ArtifactInput)=>void;disabled:boolean;document:ArchitectureDocument;projectId:string}){
   if(draft.kind==="requirement")return <RequirementEditor draft={draft} change={change} disabled={disabled} document={document}/>;
@@ -259,6 +247,7 @@ export function EngineeringWorkspace({commands,blocked,mode,setMode,focus,scopeI
   const [expanded,setExpanded]=useState(false);
   const artifact=document.semantic.artifacts?.[selected];
   const all=Object.values(document.semantic.artifacts??{});
+  const coverage=useCoverage(commands.projectId,document);
   const relevant=all.filter(a=>!isKind(page)||a.kind===page);
   const filtered=relevant.filter(a=>(!status||a.status===status)&&(!scope||scopeOf(document,a.ownerRef)===scope)&&
     (!owner||(owner==="unowned"?!a.ownerRef:a.ownerRef&&keyOf(a.ownerRef)===owner))&&[a.id,a.title,a.description,...a.tags].join(" ").toLowerCase().includes(query.toLowerCase())).sort((a,b)=>a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
@@ -305,7 +294,7 @@ export function EngineeringWorkspace({commands,blocked,mode,setMode,focus,scopeI
           </div>
           {mode==="explore"&&<p className={styles.railNote}>Read-only workspace. Switch to Build to edit artifacts.</p>}
         </header>
-        {report?<div className={styles.engineeringReport}>{page==="matrix"?<TraceMatrix document={document} navigate={go}/>:page==="generated"?<GeneratedDocumentation document={document} workingVersion={commands.working.workingVersion}/>:<RequirementCoverage document={document} navigate={go}/>}</div>:
+        {report?<div className={styles.engineeringReport}>{page==="matrix"?<TraceMatrix document={document} navigate={go}/>:page==="generated"?<GeneratedDocumentation document={document} workingVersion={commands.working.workingVersion}/>:<RequirementCoverage document={document} coverage={coverage} navigate={go}/>}</div>:
         <div className={styles.engineeringMasterDetail} data-editing={editing} data-expanded={expanded&&editing}>
           <section className={styles.engineeringMaster} aria-label="Artifacts list">
             <div className={styles.artifactToolbar}>
@@ -323,12 +312,12 @@ export function EngineeringWorkspace({commands,blocked,mode,setMode,focus,scopeI
             <div className={styles.artifactTableFrame}>
               <table className={styles.artifactTable}><thead><tr><th>ID</th><th>{page==="requirement"?"Requirement":"Artifact"}</th>{page==="requirement"?<th>Priority</th>:<th>Kind</th>}<th>Status</th>{page==="requirement"&&<th>Coverage</th>}</tr></thead>
                 <tbody>{filtered.map(a=>{
-                  const c=a.kind==="requirement"?requirementCoverage(document,a):undefined;
+                  const c=coverage.states?.get(a.id);
                   return <tr key={a.id} data-selected={selected===a.id&&!draft} onClick={()=>open(a.id)}>
                     <td><code title={a.id}>{a.id.slice(0,8)}</code></td><td><button className={styles.artifactTitleButton} type="button" aria-pressed={selected===a.id&&!draft} onClick={e=>{e.stopPropagation();open(a.id);}}>{a.title}</button></td>
                     <td>{page==="requirement"&&a.kind==="requirement"?<span className={styles.artifactPriority} data-priority={a.body.priority}>{a.body.priority}</span>:singular[a.kind]}</td>
                     <td><span className={styles.artifactStatus} data-status={a.status}>{a.status}</span></td>
-                    {page==="requirement"&&<td><span className={styles.coverageState} data-covered={c?.status==="covered"}><UiIcon name="link" size={14}/>{c?.status==="covered"?"Covered":"Missing"}</span></td>}
+                    {page==="requirement"&&<td><span className={styles.coverageState} data-state={c}><UiIcon name={c==="verified"?"check":"link"} size={14}/>{c?coverageLabels[c]:"Loading…"}</span></td>}
                   </tr>;
                 })}</tbody>
               </table>

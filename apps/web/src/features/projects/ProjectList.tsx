@@ -15,7 +15,7 @@ type ListState =
 export function ProjectList() {
   const [state, setState] = useState<ListState>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const [name, setName] = useState("");
+  const [name, setName] = useState(""), [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -35,7 +35,7 @@ export function ProjectList() {
     setBusy(true);
     setError("");
     try {
-      const project = await createProject(name);
+      const project = await createProject(name, description);
       window.location.assign(projectPage(project.id));
     } catch (cause) {
       setError(errorMessage(cause));
@@ -95,6 +95,10 @@ export function ProjectList() {
               Project name
               <input value={name} onChange={(event) => setName(event.target.value)} required maxLength={256} />
             </label>
+            <label>
+              Description (optional)
+              <textarea rows={2} value={description} onChange={(event) => setDescription(event.target.value)} maxLength={4096} />
+            </label>
             <button type="submit" disabled={busy || !name.trim()}>Create project</button>
           </form>
           <label className={styles.checkbox}>
@@ -108,7 +112,7 @@ export function ProjectList() {
                 <li key={project.id}>
                   <a className={styles.projectTile} href={projectPage(project.id)}>
                     <span className={styles.projectTileMark} aria-hidden="true">◈</span>
-                    <span><strong>{project.name}</strong><small>{project.archived?"Archived project":"Open workspace"}</small></span>
+                    <span><strong>{project.name}</strong>{project.description&&<small className={styles.projectSummary}>{project.description}</small>}<small>{project.archived?"Archived project":"Open workspace"}</small></span>
                     <span aria-hidden="true">→</span>
                   </a>
                 </li>

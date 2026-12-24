@@ -12,7 +12,7 @@ import {
   portDeletePreviewInput,
   scopeDeletePreviewInput,
   projectsPath,
-  renameProjectSchema,
+  updateProjectSchema,
 } from "@systemarch/local-http";
 import type { FastifyInstance } from "fastify";
 import { ProjectProblem } from "../../infra/db/project-problem.js";
@@ -87,8 +87,8 @@ export function registerProjects(app: FastifyInstance, storage: Storage | undefi
     routes.get(one, async (request) => store().get(parse(projectParamsSchema, request.params).pid));
     routes.patch(one, async (request) => {
       const { pid } = parse(projectParamsSchema, request.params);
-      const input = parse(renameProjectSchema, request.body);
-      return store().change(pid, input.expectedMetaVersion, { name: input.name });
+      const input = parse(updateProjectSchema, request.body);
+      return store().change(pid, input.expectedMetaVersion, { name: input.name, ...(input.description !== undefined && { description: input.description }) });
     });
     routes.post(`${one}/duplicate`, async (request, reply) => {
       const { pid } = parse(projectParamsSchema, request.params);

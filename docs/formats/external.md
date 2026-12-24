@@ -48,7 +48,7 @@ Reads and writes the FINOS Common Architecture Language Model, release 1.4 (`htt
 | CALM | SystemArch |
 | --- | --- |
 | Node | Component; you can choose its type, match an existing one or leave it out |
-| Node description | Documentation owned by the component |
+| Node description | Component description, or documentation owned by the component if it is longer than 4,096 characters |
 | Interface | Port |
 | `connects`, `interacts` | Relationship of kind calls |
 | `deployed-in` | Relationship of kind deploys on |

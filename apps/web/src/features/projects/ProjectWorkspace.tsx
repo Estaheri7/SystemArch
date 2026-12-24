@@ -5,7 +5,7 @@ import { mayDiscardDraft } from "./unsaved-draft.js";
 import type { Project } from "@systemarch/local-http";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { archiveProject, duplicateProject, errorMessage, openProject, projectPage, readProject, renameProject } from "./api.js";
+import { archiveProject, duplicateProject, errorMessage, openProject, projectPage, readProject, updateProject } from "./api.js";
 import { StructuralEditor } from "./StructuralEditor.js";
 import { ScopeEditor } from "./ScopeEditor.js";
 import { useBranchCommands } from "./useBranchCommands.js";
@@ -72,7 +72,7 @@ export function ProjectWorkspace({ id }: { id: string }) {
 
 function ProjectDetails({ opened }: { opened: OpenProject }) {
   const [project, setProject] = useState(opened.project);
-  const [name, setName] = useState(project.name);
+  const [name, setName] = useState(project.name), [description, setDescription] = useState(project.description);
   const [copyName, setCopyName] = useState(project.name.length <= 249 ? `${project.name} (copy)` : "");
   const [busy, setBusy] = useState(false);
   const [drawer,setDrawer]=useState<"settings"|"model">();
@@ -106,6 +106,7 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
     }
   }
 
+  const edited = !!name.trim() && (name.trim() !== project.name || description !== project.description);
   const { branch, revision } = opened;
   const [chosenMode,setMode]=useState<"build"|"explore">("build");
   // A saved revision is immutable, so its workspace always stays read-only.
@@ -153,14 +154,18 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
         <h2 id="project-actions">Project settings</h2>
         <form className={styles.form} onSubmit={(event) => {
           event.preventDefault();
-          if (!name.trim() || name.trim() === project.name) return;
-          void change(() => renameProject(project.id, project.metaVersion, name), "Project renamed.");
+          if (!edited) return;
+          void change(() => updateProject(project.id, project.metaVersion, name, description), "Project details saved.");
         }}>
           <label>
             Project name
             <input value={name} maxLength={256} required onChange={(event) => setName(event.target.value)} />
           </label>
-          <button type="submit" disabled={busy || !name.trim() || name.trim() === project.name}>Rename</button>
+          <label>
+            Description
+            <textarea rows={3} value={description} maxLength={65536} onChange={(event) => setDescription(event.target.value)} />
+          </label>
+          <button type="submit" disabled={busy || !edited}>Save details</button>
         </form>
         <form className={styles.form} onSubmit={copy}>
           <label>
@@ -181,6 +186,7 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
           void change(async () => {
             const refreshed = await readProject(project.id);
             setName(refreshed.name);
+            setDescription(refreshed.description);
             return refreshed;
           }, "Project settings reloaded.");
         }}>Reload project settings</button>}

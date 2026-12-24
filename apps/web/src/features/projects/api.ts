@@ -118,13 +118,13 @@ export function readProject(id: string) {
   return request(projectPath(id), projectSchema);
 }
 
-export function createProject(name: string) {
-  return request(projectsPath, projectSchema, undefined, { method: "POST", body: { name } });
+export function createProject(name: string, description: string) {
+  return request(projectsPath, projectSchema, undefined, { method: "POST", body: { name, description } });
 }
 
-export function renameProject(id: string, expectedMetaVersion: number, name: string) {
+export function updateProject(id: string, expectedMetaVersion: number, name: string, description: string) {
   return request(projectPath(id), projectSchema, undefined, {
-    method: "PATCH", body: { expectedMetaVersion, name },
+    method: "PATCH", body: { expectedMetaVersion, name, description },
   });
 }
 

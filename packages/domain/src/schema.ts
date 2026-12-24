@@ -35,12 +35,14 @@ const tagSchema=z.string().trim().min(1).max(64);
 export const tagsSchema=z.array(tagSchema).max(32).refine(tags=>new Set(tags).size===tags.length,"Tags must be unique.");
 export const memberIdsSchema=z.array(entityIdSchema).max(maxComponents).refine(ids=>new Set(ids).size===ids.length,"Group members must be unique.");
 const groupSchema=z.strictObject({id:entityIdSchema,scopeId:entityIdSchema,name:nameSchema,memberIds:memberIdsSchema});
+export const componentDescriptionSchema = z.string().max(4_096);
 export const componentSchema = z.strictObject({
   id: entityIdSchema,
   scopeId: entityIdSchema,
   definitionRef: definitionRefSchema,
   name: nameSchema,
   values: propertyValuesSchema.optional(),
+  description: componentDescriptionSchema.optional(),
   tags: tagsSchema.optional(),
 }).readonly();
 

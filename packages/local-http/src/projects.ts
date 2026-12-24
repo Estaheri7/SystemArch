@@ -28,8 +28,8 @@ export const createProjectSchema = z.strictObject({
   description: description.optional(),
 });
 export const metadataVersionSchema = z.strictObject({ expectedMetaVersion: version });
-export const renameProjectSchema = metadataVersionSchema.extend({ name: projectName });
-export const duplicateProjectSchema = renameProjectSchema;
+export const updateProjectSchema = metadataVersionSchema.extend({ name: projectName, description: description.optional() });
+export const duplicateProjectSchema = metadataVersionSchema.extend({ name: projectName });
 
 export const projectParamsSchema = z.strictObject({ pid: entityIdSchema });
 export const branchParamsSchema = projectParamsSchema.extend({ bid: entityIdSchema });

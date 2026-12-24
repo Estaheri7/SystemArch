@@ -92,7 +92,7 @@ export function projectRepository(db: Database.Database, resolve: Parameters<typ
 
   const create = db.transaction((name: string, description: string) =>
     insert(name, description, createEmptyDocument(randomUUID())));
-  const change = db.transaction((id: string, version: number, changes: Partial<Pick<ProjectMetadata, "name" | "archived">>) => {
+  const change = db.transaction((id: string, version: number, changes: Partial<Pick<ProjectMetadata, "name" | "description" | "archived">>) => {
     const { id: projectId, metaVersion, ...metadata } = expectVersion(id, version);
     const updated = projectMetadataSchema.parse({ ...metadata, ...changes, updatedAt: new Date().toISOString() });
     updateProject.run(canonicalJson(updated), projectId, metaVersion);

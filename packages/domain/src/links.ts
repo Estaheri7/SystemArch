@@ -136,7 +136,9 @@ export function reduceLink(document: ArchitectureDocument, command: LinkCommand)
       const issue = relationshipIssue(semantic, command.payload);
       if (issue) return fail("invalid_endpoint", issue);
       const previous=relationships[id];
-      return success({ relationships: { ...relationships, [id]: {...command.payload,...(previous?.contractId&&{contractId:previous.contractId})} } },
+      // An edit without properties keeps the saved ones; an empty map clears them.
+      const {properties=previous?.properties,...fields}=command.payload;
+      return success({ relationships: { ...relationships, [id]: {...fields,...(properties&&Object.keys(properties).length&&{properties}),...(previous?.contractId&&{contractId:previous.contractId})} } },
         creating ? "Add relationship" : "Update relationship",
         creating ? document.presentation : removeChangedRoute(document, relationships[id], command.payload));
     }

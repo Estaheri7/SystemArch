@@ -8,12 +8,12 @@ import { UpgradeEditor } from "./UpgradeEditor.js";
 import { Background, BackgroundVariant, BaseEdge, Handle, MarkerType, MiniMap, NodeChangeset, Position, ReactFlow, useNodesState, ViewportPortal } from "@xyflow/react";
 import type { Edge, EdgeProps, Node, XYPosition, NodeProps, ReactFlowInstance, OnNodesChange } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { completeViewLayout, nextStructuralPosition, parentArtifact, resolveTraceRef, propertyMatches, scopePath } from "@systemarch/domain";
-import type { RemovalTarget, ArchitectureDocument, Component, Definition, Property, PropertyValue, PropertyValues, Relationship, Route, StructuralView, View } from "@systemarch/domain";
+import { completeViewLayout, nextStructuralPosition, parentArtifact, resolveTraceRef, scopePath } from "@systemarch/domain";
+import type { RemovalTarget, ArchitectureDocument, Component, Definition, PropertyValues, Relationship, Route, StructuralView, View } from "@systemarch/domain";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { edgeOfBox, middle, routePoints } from "@systemarch/interchange/render";
-import { formatValue, parseValue } from "./property-values.js";
+import { PropertyFields, readValues, valueText } from "./PropertyFields.js";
 import type { VisualEntry } from "@systemarch/local-http";
 import { iconUrl, useVisuals, visualKey } from "../exchange/visuals.js";
 import type { CanvasOverlay } from "./canvas-overlay.js";
@@ -248,7 +248,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
         </div>
         <div className={styles.railScroll} hidden={leftCollapsed}>
           <div hidden={leftPanel!=="catalog"}>
-            <CatalogBrowser key={catalogRevision} placementMode={view?.kind==="world"} editable={build} disabled={blocked||!view} onAdd={view ? async ({definition:entry},values)=>{
+            <CatalogBrowser key={catalogRevision} document={document} placementMode={view?.kind==="world"} editable={build} disabled={blocked||!view} onAdd={view ? async ({definition:entry},values)=>{
               if(blocked)return;
               setConnection(undefined);
               if(view.kind==="world"){setPlacement({viewId:view.id,name:entry.name,category:entry.category,definitionRef:{definitionId:entry.id,version:entry.version},values});return;}
@@ -659,7 +659,7 @@ function ComponentInspector({ component, definition, view, commands, blocked, en
   component: Component; definition?: Definition; view?: View; commands: Commands; blocked: boolean;
   enter: (id: string) => void; onCatalogSaved:()=>void; portFocus?:{id:string;request:number}; openArtifact:(id:string)=>void;showConnections:()=>void; onDelete: () => void;
 }) {
-  const [draftName, setDraftName] = useState<string>();
+  const [draftName, setDraftName] = useState<string>(), [draftDescription, setDraftDescription] = useState<string>();
   const [draftValues, setDraftValues] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const properties = definition?.properties ?? [];
@@ -670,12 +670,7 @@ function ComponentInspector({ component, definition, view, commands, blocked, en
   const ports = Object.values(commands.working.state.semantic.interfaces ?? {})
     .filter((entry) => entry.ownerComponentId === component.id);
 
-  function inputValue(property: Property) {
-    const value = component.values?.[property.key];
-    const saved = property.type === "quantity" && value && typeof value === "object" && "unit" in value
-      ? String(value.value) : formatValue(value);
-    return draftValues[property.key] ?? saved;
-  }
+  const text = (key: string) => draftValues[key] ?? valueText(component.values?.[key]);
 
   return (
     <section aria-label="Component inspector">
@@ -685,45 +680,22 @@ function ComponentInspector({ component, definition, view, commands, blocked, en
       <form className={styles.scopeForm} onSubmit={async (event) => {
         event.preventDefault();
         setError("");
-        const values: PropertyValues = {};
-        for (const property of properties) {
-          try {
-            const value = parseValue(property, inputValue(property));
-            if (value === undefined && !property.required) continue;
-            if (value === undefined || !propertyMatches(property, value)) throw new Error();
-            values[property.key] = value;
-          } catch {
-            setError(`Enter a valid ${property.type} for ${property.label}.`);
-            return;
-          }
-        }
-        const result = await commands.dispatch({ kind: "component.update", payload: { id: component.id, name: name.trim(), values } });
-        if (result) { setDraftName(undefined); setDraftValues({}); }
+        const read = readValues(properties, text);
+        if (read.problem !== undefined) { setError(read.problem); return; }
+        const result = await commands.dispatch({ kind: "component.update", payload: { id: component.id, name: name.trim(), values: read.values, ...(draftDescription !== undefined && { description: draftDescription }) } });
+        if (result) { setDraftName(undefined); setDraftDescription(undefined); setDraftValues({}); }
       }}>
         <label>Name <input value={name} required maxLength={256} disabled={blocked}
           onChange={(event) => setDraftName(event.target.value)} /></label>
-        {properties.map((property) => {
-          const value = inputValue(property);
-          const change = (text: string) => setDraftValues((current) => ({ ...current, [property.key]: text }));
-          return <label key={property.key}>
-            {property.label} ({property.type === "quantity" ? property.unit : property.type})
-            {property.type === "enum" || property.type === "boolean" ?
-              <select value={value} required={property.required} disabled={blocked} onChange={(event) => change(event.target.value)}>
-                <option value="">Unknown</option>
-                {(property.type === "enum" ? property.options : ["true", "false"]).map((option) =>
-                  <option value={option} key={option}>{option}</option>)}
-              </select> :
-              <input value={value} placeholder="Unknown" required={property.required} disabled={blocked}
-                onChange={(event) => change(event.target.value)} />}
-            <small>{property.description}</small>
-          </label>;
-        })}
+        <label>Description <textarea rows={3} maxLength={4096} disabled={blocked} value={draftDescription ?? component.description ?? ""} placeholder="What this component does here"
+          onChange={(event) => setDraftDescription(event.target.value)} /></label>
+        <PropertyFields properties={properties} text={text} change={(key, next) => setDraftValues((current) => ({ ...current, [key]: next }))} document={commands.working.state} disabled={blocked} />
         {error && <p role="alert">{error}</p>}
         <div className={styles.editorActions}>
           <button type="submit" disabled={blocked || !name.trim() ||
-            (draftName === undefined && Object.keys(draftValues).length === 0)}>Apply component edit</button>
+            (draftName === undefined && draftDescription === undefined && Object.keys(draftValues).length === 0)}>Apply component edit</button>
           <button type="button" disabled={blocked} onClick={() => {
-            setDraftName(undefined); setDraftValues({}); setError("");
+            setDraftName(undefined); setDraftDescription(undefined); setDraftValues({}); setError("");
           }}>Reset fields</button>
         </div>
       </form>

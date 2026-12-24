@@ -3,7 +3,8 @@ import { planReplacement, previewUpgrade, suggestReplacement } from "@systemarch
 import type { Component, DefinitionPin, DefinitionRef, PropertyValues, ReplacementChoices } from "@systemarch/domain";
 import { useMemo, useState } from "react";
 import { errorMessage } from "./api.js";
-import { formatValue, parseValue } from "./property-values.js";
+import { PropertyFields, valueText } from "./PropertyFields.js";
+import { parseValue } from "./property-values.js";
 import { RemovalSummary } from "./RemovalDialog.js";
 import type { useBranchCommands } from "./useBranchCommands.js";
 import styles from "./projects.module.css";
@@ -49,12 +50,7 @@ export function ReplacementEditor({ component, pin, catalog, commands, blocked, 
     } })) done();
   }}>
     <p>The interior is replaced by a new copy of {definition.name} {definition.version}. Matched items keep their ID, so connections, contracts, traces, deployments and scenarios stay linked. Their names, values and layout come from the new version.</p>
-    {definition.properties.map((property) => {
-      const saved = start.values.values[property.key];
-      return <label key={property.key}>{property.label}{property.type === "quantity" ? ` (${property.unit})` : ""}
-        <input value={drafts[property.key] ?? (saved && typeof saved === "object" && "unit" in saved ? String(saved.value) : formatValue(saved))} disabled={blocked}
-          onChange={({ target }) => setDrafts({ ...drafts, [property.key]: target.value })} /></label>;
-    })}
+    <PropertyFields properties={definition.properties} text={(key) => drafts[key] ?? valueText(start.values.values[key])} change={(key, next) => setDrafts({ ...drafts, [key]: next })} document={state} disabled={blocked} />
     {suggestion.ports.length > 0 && <h4>Public ports</h4>}
     {suggestion.ports.map((port) => <label key={port.id}>{port.name}
       <select value={choices.ports[port.id] ?? ""} disabled={blocked} onChange={({ target }) => change({ ports: assign(choices.ports, port.id, target.value) })}>
