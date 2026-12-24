@@ -49,20 +49,9 @@ The server listens on `127.0.0.1` only. Other programs that run on your computer
 
 All projects are in one SQLite database in the data folder. Stop SystemArch before you copy that folder.
 
-To keep one project safe, download a full backup in **Files** in the workspace, and restore it from the project list. Full backups and exports are not encrypted. See [full backups](docs/formats/backups.md) for recovery after a failed upgrade.
+To keep one project safe, download a full backup in **Files** in the workspace, and restore it from the project list. Full backups and exports are not encrypted.
 
 SystemArch never runs Git. For version control, export the project folder and commit it yourself.
-
-## Documentation
-
-- [Built-in catalog](docs/catalog.md)
-- [Queries, review rules and change impact](docs/analysis.md)
-- [Simulation](docs/simulation.md)
-- [Command line](docs/cli.md)
-- [Project files](docs/formats/project-files.md) and [full backups](docs/formats/backups.md)
-- [Definition, visual and blueprint packs](docs/formats/packs.md)
-- [OpenAPI, AsyncAPI, DBML, SQL and CALM](docs/formats/external.md)
-- [Diagrams and reports](docs/formats/diagrams.md)
 
 ## Limits
 

@@ -39,7 +39,7 @@ export const commands = {
     flags: { format: text, id: text, output: text, force: flag, theme: text, environment: text },
     help: [
       "--format <name>         openapi, asyncapi, dbml, sql-postgres, sql-sqlite, sql-generic, calm,", `                        ${drawingFormats.join(", ")}`,
-      "--id <id>               the item to export; see docs/cli.md", "--output <file>         the file to create", "--force                 replace an existing file",
+      "--id <id>               the item to export", "--output <file>         the file to create", "--force                 replace an existing file",
       "--theme <name>          light (default) or dark", "--environment <id>      for a deployment drawing",
     ],
   },

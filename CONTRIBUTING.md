@@ -39,7 +39,7 @@ The web app uses `@systemarch/interchange/zip`, `/render` and `/pdf`. The main e
 
 ## Storage and formats
 
-Add a new migration at the end of `apps/server/src/infra/db/migrations.ts`. Never edit an existing one. A change to a file format needs an update in `docs/formats`, and older files must stay readable.
+Add a new migration at the end of `apps/server/src/infra/db/migrations.ts`. Never edit an existing one. After a change to a file format, older files must stay readable.
 
 ## Dependencies
 
