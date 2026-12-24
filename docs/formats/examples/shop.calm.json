@@ -1,0 +1,28 @@
+{
+  "$schema": "https://calm.finos.org/release/1.4/meta/calm.json",
+  "nodes": [
+    {
+      "unique-id": "shop-api",
+      "node-type": "service",
+      "name": "Shop API",
+      "description": "Takes orders.",
+      "interfaces": [{ "unique-id": "shop-http", "protocol": "https" }]
+    },
+    {
+      "unique-id": "shop-db",
+      "node-type": "database",
+      "name": "Shop database",
+      "description": "Stores orders.",
+      "metadata": { "owner": "This field is reported as not kept." }
+    }
+  ],
+  "relationships": [
+    {
+      "unique-id": "api-db",
+      "description": "Stores orders",
+      "relationship-type": {
+        "connects": { "source": { "node": "shop-api" }, "destination": { "node": "shop-db" } }
+      }
+    }
+  ]
+}

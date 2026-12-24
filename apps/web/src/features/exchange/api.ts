@@ -2,10 +2,10 @@ import { blueprintSchema } from "@systemarch/domain";
 import type { Blueprint, BlueprintSelection, InstantiateOptions } from "@systemarch/domain";
 import { writeZip } from "@systemarch/interchange/zip";
 import {
-  archiveMime, blueprintDetailsSchema, branchStateSchema, importPath, importPreviewPath, importPreviewSchema, importResultSchema, omittedSchema,
+  archiveMime, blueprintDetailsSchema, branchStateSchema, importPath, importPreviewPath, importPreviewSchema, importResultSchema, interopFileSchema, interopPreviewSchema, omittedSchema,
   packListSchema, packPath, packPreviewSchema, packSchema, packsPath, projectSchema, visualListSchema, visualsPath,
 } from "@systemarch/local-http";
-import type { BuildPack } from "@systemarch/local-http";
+import type { BuildPack, InteropExportFormat, InteropImport } from "@systemarch/local-http";
 import { branchPath, request } from "../projects/api.js";
 
 const post = (body: object | Blob) => ({ method: "POST" as const, body });
@@ -50,4 +50,19 @@ export async function folderArchive(files: FileList): Promise<Blob> {
     if (path && path !== ".git" && !path.startsWith(".git/")) entries.set(path, new Uint8Array(await file.arrayBuffer()));
   }
   return new Blob([writeZip(entries)], { type: archiveMime });
+}
+
+export const previewInterop = (projectId: string, branchId: string, input: InteropImport) =>
+  request(`${branchPath(projectId, branchId)}/interop/preview`, interopPreviewSchema, undefined, post(input));
+export const applyInterop = (projectId: string, branchId: string, input: InteropImport, fingerprint: string) =>
+  request(`${branchPath(projectId, branchId)}/interop/import`, branchStateSchema, undefined, post({ ...input, fingerprint }));
+export const exportInterop = (projectId: string, branchId: string, format: InteropExportFormat, id: string) =>
+  request(`${branchPath(projectId, branchId)}/interop/export?${new URLSearchParams({ format, id }).toString()}`, interopFileSchema);
+
+export function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob), link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }

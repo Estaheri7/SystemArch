@@ -3,6 +3,7 @@ import styles from "../projects/projects.module.css";
 import type { useBranchCommands } from "../projects/useBranchCommands.js";
 import { exportUrl } from "./api.js";
 import { ImportForm } from "./ImportForm.js";
+import { InteropExport, InteropImportForm } from "./Interop.js";
 
 export function FilesPanel({ project, branch, commands, close }: {
   project: Project; branch: Branch; commands: ReturnType<typeof useBranchCommands>; close: () => void;
@@ -24,8 +25,10 @@ export function FilesPanel({ project, branch, commands, close }: {
             </div>
             <small>The folder layout stores one readable file per item. Unpack it into a repository. Files edited by hand fail the checksum check on import.</small>
           </section>
+          <InteropExport project={project} branch={branch} document={commands.working.state} />
+          <InteropImportForm project={project} branch={branch} commands={commands} />
           <section className={styles.engineeringSection}>
-            <h3>Import</h3>
+            <h3>Import a project file</h3>
             <ImportForm destination={{ project, branch, workingVersion: commands.working.workingVersion, replaced: commands.refresh }} />
           </section>
         </div>

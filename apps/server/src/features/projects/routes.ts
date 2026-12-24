@@ -20,6 +20,7 @@ import type { openStorage } from "../../infra/db/storage.js";
 import { InterchangeError } from "@systemarch/interchange";
 import { registerSimulation } from "../simulation/routes.js";
 import { registerExchange } from "../exchange/routes.js";
+import { registerInterop } from "../exchange/interop.js";
 import { sendError } from "../../infra/http/response.js";
 import { registerRevisions } from "./revision-routes.js";
 
@@ -125,6 +126,7 @@ export function registerProjects(app: FastifyInstance, storage: Storage | undefi
     registerRevisions(routes, one, store);
     if (storage) {
       registerExchange(routes, one, storage);
+      registerInterop(routes, one, storage);
       registerSimulation(routes, one, storage);
     }
     routes.get(preferencesPath, async () => store().getPreferences());

@@ -1,4 +1,5 @@
 import { z } from "zod";
+export * from "./interop.js";
 export * from "./projects.js";
 export * from "./revisions.js";
 export * from "./exchange.js";
