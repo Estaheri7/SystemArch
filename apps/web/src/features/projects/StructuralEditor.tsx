@@ -9,9 +9,10 @@ import { Background, BackgroundVariant, BaseEdge, Handle, MarkerType, MiniMap, N
 import type { Edge, EdgeProps, Node, XYPosition, NodeProps, ReactFlowInstance, OnNodesChange } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { completeViewLayout, nextStructuralPosition, parentArtifact, resolveTraceRef, propertyMatches, scopePath } from "@systemarch/domain";
-import type { RemovalTarget, ArchitectureDocument, Component, Definition, Property, PropertyValue, PropertyValues, Relationship, StructuralView, View } from "@systemarch/domain";
+import type { RemovalTarget, ArchitectureDocument, Component, Definition, Property, PropertyValue, PropertyValues, Relationship, Route, StructuralView, View } from "@systemarch/domain";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
+import { edgeOfBox, middle, routePoints } from "@systemarch/interchange/render";
 import { formatValue, parseValue } from "./property-values.js";
 import type { VisualEntry } from "@systemarch/local-http";
 import { iconUrl, useVisuals, visualKey } from "../exchange/visuals.js";
@@ -137,6 +138,11 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     } finally {creatingConnection.current=false;}
   }
   const setMulti=(ids:string[])=>setMultiSelection(prev=>({...prev,[scopeId]:ids}));
+  const selectArea=(ids:string[],additive:boolean)=>{
+    const next=additive?[...new Set([...multi,...ids])]:ids;setMulti(next);
+    if(next.length>1){setRightCollapsed(false);setRightPanel("groups");}else if(next[0])select(next[0]);
+  };
+  const toggleSelected=(id:string,additive?:boolean)=>{select(id);if(additive)setMulti(multi.includes(id)?multi.filter(value=>value!==id):[...multi,id]);};
   const changeFilters=(f:Filters)=>{setRevealed(undefined);setFilterChoices(prev=>({...prev,[filterKey]:f}));localSet("systemarch.filters."+filterKey,f);};
   const revealSearch=(c:Component)=>{
     const candidates=Object.values(document.presentation.views??{}).filter(v=>v.scopeId===c.scopeId);
@@ -154,6 +160,8 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     .filter(edge=>document.semantic.components[edge.source.componentId]?.scopeId===scopeId)
     .map(edge=>({id:edge.id,source:edge.source.componentId,target:edge.target.componentId,kind:edge.kind,
       label:edge.label||relationshipName(document,edge),route:view.routeByRelationshipId?.[edge.id]})) : [];
+  const routeLinks=Object.values(document.semantic.relationships??{}).filter(edge=>document.semantic.components[edge.source.componentId]?.scopeId===scopeId)
+    .map(edge=>({id:edge.id,label:edge.label||relationshipName(document,edge)}));
   const activePlacement=placement?.viewId===view?.id?placement:undefined;
   const placeWorld=async(position:{x:number;y:number})=>{
     if(blocked||view?.kind!=="world"||!activePlacement)return;
@@ -286,13 +294,14 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
         {marks&&<div className={styles.sceneNotice} role="status"><span>{overlay?.label} · version {overlay?.workingVersion}</span><button type="button" onClick={clearOverlay}>Clear marks</button></div>}
         <div className={styles.canvasArea}>
           {view?.kind==="world" ? <WorldCanvas key={view.id} marks={marks} toolbar={canvasActions} view={view} components={visible} document={document} groups={groups} multi={multi} focusRequest={focusRequest}
-            selectedId={selectedId} select={(id,additive)=>{select(id);if(additive)setMulti(multi.includes(id)?multi.filter(value=>value!==id):[...multi,id]);}}
+            selectedId={selectedId} select={toggleSelected} selectArea={selectArea}
             enter={enterComponent} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} build={build} editable={!blocked} workingVersion={working.workingVersion} placement={activePlacement} place={placeWorld} move={moveWorld} cancel={()=>{setPlacement(undefined);setConnection(undefined);}} links={worldLinks} selectedEdge={openedEdge}
-            fallback={<StructuralCanvas marks={marks} toolbar={canvasActions} view={{...view,kind:"structural",layoutByEntityId:Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id,p])=>[id,{x:p.x*210,y:p.y*95}]))}}
-              components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId} select={select} document={document} openedEdge={openedEdge}
+            fallback={<StructuralCanvas marks={marks} toolbar={canvasActions} view={{...view,kind:"structural",layoutByEntityId:Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id,p])=>[id,{x:p.x*210,y:p.y*95}])),
+              routeByRelationshipId:Object.fromEntries(Object.entries(view.routeByRelationshipId??{}).map(([id,route])=>[id,{...route,waypoints:route.waypoints.map(p=>({x:p.x*210+92,y:p.y*95+35}))}]))}}
+              components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId} select={toggleSelected} selectArea={selectArea} document={document} openedEdge={openedEdge}
               selectEdge={selectEdge} enter={enterComponent} build={build} blocked={true} layoutReadOnly connectionBlocked={blocked} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} workingVersion={working.workingVersion} move={async()=>undefined}/>}
             /> : view?.kind==="structural" ? <StructuralCanvas marks={marks} toolbar={canvasActions} key={view.id} view={view} components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId}
-              select={select} document={document} openedEdge={openedEdge} selectEdge={selectEdge} enter={enterComponent} build={build} blocked={blocked} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} workingVersion={working.workingVersion}
+              select={toggleSelected} selectArea={selectArea} document={document} openedEdge={openedEdge} selectEdge={selectEdge} enter={enterComponent} build={build} blocked={blocked} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} workingVersion={working.workingVersion}
               move={(id,position)=>dispatch({kind:"component.move",payload:{id,viewId:view.id,position}})}/>
             : <div className={styles.emptyStage}>
                 <div className={styles.emptyIsland} aria-hidden="true"/>
@@ -330,7 +339,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
           </div>
           <div hidden={rightPanel!=="links"}>
             <RelationshipEditor key={scopeId} scopeId={scopeId} commands={commands} components={components} selectedId={selectedId} openedEdge={openedEdge} setOpenedEdge={selectEdge} selectComponent={select} blocked={blocked} openArtifact={id=>openEngineering({id})}/>
-            {view?.kind==="world"&&<RouteEditor view={view} links={worldLinks} selected={openedEdge} choose={selectEdge} commands={commands} blocked={blocked}/>}
+            {view&&<RouteEditor key={view.id} view={view} links={routeLinks} selected={openedEdge} choose={selectEdge} commands={commands} blocked={blocked}/>}
           </div>
           <RelatedArtifacts document={document} ref={contextRef} open={id=>openEngineering({id})} create={()=>openEngineering({owner:contextRef})} blocked={blocked}/>
           <div hidden={rightPanel!=="groups"}>
@@ -395,7 +404,21 @@ function OffsetEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, ta
     labelStyle={{fill:"#e8ecf2",fontSize:11}} labelBgStyle={{fill:"#181a1f",fillOpacity:.96}} />;
 }
 
-const edgeTypes = { offset: OffsetEdge };
+/** An edge with an authored route. The points come from the same code as the exports. */
+function RoutedEdge({ id, data, label, style, markerEnd }: EdgeProps) {
+  const points = data?.points as XYPosition[], at = middle(points);
+  return <BaseEdge id={id} path={points.map(({ x, y }, index) => `${index ? "L" : "M"} ${x},${y}`).join(" ")} label={label} labelX={at.x} labelY={at.y} style={style} markerEnd={markerEnd}
+    labelStyle={{fill:"#e8ecf2",fontSize:11}} labelBgStyle={{fill:"#181a1f",fillOpacity:.96}} />;
+}
+function routedPoints(from: XYPosition, to: XYPosition, route: Route) {
+  const points = routePoints(from, to, route, (point) => point), last = points.length - 1;
+  if (last < 1) return undefined;
+  points[0] = edgeOfBox(points[0]!, points[1]!, 184, 70);
+  points[last] = edgeOfBox(points[last]!, points[last - 1]!, 188, 74);
+  return points;
+}
+
+const edgeTypes = { offset: OffsetEdge, routed: RoutedEdge };
 function GroupAnnotation({data}:NodeProps){return <div className={styles.groupAnnotation}>{String(data.label)}</div>;}
 const sides=[Position.Top,Position.Right,Position.Bottom,Position.Left] as const;
 function DiagramComponent({data,selected}:NodeProps){
@@ -437,8 +460,8 @@ function reconcileDiagramNodes(previous:Node[],model:Node[],retainId?:string):No
   return next.length===previous.length&&next.every((node,index)=>node===previous[index])?previous:next;
 }
 
-function StructuralCanvas({ marks, toolbar, view, components, selectedId, select, build, blocked, connectionBlocked=blocked, layoutReadOnly=false, connection, beginConnection, pickConnectionTarget, workingVersion, move, document, openedEdge, selectEdge, enter, groups, multi, focusRequest }: {
-  marks?:CanvasOverlay["marks"]; toolbar:ReactNode; view: StructuralView; components: Component[]; selectedId: string; select: (id: string) => void; build:boolean; blocked: boolean; workingVersion:number;
+function StructuralCanvas({ marks, toolbar, view, components, selectedId, select, selectArea, build, blocked, connectionBlocked=blocked, layoutReadOnly=false, connection, beginConnection, pickConnectionTarget, workingVersion, move, document, openedEdge, selectEdge, enter, groups, multi, focusRequest }: {
+  marks?:CanvasOverlay["marks"]; toolbar:ReactNode; view: StructuralView; components: Component[]; selectedId: string; select: (id: string, additive?: boolean) => void; selectArea: (ids: string[], additive: boolean) => void; build:boolean; blocked: boolean; workingVersion:number;
   connectionBlocked?:boolean; layoutReadOnly?:boolean; connection?:ConnectionGesture;
   beginConnection:(id:string,anchor?:ConnectionPoint)=>void; pickConnectionTarget:(id:string,anchor:ConnectionPoint)=>void;
   document: ArchitectureDocument; openedEdge: string; selectEdge: (id: string) => void;
@@ -448,6 +471,12 @@ function StructuralCanvas({ marks, toolbar, view, components, selectedId, select
   const instance=useRef<ReactFlowInstance<Node,Edge>|null>(null);
   const [initialized,setInitialized]=useState(false);
   const [zoomPercent,setZoomPercent]=useState(100);
+  const lasso=useRef<{x:number;y:number;pointerId:number}|null>(null);
+  const [area,setArea]=useState<{left:number;top:number;width:number;height:number}>();
+  /** Shift and drag on the background. The diagram library must not see the gesture, or it would pan. */
+  const startsLasso=(event:ReactPointerEvent|ReactMouseEvent)=>event.shiftKey&&event.button===0&&!connection&&event.target instanceof Element&&
+    !!event.target.closest(".react-flow__pane")&&!event.target.closest(".react-flow__node");
+  const endLasso=()=>{lasso.current=null;setArea(undefined);};
   const [wirePointer,setWirePointer]=useState<XYPosition>();
   useEffect(()=>{if(connection?.phase!=="pick")setWirePointer(undefined);},[connection?.phase]);
   const fitted=useRef(0);
@@ -530,10 +559,13 @@ function StructuralCanvas({ marks, toolbar, view, components, selectedId, select
     const loop = edge.source.componentId === edge.target.componentId;
     const offset = loop ? 100 + index * 36 : (index - (group.length - 1) / 2) * 55;
     const appearance = edgeStyle(edge.kind);
+    const route=view.routeByRelationshipId?.[edge.id];
+    // A link to the same component needs waypoints to have a visible route.
+    const points=route&&(!loop||route.waypoints.length)?routedPoints(center(edge.source.componentId)!,center(edge.target.componentId)!,route):undefined;
     const sides=edgeSides(positions.get(edge.source.componentId)!,positions.get(edge.target.componentId)!,loop);
     return {
       id: edge.id, source: edge.source.componentId, target: edge.target.componentId,
-      type: loop || group.length > 1 ? "offset" : "smoothstep", data: { offset }, selected: openedEdge === edge.id,
+      type: points ? "routed" : loop || group.length > 1 ? "offset" : "smoothstep", data: points ? { points } : { offset }, selected: openedEdge === edge.id,
       sourceHandle:`out-${sides.source}`,targetHandle:`in-${sides.target}`, label: edge.label || relationshipName(document, edge),
       labelStyle:{fill:"#e8ecf2",fontSize:11},labelBgStyle:{fill:"#181a1f",fillOpacity:.96},labelBgPadding:[5,3],labelBgBorderRadius:4,
       style: { stroke: appearance.color, strokeDasharray: appearance.dash,
@@ -545,16 +577,29 @@ function StructuralCanvas({ marks, toolbar, view, components, selectedId, select
     <section className={styles.diagramPanel} aria-label="Diagram">
       <div className={styles.diagramFrame}>
       <div className={styles.structuralCanvas} aria-label="Structural canvas" data-connecting={connection?.phase==="pick"}
-        onPointerMove={event=>{if(connection?.phase==="pick"&&instance.current)setWirePointer(instance.current.screenToFlowPosition({x:event.clientX,y:event.clientY},{snapToGrid:false}));}}
+        onPointerDownCapture={event=>{if(!startsLasso(event))return;event.preventDefault();event.stopPropagation();
+          event.currentTarget.setPointerCapture(event.pointerId);lasso.current={x:event.clientX,y:event.clientY,pointerId:event.pointerId};}}
+        onMouseDownCapture={event=>{if(startsLasso(event)){event.preventDefault();event.stopPropagation();}}}
+        onPointerUp={event=>{
+          const start=lasso.current,flow=instance.current;if(!start||start.pointerId!==event.pointerId)return;
+          endLasso();if(!flow||Math.hypot(event.clientX-start.x,event.clientY-start.y)<4)return;
+          const a=flow.screenToFlowPosition(start,{snapToGrid:false}),b=flow.screenToFlowPosition({x:event.clientX,y:event.clientY},{snapToGrid:false});
+          const inside=(from:number,to:number,value:number)=>value>=Math.min(from,to)&&value<=Math.max(from,to);
+          selectArea(nodes.filter(({position})=>inside(a.x,b.x,position.x+92)&&inside(a.y,b.y,position.y+35)).map(({id})=>id),true);
+        }}
+        onPointerCancel={endLasso} onLostPointerCapture={endLasso}
+        onPointerMove={event=>{const start=lasso.current;
+          if(start){const box=event.currentTarget.getBoundingClientRect();setArea({left:Math.min(start.x,event.clientX)-box.left,top:Math.min(start.y,event.clientY)-box.top,width:Math.abs(event.clientX-start.x),height:Math.abs(event.clientY-start.y)});return;}
+          if(connection?.phase==="pick"&&instance.current)setWirePointer(instance.current.screenToFlowPosition({x:event.clientX,y:event.clientY},{snapToGrid:false}));}}
         onPointerLeave={()=>{if(connection?.phase==="pick")setWirePointer(undefined);}}>
         <ReactFlow nodes={flowNodes} onNodesChange={handleNodesChange} edges={edges} edgeTypes={edgeTypes} nodeTypes={nodeTypes} onInit={i=>{instance.current=i;setInitialized(true);setZoomPercent(Math.round(i.getZoom()*100));}} onMove={(_event,viewport)=>setZoomPercent(Math.round(viewport.zoom*100))} fitView fitViewOptions={{maxZoom:1.15,padding:.20}} minZoom={.12} maxZoom={2.5} nodesDraggable={!blocked&&!connection} nodesConnectable={false}
-          deleteKeyCode={null} multiSelectionKeyCode={null} disableKeyboardA11y
+          deleteKeyCode={null} multiSelectionKeyCode={null} selectionKeyCode={null} disableKeyboardA11y
           onEdgeClick={(_event, edge) => {if(!connection)selectEdge(edge.id);}}
           onNodeContextMenu={(event,node)=>{if(node.type==="groupAnnotation")return;event.preventDefault();
             if(!connectionBlocked)beginConnection(node.id,{x:event.clientX,y:event.clientY});}}
           onNodeClick={(event,node) => {if(node.type==="groupAnnotation")return;
             if(connection){if(connection.phase==="pick")pickConnectionTarget(node.id,{x:event.clientX,y:event.clientY});}
-            else select(node.id);}}
+            else select(node.id,event.shiftKey||event.ctrlKey||event.metaKey);}}
           onNodeDoubleClick={(_event,node)=>{if(!connection)enter(node.id);}}
           onNodeDragStart={(_event,node)=>{
             if(blocked||connection||savingDrag.current)return;
@@ -585,6 +630,7 @@ function StructuralCanvas({ marks, toolbar, view, components, selectedId, select
           <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="#333b47" bgColor="#121419" />
           <MiniMap pannable zoomable nodeColor={node=>node.selected?"#5eead4":node.type==="groupAnnotation"?"#424a56":"#6e87a9"} nodeStrokeColor="#7d8798" maskColor="#10111499" bgColor="#101114" ariaLabel="Diagram overview" width={128} height={88} />
         </ReactFlow>
+        {area&&<div className={styles.lasso} style={area} aria-hidden="true"/>}
       </div>
       <div className={styles.worldSceneTitle}><strong>{view.name}</strong><small>{nodes.length} visible · {edges.length} relationships</small></div>
       {!nodes.length&&<div className={styles.diagramBlank} role="status"><h3>No visible components</h3><p>Add a component in Build mode or clear the current filters.</p></div>}
@@ -604,7 +650,7 @@ function StructuralCanvas({ marks, toolbar, view, components, selectedId, select
           </svg>{entry.label}
         </li>)}
       </ul>
-      <details className={styles.canvasHelp}><summary title="Diagram keyboard shortcuts"><UiIcon name="help" size={16}/> Controls</summary><div>Wheel: zoom · Drag background: pan · {connection?"Click another component to connect":build?(layoutReadOnly?"Layout read-only · Right-click: connect":"Drag node: move · Right-click: connect"):"Click: inspect"} · Double-click: enter interior · Delete: delete the selection · Esc: cancel</div></details>
+      <details className={styles.canvasHelp}><summary title="Diagram keyboard shortcuts"><UiIcon name="help" size={16}/> Controls</summary><div>Wheel: zoom · Drag background: pan · Shift + drag: select an area · Shift-click: select multiple · {connection?"Click another component to connect":build?(layoutReadOnly?"Layout read-only · Right-click: connect":"Drag node: move · Right-click: connect"):"Click: inspect"} · Double-click: enter interior · Delete: delete the selection · Esc: cancel</div></details>
     </section>
   );
 }

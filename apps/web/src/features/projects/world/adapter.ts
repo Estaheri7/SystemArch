@@ -15,7 +15,7 @@ export type WorldObject = { id: string; name: string; category: string; position
 export type WorldGroup={id:string;name:string;collapsed:boolean;positions:Point[]};
 export type Scene = { objects: WorldObject[]; selectedId: string; multi:string[]; groups:WorldGroup[]; links:WorldLink[]; selectedEdge:string;
   build:boolean; editable:boolean; workingVersion:number; connection?:ConnectionGesture; snap:boolean; placement?:{name:string;category:string}; };
-export type Interaction = { select:(id:string,additive?:boolean)=>void; move:(id:string,position:WorldPosition)=>Promise<boolean>;
+export type Interaction = { select:(id:string,additive?:boolean)=>void; selectArea:(ids:string[],additive:boolean)=>void; move:(id:string,position:WorldPosition)=>Promise<boolean>;
   place:(position:Point)=>void; cancel:()=>void; enter:(id:string)=>void;
   beginConnection:(id:string,point:ConnectionPoint)=>void; pickConnectionTarget:(id:string,point:ConnectionPoint)=>void; };
 
@@ -31,6 +31,10 @@ export class WorldAdapter {
   private groupLayer = new Container();
   private connectionWire = new Graphics();
   private connectionPointer?:Point;
+  /** Drawn on their own layers, so neither one rebuilds a building. */
+  private lasso = new Graphics();
+  private hover = new Graphics();
+  private hoverId?:string;
   private routeNodes=new Map<string,{key:string,node:Container}>();
   private groupKey="";
   private miniBounds?:{x:number;y:number;scale:number};
@@ -58,8 +62,8 @@ export class WorldAdapter {
       this.ready = true;
       if (this.disposed) { this.cleanup(); return; }
       this.host.appendChild(this.app.canvas);
-      this.app.stage.addChild(this.grid,this.world);
-      this.world.addChild(this.platform,this.tileGrid,this.groupLayer, this.routes, this.connectionWire, this.objects, this.ghost);
+      this.app.stage.addChild(this.grid,this.world,this.lasso);
+      this.world.addChild(this.platform,this.tileGrid,this.groupLayer, this.routes, this.connectionWire, this.hover, this.objects, this.ghost);
       this.mini?.addEventListener("click", this.miniClick);
       const canvas = this.app.canvas;
       canvas.addEventListener("pointerdown", this.down);
@@ -291,7 +295,7 @@ export class WorldAdapter {
       node.label.visible=zoom>=.48||node.outline.visible;node.badge.visible=node.label.visible;node.detail.visible=zoom>=1.35;
       if(node.marker)node.marker.visible=zoom>=.8||node.outline.visible;
     }
-    this.routesInViewport();this.drawConnectionWire();this.drawMinimap();this.app.render();
+    this.routesInViewport();this.drawConnectionWire();this.drawHover();this.drawMinimap();this.app.render();
   }
   private double = (e:MouseEvent)=>{if(this.scene.placement||this.scene.connection)return; const o=this.hit(this.point(e));if(o?.interior)this.actions.enter(o.id);};
   private drawConnectionWire(){
@@ -318,6 +322,23 @@ export class WorldAdapter {
     g.poly([to.x,to.y,to.x-ux*arrow-uy*arrow*.45,to.y-uy*arrow+ux*arrow*.45,
       to.x-ux*arrow+uy*arrow*.45,to.y-uy*arrow-ux*arrow*.45]).fill(0x9fffe9);
   }
+  private drawHover(){
+    const node=this.hoverId?this.nodes.get(this.hoverId):undefined;this.hover.clear();
+    if(!node||node.outline.visible)return;
+    const {x,y}=node.container.position;
+    this.hover.poly([x,y-29,x+52,y,x,y+29,x-52,y]).fill({color:0x9fd8ff,alpha:.16}).stroke({width:1.8,color:0x9fd8ff,alpha:.85});
+  }
+  private setHover(id?:string){if(id===this.hoverId)return;this.hoverId=id;this.app.canvas.style.cursor=id?"pointer":"";this.invalidate();}
+  private drawLasso(to?:Point){
+    this.lasso.clear();const from=this.drag?.start;
+    if(from&&to)this.lasso.rect(Math.min(from.x,to.x),Math.min(from.y,to.y),Math.abs(to.x-from.x),Math.abs(to.y-from.y))
+      .fill({color:0x5eead4,alpha:.1}).stroke({width:1.2,color:0x5eead4,alpha:.9});
+    this.invalidate();
+  }
+  private inside(a:Point,b:Point){
+    const p=toScene({x:Math.min(a.x,b.x),y:Math.min(a.y,b.y)},this.camera),q=toScene({x:Math.max(a.x,b.x),y:Math.max(a.y,b.y)},this.camera);
+    return this.sorted().filter(o=>{const at=project(o.position);return at.x>=p.x&&at.x<=q.x&&at.y>=p.y&&at.y<=q.y;}).map(o=>o.id);
+  }
   private contextMenu=(e:MouseEvent)=>{
     const object=this.hit(this.point(e));
     if(!object)return;
@@ -325,7 +346,7 @@ export class WorldAdapter {
     if(!this.scene.editable||this.pending)return;
     this.cancel();this.actions.beginConnection(object.id,{x:e.clientX,y:e.clientY});
   };
-  private pointerLeave=()=>{if(this.connectionPointer){this.connectionPointer=undefined;this.invalidate();}};
+  private pointerLeave=()=>{this.setHover();if(this.connectionPointer){this.connectionPointer=undefined;this.invalidate();}};
   private point = (e: MouseEvent | WheelEvent) => {const r=this.app.canvas.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};};
   private down = (e: PointerEvent) => {
     if(e.button!==0 && e.button!==1) return;
@@ -340,9 +361,14 @@ export class WorldAdapter {
     const p=this.point(e), d=this.drag;
     if(this.scene.connection?.phase==="pick"){this.connectionPointer=p;this.invalidate();}
     if(this.scene.editable&&!this.pending&&this.scene.placement&&!d?.pan){this.ghostPoint=this.tile(p);this.syncGhost();this.invalidate();}
+    if(!d)this.setHover(this.scene.placement?undefined:this.hit(p)?.id);
     if(!d||e.pointerId!==d.id)return;
     if(d.pan){this.camera.x=d.camera.x+p.x-d.start.x;this.camera.y=d.camera.y+p.y-d.start.y;this.invalidate();return;}
     if(this.scene.connection){if(Math.hypot(p.x-d.start.x,p.y-d.start.y)>=4)d.moved=true;return;}
+    if(!d.object&&!this.scene.placement){
+      if(!d.moved&&Math.hypot(p.x-d.start.x,p.y-d.start.y)<4)return;
+      d.moved=true;this.drawLasso(p);return;
+    }
     if(!this.scene.editable||this.pending||!d.object)return;
     if(Math.hypot(p.x-d.start.x,p.y-d.start.y)<4&&!d.moved)return;
     d.moved=true;
@@ -352,7 +378,7 @@ export class WorldAdapter {
     this.sync();
   };
   private up = (e: PointerEvent) => {
-    const d=this.drag;this.drag=undefined;
+    const d=this.drag;this.drag=undefined;this.drawLasso();
     if(!d||d.id!==e.pointerId||d.pan) return;
     if(this.scene.connection){
       if(this.scene.editable&&!this.pending&&this.scene.connection.phase==="pick"&&!d.moved&&d.object&&
@@ -361,6 +387,11 @@ export class WorldAdapter {
       return;
     }
     if(this.scene.editable&&!this.pending&&this.scene.placement){this.actions.place(this.tile(this.point(e)));return;}
+    if(d.moved&&!d.object&&!this.scene.placement){
+      const ids=this.inside(d.start,this.point(e)),additive=e.shiftKey||e.ctrlKey||e.metaKey;
+      if(ids.length||!additive)this.actions.selectArea(ids,additive);
+      return;
+    }
     const preview=this.preview;this.preview=undefined;
     if(preview&&d.moved){
       const original=d.object?.position;
@@ -380,7 +411,7 @@ export class WorldAdapter {
     }
     const o=this.hit(this.point(e));if(o&&!d.object)this.actions.select(o.id);
   };
-  private cancel = () => {this.drag=undefined;this.preview=undefined;this.sync();};
+  private cancel = () => {this.drag=undefined;this.preview=undefined;this.drawLasso();this.sync();};
   private wheel = (e: WheelEvent) => {e.preventDefault();this.zoom(Math.exp(-e.deltaY*.0015),this.point(e));};
   private keyDown = (e: KeyboardEvent) => {
     if(e.key==="Enter"&&!this.scene.placement&&!this.scene.connection){const o=this.scene.objects.find(o=>o.id===this.scene.selectedId);if(o?.interior)this.actions.enter(o.id);e.preventDefault();}

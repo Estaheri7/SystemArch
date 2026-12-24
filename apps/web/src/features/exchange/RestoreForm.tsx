@@ -1,24 +1,20 @@
 import type { BackupPreview } from "@systemarch/local-http";
 import { useState } from "react";
-import { errorMessage, projectPage } from "../projects/api.js";
+import { projectPage } from "../projects/api.js";
 import styles from "../projects/projects.module.css";
 import { previewBackup, restoreBackup } from "./api.js";
+import { useFileTask } from "./useFileTask.js";
 
 /** Restoring always creates a project, so nothing on this computer is replaced. */
 export function RestoreForm() {
   const [file, setFile] = useState<File>();
   const [preview, setPreview] = useState<BackupPreview>();
   const [preferences, setPreferences] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
+  const { busy, run, progress } = useFileTask();
 
-  async function run(action: () => Promise<void>) {
-    setBusy(true);
-    setMessage("");
-    try { await action(); } catch (error) { setMessage(errorMessage(error)); } finally { setBusy(false); }
-  }
-  const restore = (mode: "original" | "copy") => void run(async () => {
-    if (file && preview) window.location.assign(projectPage((await restoreBackup(file, preview.fingerprint, mode, preferences)).projectId));
+  const restore = (mode: "original" | "copy") => void run("Restoring…", async (signal, step) => {
+    step("Restoring…", true);
+    if (file && preview) window.location.assign(projectPage((await restoreBackup(file, preview.fingerprint, mode, preferences, signal)).projectId));
   });
   return (
     <div className={styles.form}>
@@ -27,11 +23,10 @@ export function RestoreForm() {
           const chosen = target.files?.[0];
           setPreview(undefined);
           setFile(chosen);
-          if (chosen) void run(async () => { setPreview(await previewBackup(chosen)); });
+          if (chosen) void run("Checking the backup…", async (signal) => { setPreview(await previewBackup(chosen, signal)); });
         }} />
       </label>
-      {busy && <p role="status">Working…</p>}
-      {message && <p role="alert">{message}</p>}
+      {progress}
       {preview && <section aria-label="Backup preview">
         <h3>{preview.name}</h3>
         <dl className={styles.identity}>

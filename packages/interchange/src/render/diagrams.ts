@@ -32,7 +32,7 @@ function label(shapes: Shape[], text: string, at: Point, color: string, style: D
 }
 
 /** Where a line towards `from` leaves a rectangle centered at `center`. */
-function edgeOfBox(center: Point, from: Point, width: number, height: number): Point {
+export function edgeOfBox(center: Point, from: Point, width: number, height: number): Point {
   const dx = from.x - center.x, dy = from.y - center.y;
   if (!dx && !dy) return center;
   const scale = Math.min(dx ? width / 2 / Math.abs(dx) : Infinity, dy ? height / 2 / Math.abs(dy) : Infinity, 1);
@@ -46,7 +46,7 @@ function arrow(shapes: Shape[], points: Point[], color: string, dash: number[] |
   shapes.push({ kind: "path", closed: false, points, stroke: color, strokeWidth: 2, ...(dash && { dash }) });
   shapes.push({ kind: "path", closed: true, fill: color, points: [tip, ...[-.45, .45].map((turn) => ({ x: tip.x - Math.cos(angle + turn) * 11, y: tip.y - Math.sin(angle + turn) * 11 }))] });
 }
-const middle = (points: Point[]) => {
+export const middle = (points: Point[]) => {
   const index = Math.floor((points.length - 1) / 2);
   return points.length % 2 ? points[index]! : interpolate(points[index]!, points[index + 1]!, .5);
 };

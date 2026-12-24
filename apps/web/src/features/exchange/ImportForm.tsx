@@ -1,9 +1,11 @@
 import type { Branch, ImportPreview, Project } from "@systemarch/local-http";
 import { useState } from "react";
-import { errorMessage, projectPage } from "../projects/api.js";
+import { projectPage } from "../projects/api.js";
 import styles from "../projects/projects.module.css";
 import { folderArchive, importProject, previewImport } from "./api.js";
 import type { ImportTarget } from "./api.js";
+import { useFileTask } from "./useFileTask.js";
+import type { Step } from "./useFileTask.js";
 
 interface Destination { project: Project; branch: Branch; workingVersion: number; replaced: () => Promise<unknown> }
 
@@ -11,26 +13,20 @@ interface Destination { project: Project; branch: Branch; workingVersion: number
 export function ImportForm({ destination }: { destination?: Destination }) {
   const [file, setFile] = useState<Blob>();
   const [preview, setPreview] = useState<ImportPreview>();
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ error: boolean; message: string }>();
+  const { busy, run, progress, setFeedback } = useFileTask();
 
-  async function run(action: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
-    setFeedback(undefined);
-    try { await action(); } catch (error) { setFeedback({ error: true, message: errorMessage(error) }); } finally { setBusy(false); }
-  }
-
-  const choose = (read: () => Promise<Blob>) => void run(async () => {
+  const choose = (read: (signal: AbortSignal, step: Step) => Promise<Blob>) => void run("Reading the file…", async (signal, step) => {
     setPreview(undefined);
-    const chosen = await read();
+    const chosen = await read(signal, step);
     setFile(chosen);
-    setPreview(await previewImport(chosen));
+    step("Checking the content…");
+    setPreview(await previewImport(chosen, signal));
   });
 
-  const apply = (target: ImportTarget) => void run(async () => {
+  const apply = (target: ImportTarget) => void run("Importing…", async (signal, step) => {
     if (!file || !preview) return;
-    const result = await importProject(file, preview.fingerprint, target);
+    step("Importing…", true);
+    const result = await importProject(file, preview.fingerprint, target, signal);
     if (target.mode !== "replace") { window.location.assign(projectPage(result.projectId)); return; }
     await destination?.replaced();
     setPreview(undefined);
@@ -48,11 +44,10 @@ export function ImportForm({ destination }: { destination?: Destination }) {
       <label>Or a Git-friendly project folder
         <input type="file" disabled={busy} ref={(input) => { input?.setAttribute("webkitdirectory", ""); }} onChange={({ target }) => {
           const chosen = target.files;
-          if (chosen?.length) choose(() => folderArchive(chosen));
+          if (chosen?.length) choose((signal, step) => folderArchive(chosen, signal, (read, total) => step(`Reading file ${read} of ${total}…`)));
         }} />
       </label>
-      {busy && <p role="status">Working…</p>}
-      {feedback && <p role={feedback.error ? "alert" : "status"}>{feedback.message}</p>}
+      {progress}
       {preview && (
         <section aria-label="Import preview">
           <h3>{preview.name}</h3>

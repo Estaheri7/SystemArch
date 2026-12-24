@@ -117,6 +117,8 @@
   outline-offset: 4px;
 }
 
+.fileTask { display:flex; flex-wrap:wrap; align-items:center; gap:.625rem; }
+.fileTask p { margin:0; }
 .checkbox {
   display: inline-flex;
   min-height: 2.75rem;
@@ -441,6 +443,8 @@
 .diagramNode[data-category=Platform] { --node-accent:#9bcfd4; }
 .diagramNode[data-category=Observability] { --node-accent:#e4d59a; }
 .diagramNode[data-selected=true] { border-color:#5eead4; box-shadow:0 0 0 2px #5eead450,0 4px 14px #10242d66; background:#163333; }
+.diagramNode:hover { border-color:var(--node-accent); }
+.lasso { position:absolute; z-index:6; border:1px solid #5eead4; background:#5eead41a; pointer-events:none; }
 .diagramCategoryMark { position:absolute; top:8px; left:8px; width:8px; height:8px; border-radius:2px; background:var(--node-accent); }
 .diagramNode strong,.diagramNode small { display:block; max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .diagramNode strong { font-size:12px; font-weight:650; }

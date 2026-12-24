@@ -5,13 +5,11 @@ import { commandResponseSchema } from "@systemarch/local-http";
 import type { BranchState, CommandResponse } from "@systemarch/local-http";
 import type Database from "better-sqlite3";
 import { assetRepository } from "./assets.js";
+import { checkLimits } from "./limits.js";
+import type { Limits } from "./limits.js";
 import { ProjectProblem } from "./project-problem.js";
 
 export const maxStateBytes = 20 * 1024 * 1024;
-const maxHistoryBytes = 100 * 1024 * 1024;
-const maxHistoryEntries = 100;
-const maxReceipts = 1_000;
-const receiptAge = 7 * 24 * 60 * 60 * 1_000;
 
 interface StateRow {
   working_version: number;
@@ -38,7 +36,9 @@ function validPins(document: ArchitectureDocument) {
     createHash("sha256").update(canonicalJson(definition)).digest("hex") === hash);
 }
 
-export function workingBranches(db: Database.Database, resolve: Parameters<typeof reduceEdit>[2]) {
+export function workingBranches(db: Database.Database, resolve: Parameters<typeof reduceEdit>[2], limits: Limits) {
+  const maxHistoryBytes = limits.undoMiB * 1024 * 1024, maxHistoryEntries = limits.undoSteps;
+  const maxReceipts = limits.commandReceipts, receiptAge = limits.commandReceiptDays * 24 * 60 * 60 * 1_000;
   const assets=assetRepository(db);
   const state = db.prepare<[string, string], StateRow>(`
     SELECT working_version, schema_version, semantic_json, presentation_json,
@@ -120,7 +120,8 @@ export function workingBranches(db: Database.Database, resolve: Parameters<typeo
     return { ...plan, workingVersion, fingerprint };
   }
 
-  function renderCandidate(projectId:string,input: unknown, fromHistory: boolean) {
+  /** `before` is the state that an edit starts from. Undo and redo return to a state that was already accepted. */
+  function renderCandidate(projectId:string,input: unknown, fromHistory: boolean, before?: ArchitectureDocument) {
     const candidate = validateDocument(input);
     if (!candidate.ok || !validPins(candidate.document)||!assets.validAttachments(projectId,candidate.document)) {
       throw fromHistory
@@ -131,6 +132,13 @@ export function workingBranches(db: Database.Database, resolve: Parameters<typeo
     const presentation = canonicalJson(candidate.document.presentation);
     if (Buffer.byteLength(semantic) + Buffer.byteLength(presentation) > maxStateBytes) {
       throw new ProjectProblem(413, "state_too_large", "The working state exceeds its 20 MiB limit.");
+    }
+    if (!fromHistory) {
+      checkLimits(limits, candidate.document, before);
+      const size = Buffer.byteLength(semantic) + Buffer.byteLength(presentation);
+      if (size > limits.stateMiB * 1024 * 1024 && (!before || size > Buffer.byteLength(canonicalJson(before.semantic)) + Buffer.byteLength(canonicalJson(before.presentation)))) {
+        throw new ProjectProblem(413, "local_limit", `The working state would exceed the ${limits.stateMiB} MiB limit on this computer. You can change it in limits.json in the data folder.`);
+      }
     }
     return { document: candidate.document, semantic, presentation };
   }
@@ -176,7 +184,7 @@ export function workingBranches(db: Database.Database, resolve: Parameters<typeo
       }
       const result = reduceEdit(current.state, command, resolve, randomUUID, now);
       if (!result.ok) throw new ProjectProblem(422, result.code, result.message);
-      candidate = renderCandidate(projectId,result.document, false);
+      candidate = renderCandidate(projectId,result.document, false, current.state);
       const before = canonicalJson(current.state);
       const after = canonicalJson(candidate.document);
       if (before !== after) {
@@ -212,7 +220,7 @@ export function workingBranches(db: Database.Database, resolve: Parameters<typeo
     if (expectedVersion === Number.MAX_SAFE_INTEGER) {
       throw new ProjectProblem(409, "working_version_limit", "This branch has reached its working version limit.");
     }
-    const candidate = renderCandidate(projectId, input, false);
+    const candidate = renderCandidate(projectId, input, false, current.state);
     const before = canonicalJson(current.state), after = canonicalJson(candidate.document);
     if (before !== after) {
       discardRedo.run(branchId);

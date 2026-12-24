@@ -4,7 +4,7 @@ export * from "./geometry.js";
 export { relationshipStyle, routeLegend } from "./relationships.js";
 export { sceneSvg } from "./scene.js";
 export type { Scene, Theme } from "./scene.js";
-export { engineeringGraph, graphScene, viewScene } from "./diagrams.js";
+export { edgeOfBox, engineeringGraph, middle, graphScene, viewScene } from "./diagrams.js";
 export type { CustomVisual, DiagramStyle, Visuals } from "./diagrams.js";
 export { Report } from "../external/report.js";
 export { erMermaid, flowMermaid, scopeMermaid, sequenceMermaid } from "./mermaid.js";

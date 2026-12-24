@@ -26,6 +26,23 @@ To work on the code, use `npm run dev` and open <http://127.0.0.1:5173>.
 | `SYSTEMARCH_WEB_PORT`, `SYSTEMARCH_API_PORT` | `5173`, `4174` | Ports for `npm run dev` |
 | `SYSTEMARCH_DATA_DIR` | `.systemarch/data` | Data folder, relative to the repository |
 
+To set stricter limits, create `limits.json` in the data folder and restart. Leave out any value you do not want to change. The values below are the defaults and also the highest ones allowed. A branch that is already over a new limit can still be opened and made smaller.
+
+```json
+{
+  "components": 2000,
+  "relationships": 10000,
+  "nestedScopes": 12,
+  "artifacts": 5000,
+  "views": 100,
+  "stateMiB": 20,
+  "undoSteps": 100,
+  "undoMiB": 100,
+  "commandReceipts": 1000,
+  "commandReceiptDays": 7
+}
+```
+
 The server listens on `127.0.0.1` only. Other programs that run on your computer can reach it, because it has no sign-in.
 
 ## Your data

@@ -13,14 +13,14 @@ import { localGet,localSet } from "../VisualManagement.js";
 import styles from "../projects.module.css";
 import type { ConnectionGesture, ConnectionPoint } from "../QuickConnect.js";
 
-export function WorldCanvas({marks,toolbar,view,components,document,selectedId,select,enter,fallback,build,editable,workingVersion,placement,place,move,cancel,links,selectedEdge,groups,multi,focusRequest,connection,beginConnection,pickConnectionTarget}:{
-  marks?:CanvasOverlay["marks"];toolbar:ReactNode;view:WorldView;components:Component[];document:ArchitectureDocument;selectedId:string;select:(id:string,additive?:boolean)=>void;enter:(id:string)=>void;fallback:ReactNode;
+export function WorldCanvas({marks,toolbar,view,components,document,selectedId,select,selectArea,enter,fallback,build,editable,workingVersion,placement,place,move,cancel,links,selectedEdge,groups,multi,focusRequest,connection,beginConnection,pickConnectionTarget}:{
+  marks?:CanvasOverlay["marks"];toolbar:ReactNode;view:WorldView;components:Component[];document:ArchitectureDocument;selectedId:string;select:(id:string,additive?:boolean)=>void;selectArea:(ids:string[],additive:boolean)=>void;enter:(id:string)=>void;fallback:ReactNode;
   build:boolean;editable:boolean;workingVersion:number;placement?:{name:string;category:string};place:(position:Point)=>void;move:(id:string,position:WorldPosition)=>Promise<boolean>;
   connection?:ConnectionGesture;beginConnection:(id:string,point:ConnectionPoint)=>void;pickConnectionTarget:(id:string,point:ConnectionPoint)=>void;
   cancel:()=>void;links:WorldLink[];selectedEdge:string;groups:Group[];multi:string[];focusRequest:number;
 }) {
   const host=useRef<HTMLDivElement>(null), mini=useRef<HTMLCanvasElement>(null), adapter=useRef<WorldAdapter>(null);
-  const actions=useRef<Interaction>({select,move,place,cancel,enter,beginConnection,pickConnectionTarget});actions.current={select,move,place,cancel,enter,beginConnection,pickConnectionTarget};
+  const actions=useRef<Interaction>({select,selectArea,move,place,cancel,enter,beginConnection,pickConnectionTarget});actions.current={select,selectArea,move,place,cancel,enter,beginConnection,pickConnectionTarget};
   const [zoomPercent,setZoomPercent]=useState(100);
   const [status,setStatus]=useState<"loading"|"ready"|"failed">("loading");
   const [snap,setSnap]=useState(()=>localGet("systemarch.world.snap",true,(v):v is boolean=>typeof v==="boolean"));
@@ -46,7 +46,7 @@ export function WorldCanvas({marks,toolbar,view,components,document,selectedId,s
     let cancelled=false;let instance:WorldAdapter|undefined;
     void import("./adapter.js").then(async ({WorldAdapter})=>{
       if(cancelled||!host.current)return;
-      instance=new WorldAdapter(host.current,mini.current,{select:(id,additive)=>actions.current.select(id,additive),move:(id,p)=>actions.current.move(id,p),
+      instance=new WorldAdapter(host.current,mini.current,{select:(id,additive)=>actions.current.select(id,additive),selectArea:(ids,additive)=>actions.current.selectArea(ids,additive),move:(id,p)=>actions.current.move(id,p),
         place:p=>actions.current.place(p),enter:id=>actions.current.enter(id),cancel:()=>actions.current.cancel(),
         beginConnection:(id,p)=>actions.current.beginConnection(id,p),pickConnectionTarget:(id,p)=>actions.current.pickConnectionTarget(id,p)},()=>{if(!cancelled)setStatus("failed");},setZoomPercent);
       adapter.current=instance;instance.update(latest.current);await instance.mount();
@@ -90,7 +90,7 @@ export function WorldCanvas({marks,toolbar,view,components,document,selectedId,s
         <span style={{color:`#${entry.color.toString(16).padStart(6,"0")}`}} aria-hidden="true">{entry.pattern==="solid"?"━━▶":entry.pattern==="dot"?"···▶":"─ ─▶"}</span>{entry.label}</li>)}</ul>
       <label className={styles.checkbox}><input type="checkbox" checked={snap} disabled={!editable} onChange={e=>{setSnap(e.target.checked);localSet("systemarch.world.snap",e.target.checked);}}/>Snap to tiles</label>
     </div>
-    <details className={styles.canvasHelp}><summary title="World keyboard shortcuts"><UiIcon name="help" size={16}/> Controls</summary><div>Wheel: zoom · Space + drag: pan · {connection?"Click another component to connect":build?"Drag: move · Right-click: connect":"Click: inspect"} · Shift-click: select multiple · Double-click: enter interior · Esc: cancel</div></details>
+    <details className={styles.canvasHelp}><summary title="World keyboard shortcuts"><UiIcon name="help" size={16}/> Controls</summary><div>Wheel: zoom · Space + drag: pan · Drag the background: select an area · {connection?"Click another component to connect":build?"Drag: move · Right-click: connect":"Click: inspect"} · Shift-click: select multiple · Double-click: enter interior · Delete: delete the selection · Esc: cancel</div></details>
     {overlap&&status==="failed"&&<p className={styles.sceneNotice} role="status">Buildings share a tile. This is a visual overlap, not a model error.</p>}
   </section>;
 }

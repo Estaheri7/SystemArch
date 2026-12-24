@@ -22,6 +22,7 @@ export { previewComponentDelete } from "./components.js";
 export { interfaceDirections, interfaceInteractions, relationshipKinds, relationshipSchema } from "./link-schema.js";
 export type { Endpoint, Port, Relationship, RelationshipVocabulary } from "./link-schema.js";
 export { portRelationships, relationshipNotices } from "./links.js";
+export { maxComponents, maxNestedScopes, maxViews } from "./schema.js";
 export { interiorBlocker, previewScopeDelete, scopePath } from "./scopes.js";
 export { completeViewLayout, nextStructuralPosition, nextWorldPosition } from "./views.js";
 export type { StructuralView, WorldView, View, EngineeringView, WorldPosition, Route, Group } from "./schema.js";

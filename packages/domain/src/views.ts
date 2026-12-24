@@ -143,12 +143,12 @@ export function reduceView(document: ArchitectureDocument, command: ViewCommand)
     case "view.route": {
       const { relationshipId, route } = command.payload;
       const edge = document.semantic.relationships?.[relationshipId];
-      if (view.kind !== "world" || !edge || document.semantic.components[edge.source.componentId]?.scopeId !== view.scopeId)
-        return editFailure("invalid_route", "Route must reference a relationship in this world scope.");
+      if (!edge || document.semantic.components[edge.source.componentId]?.scopeId !== view.scopeId)
+        return editFailure("invalid_route", "Route must reference a relationship in the scope of this view.");
       const routes = { ...view.routeByRelationshipId };
       if (route) routes[relationshipId] = route; else delete routes[relationshipId];
       views[id] = { ...view, routeByRelationshipId: routes };
-      return save("Update world route");
+      return save("Update route");
     }
     case "view.reveal":
       views[id] = completeViewLayout(document, view);

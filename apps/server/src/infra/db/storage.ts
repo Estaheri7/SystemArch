@@ -3,6 +3,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import Database from "better-sqlite3";
 import { backupRepository } from "./backup.js";
 import { catalogRepository } from "./catalog.js";
+import { readLimits } from "./limits.js";
 import { migrateDatabase } from "./migrations.js";
 import { packRepository } from "./packs.js";
 import { runRepository } from "./runs.js";
@@ -36,6 +37,7 @@ export async function openStorage(workspaceRoot: string, dataDirectory: string |
     throw error;
   });
   if (existing && !existing.isFile()) throw new Error("The database path is not a regular file.");
+  const limits = await readLimits(join(directory, "limits.json"));
   const db = new Database(file, { timeout: 5_000 });
   try {
     db.pragma("foreign_keys = ON");
@@ -44,7 +46,7 @@ export async function openStorage(workspaceRoot: string, dataDirectory: string |
       throw new Error("Could not enable SQLite WAL.");
     }
     const catalog = catalogRepository(db);
-    const repository = projectRepository(db, catalog.resolve);
+    const repository = projectRepository(db, catalog.resolve, limits);
     const packs = packRepository(db, catalog);
     return { version, directory, repository, catalog, packs, runs: runRepository(db), backups: backupRepository(db, repository, catalog, packs, version), close: () => db.close() };
   } catch (error) {

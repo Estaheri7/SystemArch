@@ -16,7 +16,7 @@ interface ProjectRow {
   metadata_json: string;
   meta_version: number;
 }
-export function projectRepository(db: Database.Database, resolve: Parameters<typeof workingBranches>[1]) {
+export function projectRepository(db: Database.Database, resolve: Parameters<typeof workingBranches>[1], limits: Parameters<typeof workingBranches>[2]) {
   const projects = db.prepare<[], ProjectRow>(
     "SELECT id, metadata_json, meta_version FROM projects ORDER BY id",
   );
@@ -27,7 +27,7 @@ export function projectRepository(db: Database.Database, resolve: Parameters<typ
     "SELECT id, project_id AS projectId, name, working_version AS workingVersion, head_revision_id AS headRevisionId FROM branches WHERE project_id = ? ORDER BY name",
   );
   const assets=assetRepository(db);
-  const working = workingBranches(db, resolve);
+  const working = workingBranches(db, resolve, limits);
   const revisions = revisionRepository(db, working);
   const addProject = db.prepare("INSERT INTO projects (id, metadata_json, meta_version) VALUES (?, ?, 0)");
   const addMain = db.prepare(`

@@ -20,12 +20,12 @@ export const importPack = (file: Blob, fingerprint: string, fork?: string) =>
   request(`${packsPath}/import?${new URLSearchParams({ fingerprint, ...(fork && { fork }) }).toString()}`, packSchema, undefined, archive(file));
 export const readBlueprint = (packId: string, version: string) => request(`${packPath(packId, version)}/blueprint`, blueprintDetailsSchema);
 
-export const previewImport = (file: Blob) => request(importPreviewPath, importPreviewSchema, undefined, archive(file));
+export const previewImport = (file: Blob, signal?: AbortSignal) => request(importPreviewPath, importPreviewSchema, signal, archive(file));
 export type ImportTarget = { mode: "retain" | "duplicate" }
   | { mode: "replace"; projectId: string; branchId: string; expectedWorkingVersion: number };
-export function importProject(file: Blob, fingerprint: string, target: ImportTarget) {
+export function importProject(file: Blob, fingerprint: string, target: ImportTarget, signal?: AbortSignal) {
   const query = new URLSearchParams({ fingerprint, ...Object.fromEntries(Object.entries(target).map(([key, value]) => [key, String(value)])) });
-  return request(`${importPath}?${query.toString()}`, importResultSchema, undefined, archive(file));
+  return request(`${importPath}?${query.toString()}`, importResultSchema, signal, archive(file));
 }
 export const exportUrl = (projectId: string, branchId: string, layout: "archive" | "directory") =>
   `${branchPath(projectId, branchId)}/export?layout=${layout}`;
@@ -43,9 +43,12 @@ export const instantiateProject = (input: InstantiateOptions & { packId: string;
   request(`${packsPath}/instantiate-project`, projectSchema, undefined, post(input));
 
 /** Pack a chosen folder in the browser. Git metadata never leaves the folder. */
-export async function folderArchive(files: FileList): Promise<Blob> {
+export async function folderArchive(files: FileList, signal?: AbortSignal, progress?: (read: number, total: number) => void): Promise<Blob> {
   const entries = new Map<string, Uint8Array>();
+  let read = 0;
   for (const file of files) {
+    signal?.throwIfAborted();
+    if (read++ % 25 === 0) progress?.(read, files.length);
     const path = file.webkitRelativePath.split("/").slice(1).join("/");
     if (path && path !== ".git" && !path.startsWith(".git/")) entries.set(path, new Uint8Array(await file.arrayBuffer()));
   }
@@ -68,6 +71,6 @@ export function saveBlob(blob: Blob, filename: string) {
 }
 
 export const backupUrl = (projectId: string) => `${projectPath(projectId)}/backup`;
-export const previewBackup = (file: Blob) => request(backupPreviewPath, backupPreviewSchema, undefined, archive(file));
-export const restoreBackup = (file: Blob, fingerprint: string, mode: "original" | "copy", preferences: boolean) =>
-  request(`${backupRestorePath}?${new URLSearchParams({ fingerprint, mode, preferences: String(preferences) }).toString()}`, importResultSchema, undefined, archive(file));
+export const previewBackup = (file: Blob, signal?: AbortSignal) => request(backupPreviewPath, backupPreviewSchema, signal, archive(file));
+export const restoreBackup = (file: Blob, fingerprint: string, mode: "original" | "copy", preferences: boolean, signal?: AbortSignal) =>
+  request(`${backupRestorePath}?${new URLSearchParams({ fingerprint, mode, preferences: String(preferences) }).toString()}`, importResultSchema, signal, archive(file));
