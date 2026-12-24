@@ -1,4 +1,5 @@
 import { UiIcon } from "../../components/UiIcon.js";
+import type { UiIconName } from "../../components/UiIcon.js";
 import type { EngineeringFocus } from "./EngineeringWorkspace.js";
 import type { Project } from "@systemarch/local-http";
 import { useEffect, useState } from "react";
@@ -7,10 +8,18 @@ import { archiveProject, duplicateProject, errorMessage, openProject, projectPag
 import { StructuralEditor } from "./StructuralEditor.js";
 import { ScopeEditor } from "./ScopeEditor.js";
 import { useBranchCommands } from "./useBranchCommands.js";
+import { FilesPanel } from "../exchange/FilesPanel.js";
+import { LibraryPanel } from "../exchange/LibraryPanel.js";
 import { HistoryPanel } from "../history/HistoryPanel.js";
 import styles from "./projects.module.css";
 
-type WorkspaceTool = "history";
+type WorkspaceTool = "history" | "library" | "files";
+const tools: { id: WorkspaceTool; label: string; icon: UiIconName }[] = [
+  { id: "history", label: "History", icon: "branch" },
+  { id: "library", label: "Library", icon: "box" },
+  { id: "files", label: "Files", icon: "file" },
+];
+const toolPanels = { history: HistoryPanel, library: LibraryPanel, files: FilesPanel };
 type OpenProject = Awaited<ReturnType<typeof openProject>>;
 
 export function ProjectWorkspace({ id }: { id: string }) {
@@ -105,6 +114,7 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
     refresh: () => revision?Promise.resolve(undefined):branchCommands.refresh(),
   };
   const { working } = commands;
+  const ToolPanel = tool && toolPanels[tool];
   return (
     <>
       <header className={styles.workbenchHeader}>
@@ -118,7 +128,7 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
         <nav className={styles.workspaceSwitch} aria-label="Workspace">
           <button type="button" aria-pressed={!engineering&&!tool} onClick={()=>openTool(undefined)}><UiIcon name="architecture"/> Architecture</button>
           <button type="button" aria-pressed={!!engineering} onClick={()=>{setTool(undefined);if(!engineering)setEngineering({});}}><UiIcon name="code"/> Engineering</button>
-          {!revision&&<button type="button" aria-pressed={tool==="history"} onClick={()=>openTool("history")}><UiIcon name="branch"/> History</button>}
+          {!revision&&tools.map(({id,label,icon})=><button key={id} type="button" aria-pressed={tool===id} onClick={()=>openTool(id)}><UiIcon name={icon}/> {label}</button>)}
         </nav>
         <div className={styles.headerActions}>
           <span className={styles.saveIndicator} data-status={commands.status.kind} role="status">{commands.status.kind==="saving"?"Saving…":commands.status.kind==="loading"?"Loading…":commands.status.kind==="error"||commands.status.kind==="conflict"?"Review required":"Saved"} <span>v{working.workingVersion}</span></span>
@@ -127,7 +137,7 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
         </div>
       </header>
       <StructuralEditor commands={commands} mode={mode} setMode={setMode} engineering={engineering} setEngineering={(focus)=>{setTool(undefined);setEngineering(focus);}}
-        tool={tool==="history"?<HistoryPanel project={project} branch={branch} commands={branchCommands} close={()=>openTool(undefined)}/>:undefined} />
+        tool={ToolPanel&&<ToolPanel project={project} branch={branch} commands={branchCommands} close={()=>openTool(undefined)}/>} />
       <aside className={styles.workbenchDrawer} id="project-settings-drawer" hidden={drawer!=="settings"} aria-label="Project and scope settings" onKeyDown={e=>{if(e.key==="Escape")setDrawer(undefined);}}>
         <div className={styles.drawerHeading}><h2>Settings</h2><button type="button" onClick={()=>setDrawer(undefined)}>Close</button></div>
         <section className={styles.drawerSection} aria-labelledby="project-actions">

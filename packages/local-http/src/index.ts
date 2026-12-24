@@ -1,6 +1,7 @@
 import { z } from "zod";
 export * from "./projects.js";
 export * from "./revisions.js";
+export * from "./exchange.js";
 
 export const healthPath = "/api/v1/health";
 export const sessionPath = "/api/v1/session";

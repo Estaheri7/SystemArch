@@ -7,10 +7,13 @@ import { UpgradeEditor } from "./UpgradeEditor.js";
 import { Background, BackgroundVariant, BaseEdge, Handle, MarkerType, MiniMap, NodeChangeset, Position, ReactFlow, useNodesState, ViewportPortal } from "@xyflow/react";
 import type { Edge, EdgeProps, Node, XYPosition, NodeProps, ReactFlowInstance, OnNodesChange } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { completeViewLayout, nextStructuralPosition, previewComponentDelete, propertyMatches, propertyValueSchema, scopePath } from "@systemarch/domain";
+import { completeViewLayout, nextStructuralPosition, previewComponentDelete, propertyMatches, scopePath } from "@systemarch/domain";
 import type { ArchitectureDocument, Component, Definition, Property, PropertyValue, PropertyValues, Relationship, StructuralView, View } from "@systemarch/domain";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
+import { formatValue, parseValue } from "./property-values.js";
+import type { VisualEntry } from "@systemarch/local-http";
+import { iconUrl, useVisuals, visualKey } from "../exchange/visuals.js";
 import { PortEditor } from "./PortEditor.js";
 import { RelationshipEditor, relationshipName } from "./RelationshipEditor.js";
 import { QuickConnect, connectionRelationship, defaultConnectionPort, oppositeDirection } from "./QuickConnect.js";
@@ -377,12 +380,13 @@ const edgeTypes = { offset: OffsetEdge };
 function GroupAnnotation({data}:NodeProps){return <div className={styles.groupAnnotation}>{String(data.label)}</div>;}
 const sides=[Position.Top,Position.Right,Position.Bottom,Position.Left] as const;
 function DiagramComponent({data,selected}:NodeProps){
-  return <div className={styles.diagramNode} data-category={String(data.category)} data-selected={selected} data-connection={data.connection}>
+  const visual=data.visual as VisualEntry|undefined;
+  return <div className={styles.diagramNode} style={visual&&{"--node-accent":visual.colors.accent} as CSSProperties} data-category={visual?.silhouette??String(data.category)} data-selected={selected} data-connection={data.connection}>
     {sides.map(side=><span key={side}>
       <Handle type="source" id={`out-${side}`} position={side} isConnectable={false} className={styles.diagramHandle}/>
       <Handle type="target" id={`in-${side}`} position={side} isConnectable={false} className={styles.diagramTarget}/>
     </span>)}
-    <span className={styles.componentIcon} data-category={String(data.category)}><UiIcon name={componentIcon(String(data.category),String(data.subtitle))} size={24}/></span>
+    <span className={styles.componentIcon} data-category={String(data.category)}>{visual?.iconHash?<img src={iconUrl(visual.iconHash)} alt="" width={24} height={24}/>:<UiIcon name={componentIcon(visual?.silhouette??String(data.category),String(data.subtitle))} size={24}/>}</span>
     <span className={styles.diagramNodeText}><strong title={String(data.label)}>{String(data.label)}</strong><small title={String(data.subtitle)}>{String(data.subtitle)}{data.interior?" · Interior":""}</small></span>
   </div>;
 }
@@ -436,6 +440,7 @@ function StructuralCanvas({ toolbar, view, components, selectedId, select, build
   const activeDrag=useRef<string|null>(null);
   const pendingDrag=useRef<{id:string;workingVersion:number}|null>(null);
   const savingDrag=useRef(false);
+  const visuals=useVisuals();
   const modelNodes=useMemo<Node[]>(()=>{
     const interiors=new Set(Object.values(document.semantic.scopes).map(scope=>scope.ownerComponentId));
     const nodes:Node[]=components.flatMap(component=>{
@@ -443,7 +448,7 @@ function StructuralCanvas({ toolbar, view, components, selectedId, select, build
       const definition=definitionOf(document,component);
       return [{id:component.id,type:"architectureComponent",position:{x:saved.x,y:saved.y},
         width:184,height:70,initialWidth:184,initialHeight:70,
-        data:{label:component.name,category:definition?.category??"Structure",
+        data:{label:component.name,category:definition?.category??"Structure",visual:definition&&visuals.get(visualKey(definition.visualRef)),
           subtitle:definition?.name!==component.name?definition?.name??"Component":definition?.category??"Component",
           interior:interiors.has(component.id),connection:connection?.originId===component.id?"origin":connection?.targetId===component.id?"target":undefined},selected:component.id===selectedId,
         className:multi.includes(component.id)?styles.multiSelected:undefined}];
@@ -457,7 +462,7 @@ function StructuralCanvas({ toolbar, view, components, selectedId, select, build
         width:maxX-minX,height:maxY-minY,style:{pointerEvents:"none"},draggable:false,selectable:false,connectable:false,zIndex:-1}];
     });
     return [...annotations,...nodes];
-  },[components,view,document,groups,multi,selectedId,connection?.originId,connection?.targetId]);
+  },[components,view,document,groups,multi,selectedId,connection?.originId,connection?.targetId,visuals]);
   const latestModel=useRef(modelNodes);latestModel.current=modelNodes;
   const [flowNodes,setFlowNodes,onNodesChange]=useNodesState(modelNodes);
   const handleNodesChange=useCallback<OnNodesChange<Node>>((changes)=>{
@@ -583,23 +588,6 @@ function StructuralCanvas({ toolbar, view, components, selectedId, select, build
       <details className={styles.canvasHelp}><summary title="Diagram keyboard shortcuts"><UiIcon name="help" size={16}/> Controls</summary><div>Wheel: zoom · Drag background: pan · {connection?"Click another component to connect":build?(layoutReadOnly?"Layout read-only · Right-click: connect":"Drag node: move · Right-click: connect"):"Click: inspect"} · Double-click: enter interior · Esc: cancel</div></details>
     </section>
   );
-}
-
-function formatValue(value: PropertyValue | undefined) {
-  return value === undefined ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
-}
-
-function parseValue(property: Property, text: string): PropertyValue | undefined {
-  if (text === "") return undefined;
-  switch (property.type) {
-    case "number":
-    case "integer": return text.trim() ? Number(text) : NaN;
-    case "quantity": return { value: text.trim() ? Number(text) : NaN, unit: property.unit };
-    case "boolean": return text === "true";
-    case "list":
-    case "reference": return propertyValueSchema.parse(JSON.parse(text));
-    default: return text;
-  }
 }
 
 function ComponentInspector({ component, definition, view, commands, blocked, enter,onCatalogSaved,portFocus,openArtifact,showConnections,onDelete }: {

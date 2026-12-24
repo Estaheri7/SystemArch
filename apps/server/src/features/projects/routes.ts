@@ -16,7 +16,9 @@ import {
 } from "@systemarch/local-http";
 import type { FastifyInstance } from "fastify";
 import { ProjectProblem } from "../../infra/db/project-problem.js";
-import type { ProjectRepository } from "../../infra/db/projects.js";
+import type { openStorage } from "../../infra/db/storage.js";
+import { InterchangeError } from "@systemarch/interchange";
+import { registerExchange } from "../exchange/routes.js";
 import { sendError } from "../../infra/http/response.js";
 import { registerRevisions } from "./revision-routes.js";
 
@@ -28,7 +30,10 @@ export function parse<T>(schema: { safeParse: (input: unknown) => { success: tru
   return result.data;
 }
 
-export function registerProjects(app: FastifyInstance, repository: ProjectRepository | undefined) {
+type Storage = Awaited<ReturnType<typeof openStorage>>;
+
+export function registerProjects(app: FastifyInstance, storage: Storage | undefined) {
+  const repository = storage?.repository;
   function store() {
     if (!repository) {
       throw new ProjectProblem(
@@ -41,6 +46,7 @@ export function registerProjects(app: FastifyInstance, repository: ProjectReposi
 
   app.register((routes, _options, done) => {
     routes.setErrorHandler((error, _request, reply) => {
+      if (error instanceof InterchangeError) return sendError(reply, 422, error.code, error.message);
       if (error instanceof ProjectProblem) return sendError(reply, error.status, error.code, error.message);
       if (error instanceof Error && "statusCode" in error && typeof error.statusCode === "number" &&
         error.statusCode >= 400 && error.statusCode < 500) {
@@ -116,6 +122,7 @@ export function registerProjects(app: FastifyInstance, repository: ProjectReposi
       return store().executeCommand(pid, bid, parse(branchCommandSchema, request.body));
     });
     registerRevisions(routes, one, store);
+    if (storage) registerExchange(routes, one, storage);
     routes.get(preferencesPath, async () => store().getPreferences());
     routes.patch(preferencesPath, async (request) => store().setPreferences(parse(preferencesSchema, request.body)));
     done();

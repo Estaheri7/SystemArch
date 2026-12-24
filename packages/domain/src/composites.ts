@@ -14,7 +14,8 @@ const refOf=(d:Definition)=>({definitionId:d.id,version:d.version});
 const keyOf=(ref:DefinitionRef)=>definitionKey(ref.definitionId,ref.version);
 const fail=(message:string):never=>{throw Error(message);};
 
-function closure(initial:DefinitionRef[],resolve:Resolver,forbidden?:string){
+/** Pins reachable through exact composite dependencies. */
+export function definitionClosure(initial:DefinitionRef[],resolve:Resolver,forbidden?:string){
   const found=new Map<string,DefinitionPin>(),active=new Set<string>();
   function visit(ref:DefinitionRef){
     const key=keyOf(ref);
@@ -48,7 +49,7 @@ export function captureComposite(document:ArchitectureDocument,ownerId:string,id
   const interfaces=Object.fromEntries(ports.map(p=>[p.id,p.ownerComponentId===ownerId?{...p,templateKey:p.templateKey??"public-"+p.id}:p]));
   const relationships=Object.fromEntries(Object.values(s.relationships??{}).filter(e=>componentIds.has(e.source.componentId)&&componentIds.has(e.target.componentId)&&e.source.componentId!==ownerId&&e.target.componentId!==ownerId).map(e=>[e.id,e]));
   const kinds=new Set(Object.values(relationships).flatMap(e=>e.vocabularyId?[e.vocabularyId]:[]));
-  const dependencies=closure(Object.values(components).map(c=>c.definitionRef),ref=>s.definitions?.find(p=>keyOf(refOf(p.definition))===keyOf(ref)));
+  const dependencies=definitionClosure(Object.values(components).map(c=>c.definitionRef),ref=>s.definitions?.find(p=>keyOf(refOf(p.definition))===keyOf(ref)));
   const engineering=captureEngineering(document,new Set([...scopeIds,...componentIds,...Object.keys(interfaces),...Object.keys(relationships),...Object.values(s.groups??{}).filter(g=>scopeIds.has(g.scopeId)).map(g=>g.id)]));
   const graph={schemaVersion:1,semantic:{rootScopeId:wrapperId,scopes,components,interfaces,relationships,...engineering,
     relationshipKinds:Object.fromEntries(Object.values(s.relationshipKinds??{}).filter(k=>kinds.has(k.id)).map(k=>[k.id,k])),
@@ -72,7 +73,7 @@ export function captureComposite(document:ArchitectureDocument,ownerId:string,id
 
 export function validateCompositeDefinition(definition:Definition,resolve:Resolver):ArchitectureDocument {
   const template=definition.composite??fail("Composite template is absent.");
-  const pins=closure(template.dependencies,resolve,keyOf(refOf(definition)));
+  const pins=definitionClosure(template.dependencies,resolve,keyOf(refOf(definition)));
   const expected=new Map(template.dependencies.map(d=>[keyOf(d),d.hash]));
   if(expected.size!==template.dependencies.length||pins.length!==expected.size||pins.some(p=>expected.get(keyOf(refOf(p.definition)))!==p.hash))fail("Composite dependency closure or hash mismatch.");
   const graph=template.graph as {semantic?:object};
@@ -84,7 +85,7 @@ export function validateCompositeDefinition(definition:Definition,resolve:Resolv
     !Object.values(s.scopes).some(x=>x.ownerComponentId===owner.id))fail("The template must contain one root owner and its interior.");
   const publicPorts=Object.values(s.interfaces??{}).filter(p=>p.ownerComponentId===owner!.id);
   if(publicPorts.length!==definition.defaultInterfaces.length||publicPorts.some(p=>!p.mapping||!definition.defaultInterfaces.some(t=>t.key===p.templateKey&&t.label===p.name&&t.direction===p.direction&&t.protocol===(p.protocol??"generic"))))fail("Public interface mappings do not match the template.");
-  const used=closure(Object.values(s.components).map(c=>c.definitionRef),resolve,keyOf(refOf(definition)));
+  const used=definitionClosure(Object.values(s.components).map(c=>c.definitionRef),resolve,keyOf(refOf(definition)));
   if(used.length!==pins.length)fail("Template contains unrelated definition dependencies.");
   const bound=new Set<string>(),paths=new Set<string>();
   for(const b of template.bindings){

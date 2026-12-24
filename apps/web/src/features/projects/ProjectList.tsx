@@ -1,6 +1,8 @@
 import type { Preferences, Project } from "@systemarch/local-http";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { installExample, instantiateProject } from "../exchange/api.js";
+import { ImportForm } from "../exchange/ImportForm.js";
 import { createProject, errorMessage, listProjects, projectPage, savePreferences } from "./api.js";
 import styles from "./projects.module.css";
 
@@ -33,6 +35,20 @@ export function ProjectList() {
     setError("");
     try {
       const project = await createProject(name);
+      window.location.assign(projectPage(project.id));
+    } catch (cause) {
+      setError(errorMessage(cause));
+      setBusy(false);
+    }
+  }
+
+  async function createExample() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { packId, version, name: exampleName } = await installExample();
+      const project = await instantiateProject({ packId, version, name: exampleName, bindings: {}, omitIds: [], values: {} });
       window.location.assign(projectPage(project.id));
     } catch (cause) {
       setError(errorMessage(cause));
@@ -98,6 +114,10 @@ export function ProjectList() {
               ))}
             </ul>
           )}
+          <div className={styles.editorActions}>
+            <button type="button" disabled={busy} onClick={() => void createExample()}>Create the example project</button>
+          </div>
+          <details><summary>Import a project</summary><ImportForm /></details>
           {busy && <p role="status">Saving…</p>}
         </>
       )}

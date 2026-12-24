@@ -1,6 +1,6 @@
 import { Graphics } from "pixi.js";
 import { project } from "./geometry.js";
-type Palette = { top: number; left: number; right: number; accent: number; height: number };
+export type Palette = { top: number; left: number; right: number; accent: number; height: number };
 export const categories: Record<string, Palette> = {
   Clients: { top:0x48576a,left:0x354858,right:0x253444,accent:0x70e2e4,height:30 },
   Compute: { top:0x505c70,left:0x3c4656,right:0x252c39,accent:0x5eead4,height:62 },
@@ -51,8 +51,8 @@ function tank(g:Graphics,x:number,y:number,r:number,h:number,p:Palette) {
   g.rect(x-4,y-h+8,8,7).fill(0x152535).stroke({color:p.accent,width:.75});
 }
 /** Decorative geometry stays on the same tile footprint; no semantic or coordinate changes. */
-export function building(category: string, rotation = 0, name = "") {
-  const g = new Graphics(), p = palette(category);
+export function building(category: string, rotation = 0, name = "", colors?: Omit<Palette, "height">) {
+  const g = new Graphics(), p = { ...palette(category), ...colors };
   const rad=rotation*Math.PI/180, swap=rotation===90||rotation===270;
   const drawBlock=(cx:number,cy:number,w:number,d:number,h:number,windows=true,base=0,pal=p)=>{
     block(g,cx*Math.cos(rad)-cy*Math.sin(rad),cx*Math.sin(rad)+cy*Math.cos(rad),swap?d:w,swap?w:d,h,pal,windows,base);

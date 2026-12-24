@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { canonicalJson, createEmptyDocument, duplicateDocument } from "@systemarch/domain";
 import type { ArchitectureDocument } from "@systemarch/domain";
+import { sniffImage } from "@systemarch/interchange";
 import { branchListSchema, preferencesSchema, projectMetadataSchema, projectSchema } from "@systemarch/local-http";
 import type { Branch, Preferences, Project, ProjectMetadata } from "@systemarch/local-http";
 import type Database from "better-sqlite3";
@@ -60,9 +61,8 @@ export function projectRepository(db: Database.Database, resolve: Parameters<typ
     return current;
   }
 
-  function insert(name: string, description: string, document: ArchitectureDocument): Project {
+  function insert(name: string, description: string, document: ArchitectureDocument, id: string = randomUUID()): Project {
     const now = new Date().toISOString();
-    const id = randomUUID();
     const metadata = projectMetadataSchema.parse({ name, description, createdAt: now, updatedAt: now, archived: false });
     const semantic = canonicalJson(document.semantic);
     const presentation = canonicalJson(document.presentation);
@@ -72,6 +72,22 @@ export function projectRepository(db: Database.Database, resolve: Parameters<typ
     addProject.run(id, canonicalJson(metadata));
     addMain.run(randomUUID(), id, document.schemaVersion, semantic, presentation);
     return { ...metadata, id, metaVersion: 0 };
+  }
+
+  function storeAssets(projectId: string, files: ReadonlyMap<string, Uint8Array>) {
+    for (const bytes of files.values()) {
+      const mime = sniffImage(bytes);
+      if (!mime) throw new ProjectProblem(415, "invalid_image", "An image in this file is not supported.");
+      assets.put(projectId, mime, Buffer.from(bytes));
+    }
+  }
+
+  /** Create a project from imported content. Call inside a transaction. */
+  function insertImported(input: { id?: string; name: string; description: string; document: ArchitectureDocument; assets: ReadonlyMap<string, Uint8Array> }) {
+    const created = insert(input.name, input.description, input.document, input.id);
+    storeAssets(created.id, input.assets);
+    working.renderCandidate(created.id, input.document, false);
+    return created;
   }
 
   const create = db.transaction((name: string, description: string) =>
@@ -100,6 +116,11 @@ export function projectRepository(db: Database.Database, resolve: Parameters<typ
   return {
     assets,
     revisions,
+    working,
+    storeAssets,
+    insertImported,
+    exists: (id: string) => project.get(id) !== undefined,
+    transact: <T>(action: () => T): T => db.transaction(action).immediate(),
     list: () => projects.all().map(decode).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id)),
     get,
     create: create.immediate,

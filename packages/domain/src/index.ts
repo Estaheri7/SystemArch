@@ -60,3 +60,9 @@ export { diffDocuments, diffTrees } from "./diff.js";
 export type { DiffEntry } from "./diff.js";
 export { commonRevisions, mergeDocuments } from "./merge.js";
 export type { MergeConflict, MergeOutcome, MergeResolution } from "./merge.js";
+
+export { definitionClosure } from "./composites.js";
+export { mentionedIds, ownedEntities, remapIds } from "./entity-ids.js";
+export { isPlainObject } from "./diff.js";
+export { blueprintParameterSchema, blueprintSchema, blueprintSelectionSchema, captureBlueprint, checkBlueprint, instantiateBlueprint, instantiateOptionsSchema, parameterProperty } from "./blueprints.js";
+export type { Blueprint, BlueprintSelection, InstantiateOptions } from "./blueprints.js";

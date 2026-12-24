@@ -11,7 +11,7 @@ type ResponseSchema<T> = {
   safeParse(input: unknown): { success: true; data: T } | { success: false };
 };
 
-type Mutation = { method: "POST" | "PATCH"; body: object };
+type Mutation = { method: "POST" | "PATCH" | "DELETE"; body?: object | Blob };
 
 // Firefox sends Origin: null for same-origin writes that inherit no-referrer.
 const mutationReferrerPolicy = "strict-origin";
@@ -29,7 +29,7 @@ export async function request<T>(
   if (mutation) {
     const { token } = await request(sessionPath, sessionResponse, signal);
     headers.set(sessionHeader, token);
-    headers.set("Content-Type", "application/json");
+    if (mutation.body) headers.set("Content-Type", mutation.body instanceof Blob ? mutation.body.type : "application/json");
   }
 
   const response = await fetch(path, {
@@ -40,7 +40,7 @@ export async function request<T>(
     referrerPolicy: mutation ? mutationReferrerPolicy : undefined,
     signal,
     method: mutation?.method,
-    body: mutation ? JSON.stringify(mutation.body) : undefined,
+    body: mutation?.body instanceof Blob ? mutation.body : mutation?.body && JSON.stringify(mutation.body),
   }).catch((error: unknown) => {
     if (signal?.aborted) throw error;
     throw new Error("Could not reach the local API. Start or restart it, then retry.");

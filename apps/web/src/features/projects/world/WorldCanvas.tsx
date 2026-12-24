@@ -7,6 +7,7 @@ import type { Scene, WorldAdapter, Interaction } from "./adapter.js";
 import type { Point } from "./geometry.js";
 import type { WorldLink } from "./routes.js";
 import { routeLegend } from "./route-legend.js";
+import { useVisuals, visualKey } from "../../exchange/visuals.js";
 import { localGet,localSet } from "../VisualManagement.js";
 import styles from "../projects.module.css";
 import type { ConnectionGesture, ConnectionPoint } from "../QuickConnect.js";
@@ -22,6 +23,7 @@ export function WorldCanvas({toolbar,view,components,document,selectedId,select,
   const [zoomPercent,setZoomPercent]=useState(100);
   const [status,setStatus]=useState<"loading"|"ready"|"failed">("loading");
   const [snap,setSnap]=useState(()=>localGet("systemarch.world.snap",true,(v):v is boolean=>typeof v==="boolean"));
+  const visuals=useVisuals();
   const pins=new Map(document.semantic.definitions?.map(({definition})=>[`${definition.id}@${definition.version}`,definition]));
   const interiors=new Set(Object.values(document.semantic.scopes).flatMap(scope=>scope.ownerComponentId?[scope.ownerComponentId]:[]));
   const portCounts=new Map<string,{count:number;unmapped:number}>();
@@ -34,8 +36,9 @@ export function WorldCanvas({toolbar,view,components,document,selectedId,select,
     placement:build?placement:undefined,snap,objects:components.flatMap(c=>{
     const position=view.layoutByEntityId[c.id]; if(!position)return [];
     const interior=interiors.has(c.id);
+    const definition=pins.get(`${c.definitionRef.definitionId}@${c.definitionRef.version}`);
     const counts=portCounts.get(c.id);
-    return [{id:c.id,name:c.name,interior,publicPorts:counts?.count??0,unmapped:counts?.unmapped??0,category:pins.get(`${c.definitionRef.definitionId}@${c.definitionRef.version}`)?.category??"Structure",position}];
+    return [{id:c.id,name:c.name,interior,publicPorts:counts?.count??0,unmapped:counts?.unmapped??0,category:definition?.category??"Structure",visual:definition&&visuals.get(visualKey(definition.visualRef)),position}];
   })};
   const latest=useRef(scene);latest.current=scene;
   useEffect(()=>{

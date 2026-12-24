@@ -1,6 +1,7 @@
 import { definitionSchema } from "@systemarch/catalog";
 import type { Catalog, Definition } from "@systemarch/catalog";
 import { useState } from "react";
+import { useVisuals, visualKey } from "../exchange/visuals.js";
 import { errorMessage, saveDefinition } from "./api.js";
 import styles from "./projects.module.css";
 
@@ -21,6 +22,8 @@ export function DefinitionStudio({close,saved,initial,versioning=false,disabled=
     ...(initial?.quantitativeProfile&&{quantitativeProfile:initial.quantitativeProfile}),
   },null,2));
   const [capabilities,setCapabilities]=useState(initial?.capabilities.join(", ")??"");
+  const visuals=useVisuals();
+  const [visual,setVisual]=useState(initial&&!initial.visualRef.id.startsWith("systemarch.visual/")?visualKey(initial.visualRef):"");
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
   return <section className={styles.studioPanel} aria-label="Custom component studio">
@@ -33,7 +36,7 @@ export function DefinitionStudio({close,saved,initial,versioning=false,disabled=
         if(!declarations||Array.isArray(declarations)||typeof declarations!=="object"||Object.keys(declarations).some(k=>!["structuralProfile","behaviorProfile","quantitativeProfile"].includes(k)))throw Error("Supply only the three optional profile declarations.");
         const candidate=definitionSchema.safeParse({...declarations,id,version,name,description,category,kind,
           properties:JSON.parse(properties),defaultInterfaces:JSON.parse(ports),capabilities:capabilities.split(",").map(s=>s.trim()).filter(Boolean),
-          visualRef:{id:"systemarch.visual/"+category.toLowerCase().replace(/[^a-z0-9]+/g,"-"),version:"1.0.0"},provenance:{source:"custom",...(initial&&{derivedFrom:{definitionId:initial.id,version:initial.version}})}});
+          visualRef:visual?{id:visual.slice(0,visual.indexOf("@")),version:visual.slice(visual.indexOf("@")+1)}:{id:"systemarch.visual/"+category.toLowerCase().replace(/[^a-z0-9]+/g,"-"),version:"1.0.0"},provenance:{source:"custom",...(initial&&{derivedFrom:{definitionId:initial.id,version:initial.version}})}});
         if(!candidate.success)throw Error(candidate.error.issues.map(i=>i.path.join(".")+": "+i.message).join("; "));
         saved(await saveDefinition(candidate.data));
       }catch(e){setError(errorMessage(e));}finally{setBusy(false);}
@@ -42,7 +45,8 @@ export function DefinitionStudio({close,saved,initial,versioning=false,disabled=
       <label>Version<input required disabled={!versioning} value={version} onChange={e=>setVersion(e.target.value)}/></label>
       <label>Name<input required maxLength={256} value={name} onChange={e=>setName(e.target.value)}/></label>
       <label>Description<textarea required maxLength={4096} value={description} onChange={e=>setDescription(e.target.value)}/></label>
-      <label>Category / visual<select value={category} onChange={e=>setCategory(e.target.value)}>{visualCategories.map(c=><option key={c}>{c}</option>)}</select></label>
+      <label>Category<select value={category} onChange={e=>setCategory(e.target.value)}>{visualCategories.map(c=><option key={c}>{c}</option>)}</select></label>
+      <label>Visual<select value={visual} onChange={e=>setVisual(e.target.value)}><option value="">Category style</option>{visual&&!visuals.has(visual)&&<option value={visual}>{visual} (not installed)</option>}{[...visuals].map(([key,entry])=><option key={key} value={key}>{entry.name} · {entry.version}</option>)}</select></label>
       <label>Kind<select value={kind} onChange={e=>setKind(e.target.value as typeof kind)}><option value="generic">Generic</option><option value="technology">Technology</option></select></label>
       <label>Capabilities (comma-separated stable keys)<input value={capabilities} onChange={e=>setCapabilities(e.target.value)} placeholder="schedule-jobs, consume-jobs"/></label>
       <label>Typed properties (JSON array)<textarea rows={9} value={properties} onChange={e=>setProperties(e.target.value)}/></label>

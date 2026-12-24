@@ -95,6 +95,29 @@ const migrations = [
     ) STRICT;
     CREATE INDEX revisions_by_project ON revisions(project_id, created_at);
   `,
+  `
+    CREATE TABLE packs (
+      pack_id TEXT NOT NULL,
+      version TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('definition', 'blueprint', 'visual')),
+      hash TEXT NOT NULL CHECK (length(hash) = 64),
+      manifest_json TEXT NOT NULL CHECK (json_valid(manifest_json)),
+      archive BLOB NOT NULL,
+      PRIMARY KEY (pack_id, version)
+    ) STRICT;
+    CREATE TABLE visuals (
+      id TEXT NOT NULL,
+      version TEXT NOT NULL,
+      hash TEXT NOT NULL CHECK (length(hash) = 64),
+      visual_json TEXT NOT NULL CHECK (json_valid(visual_json)),
+      PRIMARY KEY (id, version)
+    ) STRICT;
+    CREATE TABLE visual_icons (
+      hash TEXT PRIMARY KEY NOT NULL CHECK (length(hash) = 64),
+      mime TEXT NOT NULL CHECK (mime IN ('image/png', 'image/jpeg', 'image/webp')),
+      bytes BLOB NOT NULL
+    ) STRICT;
+  `,
 ];
 
 function checkDatabase(db: Database.Database) {

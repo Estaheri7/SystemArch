@@ -76,12 +76,12 @@ export async function createServer({ host, origin, version, webDist, workspaceRo
     return sendError(reply, 404, "not_found", "No resource matched this request.");
   });
 
-  const storage = await openStorage(workspaceRoot, dataDirectory).catch(() => {
+  const storage = await openStorage(workspaceRoot, dataDirectory, version).catch(() => {
     console.error("SystemArch local storage is unavailable. Check the SQLite installation, data directory, and database version. Existing data was preserved.");
     return undefined;
   });
   if (storage) app.addHook("onClose", async () => { storage.close(); });
-  registerProjects(app, storage?.repository);
+  registerProjects(app, storage);
   app.get(catalogPath, (_request, reply) => {
     if (!storage) return sendError(reply, 503, "storage_unavailable", "Local catalog storage is unavailable.");
     return storage.catalog.list();

@@ -3,6 +3,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import Database from "better-sqlite3";
 import { catalogRepository } from "./catalog.js";
 import { migrateDatabase } from "./migrations.js";
+import { packRepository } from "./packs.js";
 import { projectRepository } from "./projects.js";
 
 function isWithin(directory: string, parent: string) {
@@ -10,13 +11,13 @@ function isWithin(directory: string, parent: string) {
   return path === "" || (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path));
 }
 
-export async function openStorage(workspaceRoot: string, dataDirectory: string | undefined) {
+export async function openStorage(workspaceRoot: string, dataDirectory: string | undefined, version: string) {
   if (dataDirectory !== undefined && !dataDirectory.trim()) {
     throw new Error("The data directory setting is empty.");
   }
   const workspace = await realpath(workspaceRoot);
   const requested = resolve(workspace, dataDirectory ?? ".systemarch/data");
-  const served = ["apps/web", "packages/domain/src", "packages/local-http/src", "packages/catalog/src"]
+  const served = ["apps/web", "packages/domain/src", "packages/local-http/src", "packages/catalog/src", "packages/interchange/src"]
     .map((path) => resolve(workspace, path));
   if (served.some((root) => isWithin(requested, root))) {
     throw new Error("The configured data directory is within a web source directory.");
@@ -41,7 +42,8 @@ export async function openStorage(workspaceRoot: string, dataDirectory: string |
       throw new Error("Could not enable SQLite WAL.");
     }
     const catalog = catalogRepository(db);
-    return { repository: projectRepository(db, catalog.resolve), catalog, close: () => db.close() };
+    const repository = projectRepository(db, catalog.resolve);
+    return { version, directory, repository, catalog, packs: packRepository(db, catalog), close: () => db.close() };
   } catch (error) {
     db.close();
     throw error;
