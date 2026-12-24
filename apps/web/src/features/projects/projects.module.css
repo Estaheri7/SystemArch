@@ -938,3 +938,20 @@
 .replayLog { max-height:320px; overflow:auto; font-size:.76rem; }
 
 .exportPreview { display:block; max-width:100%; max-height:420px; margin:12px 0; border:1px solid var(--sa-line); border-radius:var(--sa-radius); }
+
+/* The top bar needs about 1400px for one full row: drop the tab icons first, then give the tabs their own row. */
+.headerActions > * { flex:none; white-space:nowrap; }
+.workspaceSwitch button { flex:none; }
+@media(max-width:1440px) {
+  .workbenchHeader { grid-template-columns:minmax(0,1fr) auto auto; }
+  .workspaceSwitch button { min-width:0; }
+  .workspaceSwitch button svg { display:none; }
+}
+@media(max-width:1300px) {
+  .workbenchHeader { display:flex; flex-wrap:wrap; height:auto; min-height:62px; padding-block:8px; }
+  .projectBrand { flex:1 1 auto; }
+  .projectPill { max-width:220px; }
+  .workbenchHeader .headerActions { flex:none; margin-left:auto; }
+  .workspaceSwitch { order:3; flex:1 0 100%; overflow-x:auto; }
+  .workspaceSwitch button { flex:1 0 auto; }
+}
