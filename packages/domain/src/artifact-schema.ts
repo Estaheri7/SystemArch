@@ -131,7 +131,7 @@ export type ArtifactInput=z.infer<typeof artifactInputSchema>;
 export type Artifact=z.infer<typeof artifactSchema>;
 export type TraceLink=z.infer<typeof traceLinkSchema>;
 
-/** Future run output contract only. This slice never creates or stores evaluation results. */
+/** One evaluated check. Runs store these; the model never does. */
 export const verificationResultSchema=z.strictObject({
  id:entityIdSchema,assertionId:entityIdSchema,runId:entityIdSchema,sourceHash:z.string().regex(/^[0-9a-f]{64}$/),assertionHash:z.string().regex(/^[0-9a-f]{64}$/),
  status:z.enum(["pass","fail","unknown","incomplete","truncated","stale"]),complete:z.boolean(),observed:quantitySchema.optional(),

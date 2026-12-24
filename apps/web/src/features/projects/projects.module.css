@@ -424,7 +424,7 @@
 .diagramFrame { position:relative; flex:1; min-height:0; overflow:hidden; }
 .diagramPanel .structuralCanvas { position:absolute; inset:0; width:100%; height:100%; margin:0; border:0; border-radius:0; background:#121419; color:#e8ecf2; }
 .diagramPanel :global(.react-flow) { --xy-background-color:#121419; --xy-edge-label-color:#e8ecf2; --xy-edge-label-background-color:#181a1f; }
-.diagramPanel :global(.react-flow__node.selected) { outline:none; }
+.diagramPanel :global(.react-flow__node.selected:not(:focus-visible)) { outline:none; }
 .diagramPanel .edgeLegend { flex:none; padding:7px 10px; margin:0; background:#181a1f; font-size:.67rem; gap:7px 12px; }
 .diagramNode {
   position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center;

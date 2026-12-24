@@ -203,7 +203,7 @@ function ArtifactEditor({initial,saved,commands,blocked,navigate,onSave,onDelete
           {[...linked.values()].map(ref=><button type="button" key={keyOf(ref)} onClick={()=>navigate(ref)}><UiIcon name={ref.kind==="component"?"server":ref.kind==="artifact"?"file":"link"} size={17}/><span>{traceRefLabel(document,ref)}<small>{ref.kind}</small></span><UiIcon name="right" size={14}/></button>)}
           <button type="button" className={styles.addTraceAction} onClick={()=>setTab("traces")}><UiIcon name="plus" size={16}/> Add or edit trace links</button>
         </section>
-        {saved.kind==="requirement"&&<section className={styles.linkedObjects}><h3>Verification</h3><button type="button" onClick={()=>setTab("verification")}><UiIcon name="shield" size={17}/><span>{verifications.length} verification definitions</span><small>Not evaluated</small><UiIcon name="right" size={14}/></button></section>}
+        {saved.kind==="requirement"&&<section className={styles.linkedObjects}><h3>Verification</h3><button type="button" onClick={()=>setTab("verification")}><UiIcon name="shield" size={17}/><span>{verifications.length} verification definitions</span><UiIcon name="right" size={14}/></button></section>}
         <details className={styles.editorDisclosure}><summary>Identity and history</summary><code>{saved.id}</code>
           <p>Created {new Date(saved.createdAt).toLocaleString()} · Updated {new Date(saved.updatedAt).toLocaleString()}</p>
           {saved.ownerRef&&<button type="button" onClick={()=>navigate(saved.ownerRef!)}>Open owner: {refDescription(document,saved.ownerRef)}</button>}
@@ -222,9 +222,9 @@ function ArtifactEditor({initial,saved,commands,blocked,navigate,onSave,onDelete
         {saved.kind==="flow"&&<FlowProjection artifact={saved} commands={commands} blocked={blocked} navigate={navigate}/>}
         {saved.kind==="data-model"&&<DataModelProjection artifact={saved} commands={commands} blocked={blocked}/>}
       </>}
-      {tab==="verification"&&<section className={styles.linkedObjects}><h3>Verification definitions</h3><p>Definitions describe expected evidence. They are not executed here.</p>
+      {tab==="verification"&&<section className={styles.linkedObjects}><h3>Verification definitions</h3><p>Definitions describe the expected evidence. They are evaluated when a load scenario runs, and each run keeps its results.</p>
         {!verifications.length&&<p>No verification definitions reference this requirement.</p>}
-        {verifications.map(v=><button type="button" key={v.id} onClick={()=>navigate(artifactRef(v.id))}><UiIcon name="shield" size={17}/><span>{v.title}<small>{v.body.mode} · {v.body.readiness}</small></span><small>Not evaluated</small><UiIcon name="right" size={14}/></button>)}
+        {verifications.map(v=><button type="button" key={v.id} onClick={()=>navigate(artifactRef(v.id))}><UiIcon name="shield" size={17}/><span>{v.title}<small>{v.body.mode} · {v.body.readiness}</small></span><UiIcon name="right" size={14}/></button>)}
       </section>}
     </>}
   </div>;

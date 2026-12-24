@@ -11,7 +11,7 @@ export function FlowEditor({draft,change,disabled,document}:{draft:Flow;change:(
  const b=draft.body,update=(delta:Partial<Flow["body"]>)=>change({...draft,body:{...b,...delta}});
  const issues=flowReadiness(draft);
  return <fieldset className={styles.engineeringFields} disabled={disabled}>
- <h3>Flow steps · authored order</h3><p role="status">{issues.length?"Descriptive — missing simulation inputs":"Explicit control inputs present — ready for simulation review (not executed)"}</p>{!!issues.length&&<details><summary>{issues.length} readiness issues</summary><ul>{issues.map(i=><li key={i}>{i}</li>)}</ul></details>}
+ <h3>Flow steps · authored order</h3><p role="status">{issues.length?"Descriptive. Some simulation inputs are missing.":"Every control input is set. Use this flow in a scenario to simulate it."}</p>{!!issues.length&&<details><summary>{issues.length} readiness issues</summary><ul>{issues.map(i=><li key={i}>{i}</li>)}</ul></details>}
  {b.steps.map((s,i)=>{const edit=(d:Partial<typeof s>)=>update({steps:b.steps.map(x=>x.id===s.id?{...x,...d}:x)});const move=(n:number)=>{const a=[...b.steps];[a[i],a[n]]=[a[n]!,a[i]!];update({steps:a});};const blockers=engineeringBlockers(document,[{kind:"flow-step",id:s.id}]);return <details key={s.id} open className={styles.engineeringSection}><summary>{i+1}. {s.name} · {s.kind}</summary>
  <div className={styles.engineeringTwo}><label>Name<input value={s.name} onChange={x=>edit({name:x.target.value})}/></label><label>Kind<select value={s.kind} onChange={x=>edit({kind:x.target.value as typeof s.kind,joinId:undefined})}>{flowStepKinds.map(k=><option key={k}>{k}</option>)}</select></label></div>
  <label>Description<textarea value={s.description} onChange={x=>edit({description:x.target.value})}/></label>
