@@ -1,6 +1,7 @@
 import { UiIcon } from "../../components/UiIcon.js";
 import type { UiIconName } from "../../components/UiIcon.js";
 import type { EngineeringFocus } from "./EngineeringWorkspace.js";
+import { mayDiscardDraft } from "./unsaved-draft.js";
 import type { Project } from "@systemarch/local-http";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
@@ -112,7 +113,7 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
   const [engineering,setEngineering]=useState<EngineeringFocus>();
   const [tool,setTool]=useState<WorkspaceTool>();
   const [overlay,setOverlay]=useState<CanvasOverlay>();
-  const openTool=(next:WorkspaceTool|undefined)=>{setEngineering(undefined);setTool(next);};
+  const openTool=(next:WorkspaceTool|undefined)=>{if(next===tool&&!engineering||!mayDiscardDraft())return;setEngineering(undefined);setTool(next);};
   const branchCommands = useBranchCommands(project.id, branch.id, opened.working);
   const commands = { ...branchCommands,
     dispatch: (intent:Parameters<typeof branchCommands.dispatch>[0]) => mode==="build"?branchCommands.dispatch(intent):undefined,
@@ -133,7 +134,7 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
         </div>
         <nav className={styles.workspaceSwitch} aria-label="Workspace">
           <button type="button" aria-pressed={!engineering&&!tool} onClick={()=>openTool(undefined)}><UiIcon name="architecture"/> Architecture</button>
-          <button type="button" aria-pressed={!!engineering} onClick={()=>{setTool(undefined);if(!engineering)setEngineering({});}}><UiIcon name="code"/> Engineering</button>
+          <button type="button" aria-pressed={!!engineering} onClick={()=>{if(engineering||!mayDiscardDraft())return;setTool(undefined);setEngineering({});}}><UiIcon name="code"/> Engineering</button>
           {!revision&&tools.map(({id,label,icon})=><button key={id} type="button" aria-pressed={tool===id} onClick={()=>openTool(id)}><UiIcon name={icon}/> {label}</button>)}
         </nav>
         <div className={styles.headerActions}>

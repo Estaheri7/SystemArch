@@ -25,7 +25,7 @@ traces/<run id>.json.gz
 packs/<sha256>.systemarch-pack
 ```
 
-Limits: 512 MiB, 256 MiB per entry, 20,000 entries.
+Limits: 512 MiB, 256 MiB per entry, 20,000 entries. A project with a longer history cannot be written as one file, and the download gives an error. In that case, stop SystemArch and copy the data folder.
 
 ## Creating
 

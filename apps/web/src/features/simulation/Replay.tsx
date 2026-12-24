@@ -1,3 +1,5 @@
+import { resolveTraceRef } from "@systemarch/domain";
+import type { TraceRef } from "@systemarch/domain";
 import type { RunDetail } from "@systemarch/local-http";
 import type { ResourceMetrics, SimulationResult, TraceEvent } from "@systemarch/simulation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -21,7 +23,7 @@ function after<T>(entries: readonly T[], time: number, read: (entry: T) => numbe
   return low;
 }
 
-export function Replay({ project, run, result, commands: { working }, semanticHash, showOverlay }: SimulationProps & { run: RunDetail; result: SimulationResult }) {
+export function Replay({ project, run, result, commands: { working }, semanticHash, navigate, showOverlay }: SimulationProps & { run: RunDetail; result: SimulationResult }) {
   const [trace, setTrace] = useState<TraceEvent[]>(), [error, setError] = useState("");
   const [time, setTime] = useState(0), [playing, setPlaying] = useState(false), [speed, setSpeed] = useState(1);
   const position = useRef(0);
@@ -53,6 +55,13 @@ export function Replay({ project, run, result, commands: { working }, semanticHa
     const [, running = 0, waiting = 0] = entry.timeline[after(entry.timeline, time, ([at]) => at) - 1] ?? [];
     const fault = faults.findLast(({ componentId, timeUs }) => componentId === entry.componentId && timeUs <= time);
     return { running, waiting, condition: fault?.type !== "fault" ? "up" : fault.detail === "disabled" ? "down" : "slow" };
+  };
+  // An item can be gone when the model changed after the run.
+  const where = ({ componentId, stepId }: TraceEvent) => {
+    const ref: TraceRef | undefined = componentId ? { kind: "component", id: componentId } : stepId ? { kind: "flow-step", id: stepId } : undefined;
+    if (!ref) return null;
+    const name = (ref.kind === "component" ? names : steps).get(ref.id);
+    return resolveTraceRef(working.state, ref) ? <button type="button" onClick={() => navigate(ref)}>{name}</button> : name;
   };
   const shown = after(trace, time, ({ timeUs }) => timeUs), last = trace.at(-1)?.timeUs ?? 0;
   const recorded = result.trace.kept < result.trace.total;
@@ -89,7 +98,7 @@ export function Replay({ project, run, result, commands: { working }, semanticHa
           <tbody>{trace.slice(Math.max(0, shown - 40), shown).reverse().map((event) => (
             <tr key={event.seq}>
               <td>{milliseconds(event.timeUs)}</td><td>{event.request ?? ""}</td><td>#{event.seq} {event.type.replaceAll("-", " ")}{event.attempt ? `, attempt ${event.attempt}` : ""}{event.detail ? ` (${event.detail})` : ""}</td>
-              <td>{event.componentId ? names.get(event.componentId) : event.stepId ? steps.get(event.stepId) : ""}</td><td>{event.cause === undefined ? "" : `#${event.cause}`}</td>
+              <td>{where(event)}</td><td>{event.cause === undefined ? "" : `#${event.cause}`}</td>
             </tr>
           ))}</tbody>
         </table>

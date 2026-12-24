@@ -1,13 +1,14 @@
 import { UiIcon, componentIcon } from "../../components/UiIcon.js";
 import { EngineeringWorkspace, RelatedArtifacts } from "./EngineeringWorkspace.js";
 import type { EngineeringFocus } from "./EngineeringWorkspace.js";
+import { mayDiscardDraft } from "./unsaved-draft.js";
 import type { TraceRef } from "@systemarch/domain";
 import { CompositeCapture } from "./CompositeCapture.js";
 import { UpgradeEditor } from "./UpgradeEditor.js";
 import { Background, BackgroundVariant, BaseEdge, Handle, MarkerType, MiniMap, NodeChangeset, Position, ReactFlow, useNodesState, ViewportPortal } from "@xyflow/react";
 import type { Edge, EdgeProps, Node, XYPosition, NodeProps, ReactFlowInstance, OnNodesChange } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { completeViewLayout, nextStructuralPosition, previewComponentDelete, propertyMatches, scopePath } from "@systemarch/domain";
+import { completeViewLayout, nextStructuralPosition, parentArtifact, previewComponentDelete, propertyMatches, scopePath } from "@systemarch/domain";
 import type { ArchitectureDocument, Component, Definition, Property, PropertyValue, PropertyValues, Relationship, StructuralView, View } from "@systemarch/domain";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
@@ -170,8 +171,9 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     setEdgeSelection((previous) => ({ ...previous, [scopeId]: id }));
   }
 
-  function openEngineering(focus:EngineeringFocus){setConnection(undefined);setPlacement(undefined);setViewMenu(false);setEngineering(focus);}
+  function openEngineering(focus:EngineeringFocus){if(!mayDiscardDraft())return;setConnection(undefined);setPlacement(undefined);setViewMenu(false);setEngineering(focus);}
   function navigateEngineering(ref:TraceRef){
+    if(!mayDiscardDraft())return;
     const s=document.semantic;
     setEngineering(undefined);setConnection(undefined);
     switch(ref.kind){
@@ -180,7 +182,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
       case "interface": {const p=s.interfaces?.[ref.id],c=p&&s.components[p.ownerComponentId];if(c&&p){revealSearch(c);setPortFocus(prev=>({id:p.id,request:(prev?.request??0)+1}));}break;}
       case "relationship": {const e=s.relationships?.[ref.id],c=e&&s.components[e.source.componentId];if(c){revealSearch(c);setEdgeSelection(prev=>({...prev,[c.scopeId]:ref.id}));setRightPanel("links");}break;}
       case "group": {const g=s.groups?.[ref.id];if(g){enter(g.scopeId);setRightCollapsed(false);setRightPanel("groups");}break;}
-      case "artifact":setEngineering({id:ref.id});break;
+      default: {const parent=parentArtifact(document,ref);if(parent)setEngineering({id:parent.id});}
     }
   }
   const contextRef:TraceRef=rightPanel==="links"&&document.semantic.relationships?.[openedEdge]?{kind:"relationship",id:openedEdge}:selected?{kind:"component",id:selected.id}:{kind:"scope",id:scopeId};
@@ -327,7 +329,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
           void dispatch({ kind: "component.delete", payload: { id: deleteTarget.id } });
         }} />}
       {tool?.(navigateEngineering)}
-      {engineering&&<EngineeringWorkspace key={engineering.id??engineering.owner?.id??"all"} focus={engineering} commands={commands} blocked={blocked} mode={mode} setMode={setMode} scopeId={scopeId} close={()=>setEngineering(undefined)} navigate={navigateEngineering}/>}
+      {engineering&&<EngineeringWorkspace key={engineering.id??engineering.owner?.id??"all"} focus={engineering} commands={commands} blocked={blocked} mode={mode} setMode={setMode} scopeId={scopeId} close={()=>{if(mayDiscardDraft())setEngineering(undefined);}} navigate={navigateEngineering}/>}
     </div>
   );
 }

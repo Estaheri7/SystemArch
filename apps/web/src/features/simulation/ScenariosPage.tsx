@@ -2,6 +2,7 @@ import { canonicalJson } from "@systemarch/domain";
 import type { Artifact, ScenarioInput } from "@systemarch/domain";
 import { useState } from "react";
 import styles from "../projects/projects.module.css";
+import { mayDiscardDraft, useUnsavedDraft } from "../projects/unsaved-draft.js";
 import { BehaviorEditor } from "./BehaviorEditor.js";
 import { LoadEditor } from "./LoadEditor.js";
 import type { SimulationProps } from "./SimulationPanel.js";
@@ -25,8 +26,9 @@ export function ScenariosPage(props: SimulationProps) {
   const stored = draft && document.semantic.scenarios?.[draft.id];
   const { version, ...saved } = stored ?? { version: 0 };
   const unsaved = !!draft && (!stored || canonicalJson(saved) !== canonicalJson(draft));
+  useUnsavedDraft(unsaved);
   const flow = draft && flows.find(({ id }) => id === draft.flowId);
-  const open = (next: ScenarioInput | undefined) => { if (!unsaved || window.confirm("Discard the unsaved scenario changes?")) setDraft(next); };
+  const open = (next: ScenarioInput | undefined) => { if (mayDiscardDraft()) setDraft(next); };
 
   if (!flows.length) return <><h2>Scenarios</h2><p>A scenario follows a flow. Create one under Engineering › Flows first.</p></>;
   return (

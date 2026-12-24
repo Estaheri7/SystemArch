@@ -14,6 +14,7 @@ import { DocumentationEditor,GeneratedDocumentation } from "./DocumentationEdito
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { useBranchCommands } from "./useBranchCommands.js";
 import styles from "./projects.module.css";
+import { mayDiscardDraft, useUnsavedDraft } from "./unsaved-draft.js";
 
 type Commands=ReturnType<typeof useBranchCommands>;
 export type EngineeringFocus={id?:string;owner?:TraceRef};
@@ -154,6 +155,7 @@ function TraceEditor({document,id,commands,blocked,navigate}:{document:Architect
 function ArtifactEditor({initial,saved,commands,blocked,navigate,onSave,onDelete}:{initial:ArtifactInput;saved?:Artifact;commands:Commands;blocked:boolean;navigate:Navigate;onSave:(id:string)=>void;onDelete:()=>void}){
   const document=commands.working.state,[draft,setDraft]=useState(initial),[tags,setTags]=useState(initial.tags.join(", ")),[error,setError]=useState(""),[deleting,setDeleting]=useState(false);
   const [tab,setTab]=useState<"details"|"traces"|"projection"|"verification">("details");
+  useUnsavedDraft(tags!==initial.tags.join(", ")||JSON.stringify(draft)!==JSON.stringify(initial));
   const blockers=saved?engineeringBlockers(document,artifactDeleteRefs(saved)):[];
   const refs=saved?[artifactRef(saved.id),...artifactChildren(saved).map(c=>c.ref)]:[];
   const linked=new Map<string,TraceRef>();
@@ -266,6 +268,7 @@ export function EngineeringWorkspace({commands,blocked,mode,setMode,focus,scopeI
   const owners=[...new Map(all.flatMap(a=>a.ownerRef?[[keyOf(a.ownerRef),a.ownerRef] as const]:[])).values()];
   const report=page==="matrix"||page==="generated"||page==="coverage";
   const open=(id:string)=>{
+    if(!mayDiscardDraft())return;
     const a=document.semantic.artifacts?.[id];
     if(a&&(report||isKind(page)&&a.kind!==page)){
       setPage(a.kind);setQuery("");setStatus("");setScope("");setOwner("");setFiltersOpen(false);
@@ -274,11 +277,11 @@ export function EngineeringWorkspace({commands,blocked,mode,setMode,focus,scopeI
   };
   const go:Navigate=ref=>{const parent=parentArtifact(document,ref);if(parent)open(parent.id);else navigate(ref);};
   function choosePage(next:EngineeringPage){
-    if(next===page)return;
+    if(next===page||!mayDiscardDraft())return;
     setPage(next);setDraft(undefined);setSelected("");setQuery("");setStatus("");setScope("");setOwner("");setFiltersOpen(false);setExpanded(false);
   }
   function create(){
-    if(blocked)return;
+    if(blocked||!mayDiscardDraft())return;
     const k=isKind(page)?page:newKind;
     setPage(k);setSelected("");setDraft(newArtifact(k,{kind:"scope",id:scopeId}));
   }

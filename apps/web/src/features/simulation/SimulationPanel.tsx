@@ -6,6 +6,7 @@ import { useSemanticHash } from "../analysis/shared.js";
 import { errorMessage } from "../projects/api.js";
 import type { CanvasOverlay } from "../projects/canvas-overlay.js";
 import styles from "../projects/projects.module.css";
+import { mayDiscardDraft } from "../projects/unsaved-draft.js";
 import type { useBranchCommands } from "../projects/useBranchCommands.js";
 import { readRuns } from "./api.js";
 import { ChecksPage } from "./ChecksPage.js";
@@ -50,7 +51,7 @@ export function SimulationPanel({ project, branch, commands, close, navigate, sh
       <header className={styles.engineeringHeader}>
         <h2>Simulate</h2>
         <div className={styles.editorActions}>
-          {(Object.keys(pages) as PageName[]).map((name) => <button key={name} type="button" aria-pressed={page === name} onClick={() => setPage(name)}>{pages[name]}</button>)}
+          {(Object.keys(pages) as PageName[]).map((name) => <button key={name} type="button" aria-pressed={page === name} onClick={() => { if (name !== page && mayDiscardDraft()) setPage(name); }}>{pages[name]}</button>)}
           <button type="button" onClick={close}>Close</button>
         </div>
       </header>
