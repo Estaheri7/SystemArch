@@ -2,6 +2,7 @@ import {flowStepKinds,flowEdgeKinds,flowReadiness,engineeringBlockers,traceRefLa
 import type {Artifact,ArtifactInput,ArchitectureDocument,TraceRef} from "@systemarch/domain";
 import {ReferencePicker} from "./EngineeringWorkspace.js";
 import {EngineeringGraph} from "./EngineeringGraph.js";
+import {engineeringGraph} from "@systemarch/interchange/render";
 import type {useBranchCommands} from "./useBranchCommands.js";
 import styles from "./projects.module.css";
 type Flow=Extract<ArtifactInput,{kind:"flow"}>;
@@ -28,6 +29,6 @@ export function FlowEditor({draft,change,disabled,document}:{draft:Flow;change:(
 }
 export function FlowProjection({artifact,commands,blocked,navigate}:{artifact:Extract<Artifact,{kind:"flow"}>;commands:ReturnType<typeof useBranchCommands>;blocked:boolean;navigate:(ref:TraceRef)=>void}){
  const {steps,edges}=artifact.body,doc=commands.working.state;
- return <><EngineeringGraph id={artifact.id} commands={commands} blocked={blocked} title="Flow graph" items={steps.map(s=>({id:s.id,label:s.kind.toUpperCase()+"\n"+s.name+(s.target?"\n"+traceRefLabel(doc,s.target):"")}))} links={edges.map(e=>({id:e.id,source:e.fromId,target:e.toId,label:[e.kind,e.choice,e.label,e.loopMax?"max "+e.loopMax:""].filter(Boolean).join(" · ")}))}/>
+ return <><EngineeringGraph id={artifact.id} commands={commands} blocked={blocked} title="Flow graph" {...engineeringGraph(doc,artifact)}/>
  <section className={styles.engineeringSection}><h3>Technical sequence</h3><p>Authored step order with explicit outgoing branches; layout never alters control order.</p><ol>{steps.map(s=><li key={s.id}><strong>{s.name} · {s.kind}</strong>{s.target&&<button type="button" onClick={()=>navigate(s.target!)}>{traceRefLabel(doc,s.target)}</button>}<ul>{edges.filter(e=>e.fromId===s.id).map(e=><li key={e.id}>→ {steps.find(t=>t.id===e.toId)?.name} · {e.kind} {e.choice} {e.probability!==undefined?"p="+e.probability:""} {e.loopMax?"max "+e.loopMax:""}</li>)}</ul></li>)}</ol></section></>;
 }

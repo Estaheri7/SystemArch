@@ -2,6 +2,7 @@ import {dataClassifications,dataShapes,engineeringBlockers} from "@systemarch/do
 import type {Artifact,ArtifactInput,ArchitectureDocument,TraceRef} from "@systemarch/domain";
 import {ReferencePicker} from "./EngineeringWorkspace.js";
 import {EngineeringGraph} from "./EngineeringGraph.js";
+import {engineeringGraph} from "@systemarch/interchange/render";
 import type {useBranchCommands} from "./useBranchCommands.js";
 import styles from "./projects.module.css";
 type Model=Extract<ArtifactInput,{kind:"data-model"}>;
@@ -50,5 +51,5 @@ export function DataModelEditor({draft,change,disabled,document}:{draft:Model;ch
  <button type="button" onClick={()=>update({mappings:[...b.mappings,{id:uid(),name:"Table",shape:"relational",dialect:"",partition:"",consistency:"",columns:[],indexes:[],foreignKeys:[]}]})}>+ Physical mapping</button></fieldset>;
 }
 export function DataModelProjection({artifact,commands,blocked}:{artifact:Extract<Artifact,{kind:"data-model"}>;commands:ReturnType<typeof useBranchCommands>;blocked:boolean}){
- return <EngineeringGraph id={artifact.id} commands={commands} blocked={blocked} title="Entity relationship diagram" items={artifact.body.entities.map(e=>({id:e.id,label:[e.name,...e.attributes.map(a=>(e.primaryKeyIds.includes(a.id)?"PK · ":"")+a.name+" : "+a.type+(a.nullable?"?":""))].join("\n")}))} links={artifact.body.relations.map(r=>({id:r.id,source:r.fromId,target:r.toId,label:r.from.min+".."+r.from.max+"  "+r.name+"  "+r.to.min+".."+r.to.max}))}/>;
+ return <EngineeringGraph id={artifact.id} commands={commands} blocked={blocked} title="Entity relationship diagram" {...engineeringGraph(commands.working.state,artifact)}/>;
 }

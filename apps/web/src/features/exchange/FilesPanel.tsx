@@ -2,6 +2,7 @@ import type { Branch, Project } from "@systemarch/local-http";
 import styles from "../projects/projects.module.css";
 import type { useBranchCommands } from "../projects/useBranchCommands.js";
 import { exportUrl } from "./api.js";
+import { DiagramExport } from "./DiagramExport.js";
 import { ImportForm } from "./ImportForm.js";
 import { InteropExport, InteropImportForm } from "./Interop.js";
 
@@ -25,6 +26,7 @@ export function FilesPanel({ project, branch, commands, close }: {
             </div>
             <small>The folder layout stores one readable file per item. Unpack it into a repository. Files edited by hand fail the checksum check on import.</small>
           </section>
+          <DiagramExport project={project} branch={branch} document={commands.working.state} />
           <InteropExport project={project} branch={branch} document={commands.working.state} />
           <InteropImportForm project={project} branch={branch} commands={commands} />
           <section className={styles.engineeringSection}>

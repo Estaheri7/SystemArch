@@ -2,35 +2,12 @@ import { Container, Graphics, Text } from "pixi.js";
 import type { Route, Relationship } from "@systemarch/domain";
 import { project } from "./geometry.js";
 import type { Point } from "./geometry.js";
-import { routeLegend } from "./route-legend.js";
+import { interpolate, relationshipStyle, routePoints as sharedRoute, selfLoop } from "@systemarch/interchange/render";
 export type WorldLink = {id:string;source:string;target:string;kind:Relationship["kind"];label:string;route?:Route};
-function appearance(kind:Relationship["kind"]) {
-  switch(kind) {
-    case "calls":case "routes-to":return routeLegend[0];
-    case "publishes":case "consumes":return routeLegend[1];
-    case "reads":case "writes":return routeLegend[2];
-    default:return routeLegend[3];
-  }
-}
-function interpolate(a:Point,b:Point,t:number) {return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t};}
+/** A link from a component to itself is drawn as a small loop. */
 export function routePoints(a:Point,b:Point,route?:Route) {
-  const anchors=[a,...(route?.waypoints??[]),b];
-  const points:Point[]=[project(a)];
-  for(let i=1;i<anchors.length;i++){
-    const start=anchors[i-1]!,end=anchors[i]!;
-    if(route?.style==="orthogonal")points.push(project({x:end.x,y:start.y}));
-    if(route?.style==="curved"){
-      const p=project(start),q=project(end), bend=Math.min(80,Math.max(20,Math.abs(p.x-q.x)*.22));
-      for(let j=1;j<17;j++){
-        const t=j/16, m=interpolate(p,q,t);
-        points.push({x:m.x,y:m.y-Math.sin(Math.PI*t)*bend});
-      }
-    }else points.push(project(end));
-  }
-  if(a.x===b.x&&a.y===b.y&&anchors.length===2){
-    const p=project(a);return [p,{x:p.x+72,y:p.y-15},{x:p.x+72,y:p.y+35},{x:p.x+10,y:p.y+35},p];
-  }
-  return points;
+  if(a.x===b.x&&a.y===b.y&&!route?.waypoints.length)return selfLoop(project(a));
+  return sharedRoute(a,b,route);
 }
 export function drawLink(container:Container,link:WorldLink,a:Point,b:Point,selected:boolean){
   const vertices=routePoints(a,b,link.route);
@@ -40,7 +17,7 @@ export function drawLink(container:Container,link:WorldLink,a:Point,b:Point,sele
   const len=Math.hypot(tip.x-prior.x,tip.y-prior.y), trim=Math.min(50,len*.45);
   const end=interpolate(tip,prior,trim/len);
   vertices[vertices.length-1]=end;
-  const {color,pattern}=appearance(link.kind),g=new Graphics();
+  const {color,pattern}=relationshipStyle(link.kind),g=new Graphics();
   const width=selected?4:2;
   const totalDistance=vertices.slice(1).reduce((sum,q,i)=>sum+Math.hypot(q.x-vertices[i]!.x,q.y-vertices[i]!.y),0);
   for(let i=1;i<vertices.length;i++){
