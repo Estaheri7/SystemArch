@@ -1,4 +1,5 @@
 import { engineeringBlockers } from "./artifacts.js";
+import { planReplacement, replacementSchema } from "./replacement.js";
 import { z } from "zod";
 import { definitionRefSchema, entityIdSchema } from "./identity.js";
 import { definitionKey,propertyMatches,propertyValuesSchema } from "./definitions.js";
@@ -7,7 +8,9 @@ import type { ArchitectureDocument } from "./schema.js";
 import { editFailure,editSuccess } from "./edit-result.js";
 
 export const upgradePayload=z.strictObject({id:entityIdSchema,target:definitionRefSchema,previewVersion:z.int().nonnegative(),
-  values:propertyValuesSchema,removeRelationshipIds:z.array(entityIdSchema).max(10000),confirm:z.literal(true)});
+  values:propertyValuesSchema,removeRelationshipIds:z.array(entityIdSchema).max(10000),confirm:z.literal(true),
+  /** Required when the target has a reusable interior. */
+  replacement:replacementSchema.optional()});
 
 export function previewUpgrade(document:ArchitectureDocument,id:string,target:DefinitionPin){
   const c=document.semantic.components[id];if(!c)return;
@@ -32,11 +35,16 @@ export function previewUpgrade(document:ArchitectureDocument,id:string,target:De
     removedPorts,removedEdges,mappings,added,retained:ports.filter(p=>!portIds.has(p.id))};
 }
 
-export function reduceUpgrade(document:ArchitectureDocument,payload:z.infer<typeof upgradePayload>,resolve:(ref:z.infer<typeof definitionRefSchema>)=>DefinitionPin|undefined,newId:()=>string){
+export function reduceUpgrade(document:ArchitectureDocument,payload:z.infer<typeof upgradePayload>,resolve:(ref:z.infer<typeof definitionRefSchema>)=>DefinitionPin|undefined,newId:()=>string,now:number){
   const c=document.semantic.components[payload.id];const pin=resolve(payload.target);
   if(!c||!pin)return editFailure("upgrade_missing","Component or target version is unavailable.");
   const old=document.semantic.definitions?.find(p=>p.definition.id===c.definitionRef.definitionId&&p.definition.version===c.definitionRef.version);
-  if(old?.definition.kind==="composite"||pin.definition.kind==="composite")return editFailure("composite_upgrade","Composite upgrades require explicit replacement of the interior; no in-place merge is permitted.");
+  if(pin.definition.composite){
+    if(!payload.replacement)return editFailure("composite_upgrade","Preview how the interior will be replaced first.");
+    const plan=planReplacement(document,c.id,pin,payload.values,payload.replacement,resolve,newId,now);
+    return plan.document?editSuccess(plan.document,"Replace composite interior"):editFailure("replacement_blocked",plan.blockers.join(" "));
+  }
+  if(old?.definition.kind==="composite"||pin.definition.kind==="composite")return editFailure("composite_upgrade","A component with an interior can only change to a definition that brings its own interior.");
   const plan=previewUpgrade(document,c.id,pin)!;
   const approved=new Set(payload.removeRelationshipIds);
   if(approved.size!==plan.removedEdges.length||plan.removedEdges.some(e=>!approved.has(e.id)))return editFailure("upgrade_dependencies","Review and approve the exact relationships to remove.");

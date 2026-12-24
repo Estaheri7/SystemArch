@@ -8,12 +8,15 @@ import { EventContractEditor } from "./EventContractEditor.js";
 import { ContractEditor } from "./ContractsEditor.js";
 import { RequirementEditor } from "./RequirementsEditor.js";
 import { RequirementCoverage } from "./RequirementsEditor.js";
-import { artifactInputSchema, artifactStatuses, artifactChildren,artifactReferenceEdges, artifactDeleteRefs, isArchitectureRef, parentArtifact, requirementCoverage, engineeringBlockers, relatedTraces, sameTraceRef, traceKinds, traceRefs, traceRefLabel } from "@systemarch/domain";
+import { artifactInputSchema, artifactStatuses, artifactChildren,artifactReferenceEdges, isArchitectureRef, parentArtifact, relatedTraces, sameTraceRef, traceKinds, traceRefs, traceRefLabel } from "@systemarch/domain";
 import type { ArchitectureDocument, Artifact, ArtifactInput, TraceRef, TraceLink } from "@systemarch/domain";
 import { DocumentationEditor,GeneratedDocumentation } from "./DocumentationEditor.js";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { RemovalDialog } from "./RemovalDialog.js";
 import type { useBranchCommands } from "./useBranchCommands.js";
 import styles from "./projects.module.css";
+import { coverageLabels, useCoverage } from "../simulation/coverage.js";
+import { mayDiscardDraft, useUnsavedDraft } from "./unsaved-draft.js";
 
 type Commands=ReturnType<typeof useBranchCommands>;
 export type EngineeringFocus={id?:string;owner?:TraceRef};
@@ -50,7 +53,7 @@ export function ReferencePicker({document,value,change,label,allowArtifact=true,
     <legend>{label}</legend>
     <div className={styles.engineeringTwo}>
       <label>Kind<select value={kind} onChange={e=>{setKind(e.target.value as TraceRef["kind"]);setQuery("");change(undefined);}}>
-        {(["scope","component","interface","relationship","group","artifact","decision-option","deployment-capacity","deployment-route","deployment-instance","deployment-resource","deployment-zone","environment","flow-edge","flow-step","data-fk","data-index","data-column","data-mapping","data-relation","data-attribute","data-entity","channel","message","schema-field","operation","criterion"] as const).filter(k=>(allowArtifact||isArchitectureRef({kind:k,id:""} as TraceRef))&&(!allowedKinds||allowedKinds.includes(k))).map(k=><option key={k}>{k}</option>)}
+        {(["scope","component","interface","relationship","group","artifact","decision-option","deployment-capacity","deployment-route","deployment-instance","deployment-resource","deployment-zone","environment","flow-edge","flow-step","data-fk","data-index","data-constraint","data-column","data-mapping","data-relation","data-attribute","data-entity","channel","message","schema-field","operation","criterion"] as const).filter(k=>(allowArtifact||isArchitectureRef({kind:k,id:""} as TraceRef))&&(!allowedKinds||allowedKinds.includes(k))).map(k=><option key={k}>{k}</option>)}
       </select></label>
       <label>Find<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name or ID"/></label>
     </div>
@@ -91,19 +94,6 @@ export function newArtifact(kind:ArtifactInput["kind"],ownerRef?:TraceRef):Artif
 }
 function inputOf(artifact:Artifact):ArtifactInput{
   const {createdAt:_created,updatedAt:_updated,...input}=artifact;return input;
-}
-/** Safe text-only Markdown preview: no HTML injection, remote images or network fetch. */
-export function MarkdownPreview({text}:{text:string}){
-  let code=false;
-  return <div className={styles.markdownPreview}>{text.split("\n").map((line,i)=>{
-    if(/^```/.test(line)){code=!code;return null;}
-    if(code)return <pre key={i}>{line||" "}</pre>;
-    const heading=/^(#{1,6})\s+(.+)$/.exec(line);
-    if(heading)return <strong key={i} className={styles.markdownHeading}>{heading[2]}</strong>;
-    const bullet=/^\s*[-*+]\s+(.+)$/.exec(line);
-    if(bullet)return <div key={i}>• {bullet[1]}</div>;
-    return <div key={i}>{line||"\u00a0"}</div>;
-  })}</div>;
 }
 export function ArtifactBodyEditor({draft,change,disabled,document,projectId}:{draft:ArtifactInput;change:(next:ArtifactInput)=>void;disabled:boolean;document:ArchitectureDocument;projectId:string}){
   if(draft.kind==="requirement")return <RequirementEditor draft={draft} change={change} disabled={disabled} document={document}/>;
@@ -154,7 +144,7 @@ function TraceEditor({document,id,commands,blocked,navigate}:{document:Architect
 function ArtifactEditor({initial,saved,commands,blocked,navigate,onSave,onDelete}:{initial:ArtifactInput;saved?:Artifact;commands:Commands;blocked:boolean;navigate:Navigate;onSave:(id:string)=>void;onDelete:()=>void}){
   const document=commands.working.state,[draft,setDraft]=useState(initial),[tags,setTags]=useState(initial.tags.join(", ")),[error,setError]=useState(""),[deleting,setDeleting]=useState(false);
   const [tab,setTab]=useState<"details"|"traces"|"projection"|"verification">("details");
-  const blockers=saved?engineeringBlockers(document,artifactDeleteRefs(saved)):[];
+  useUnsavedDraft(tags!==initial.tags.join(", ")||JSON.stringify(draft)!==JSON.stringify(initial));
   const refs=saved?[artifactRef(saved.id),...artifactChildren(saved).map(c=>c.ref)]:[];
   const linked=new Map<string,TraceRef>();
   const add=(ref:TraceRef)=>{if(!refs.some(r=>sameTraceRef(ref,r)))linked.set(keyOf(ref),ref);};
@@ -203,17 +193,14 @@ function ArtifactEditor({initial,saved,commands,blocked,navigate,onSave,onDelete
           {[...linked.values()].map(ref=><button type="button" key={keyOf(ref)} onClick={()=>navigate(ref)}><UiIcon name={ref.kind==="component"?"server":ref.kind==="artifact"?"file":"link"} size={17}/><span>{traceRefLabel(document,ref)}<small>{ref.kind}</small></span><UiIcon name="right" size={14}/></button>)}
           <button type="button" className={styles.addTraceAction} onClick={()=>setTab("traces")}><UiIcon name="plus" size={16}/> Add or edit trace links</button>
         </section>
-        {saved.kind==="requirement"&&<section className={styles.linkedObjects}><h3>Verification</h3><button type="button" onClick={()=>setTab("verification")}><UiIcon name="shield" size={17}/><span>{verifications.length} verification definitions</span><small>Not evaluated</small><UiIcon name="right" size={14}/></button></section>}
+        {saved.kind==="requirement"&&<section className={styles.linkedObjects}><h3>Verification</h3><button type="button" onClick={()=>setTab("verification")}><UiIcon name="shield" size={17}/><span>{verifications.length} verification definitions</span><UiIcon name="right" size={14}/></button></section>}
         <details className={styles.editorDisclosure}><summary>Identity and history</summary><code>{saved.id}</code>
           <p>Created {new Date(saved.createdAt).toLocaleString()} · Updated {new Date(saved.updatedAt).toLocaleString()}</p>
           {saved.ownerRef&&<button type="button" onClick={()=>navigate(saved.ownerRef!)}>Open owner: {refDescription(document,saved.ownerRef)}</button>}
         </details>
         <details className={styles.editorDisclosure}><summary>Delete artifact</summary>
           <button type="button" className={styles.dangerAction} disabled={blocked} onClick={()=>setDeleting(!deleting)}>Preview artifact deletion</button>
-          {deleting&&<><p>{blockers.length?"Remove or repair these references before deleting:":"Delete “"+saved.title+"”? This can be undone."}</p>
-            {!!blockers.length&&<ul>{blockers.map((b,i)=><li key={i}>{b}</li>)}</ul>}
-            <button type="button" disabled={blocked||!!blockers.length} onClick={async()=>{if(await commands.dispatch({kind:"artifact.delete",payload:{id:saved.id}}))onDelete();}}>Delete artifact</button>
-            <button type="button" onClick={()=>setDeleting(false)}>Cancel</button></>}
+          {deleting&&<RemovalDialog target={{kind:"artifact",id:saved.id}} commands={commands} blocked={blocked} close={()=>setDeleting(false)} onRemoved={onDelete}/>}
         </details>
       </div>
       <div hidden={tab!=="traces"}><TraceEditor document={document} id={saved.id} commands={commands} blocked={blocked} navigate={navigate}/></div>
@@ -222,9 +209,9 @@ function ArtifactEditor({initial,saved,commands,blocked,navigate,onSave,onDelete
         {saved.kind==="flow"&&<FlowProjection artifact={saved} commands={commands} blocked={blocked} navigate={navigate}/>}
         {saved.kind==="data-model"&&<DataModelProjection artifact={saved} commands={commands} blocked={blocked}/>}
       </>}
-      {tab==="verification"&&<section className={styles.linkedObjects}><h3>Verification definitions</h3><p>Definitions describe expected evidence. They are not executed here.</p>
+      {tab==="verification"&&<section className={styles.linkedObjects}><h3>Verification definitions</h3><p>Definitions describe the expected evidence. They are evaluated when a load scenario runs, and each run keeps its results.</p>
         {!verifications.length&&<p>No verification definitions reference this requirement.</p>}
-        {verifications.map(v=><button type="button" key={v.id} onClick={()=>navigate(artifactRef(v.id))}><UiIcon name="shield" size={17}/><span>{v.title}<small>{v.body.mode} · {v.body.readiness}</small></span><small>Not evaluated</small><UiIcon name="right" size={14}/></button>)}
+        {verifications.map(v=><button type="button" key={v.id} onClick={()=>navigate(artifactRef(v.id))}><UiIcon name="shield" size={17}/><span>{v.title}<small>{v.body.mode} · {v.body.readiness}</small></span><UiIcon name="right" size={14}/></button>)}
       </section>}
     </>}
   </div>;
@@ -260,12 +247,14 @@ export function EngineeringWorkspace({commands,blocked,mode,setMode,focus,scopeI
   const [expanded,setExpanded]=useState(false);
   const artifact=document.semantic.artifacts?.[selected];
   const all=Object.values(document.semantic.artifacts??{});
+  const coverage=useCoverage(commands.projectId,document);
   const relevant=all.filter(a=>!isKind(page)||a.kind===page);
   const filtered=relevant.filter(a=>(!status||a.status===status)&&(!scope||scopeOf(document,a.ownerRef)===scope)&&
     (!owner||(owner==="unowned"?!a.ownerRef:a.ownerRef&&keyOf(a.ownerRef)===owner))&&[a.id,a.title,a.description,...a.tags].join(" ").toLowerCase().includes(query.toLowerCase())).sort((a,b)=>a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
   const owners=[...new Map(all.flatMap(a=>a.ownerRef?[[keyOf(a.ownerRef),a.ownerRef] as const]:[])).values()];
   const report=page==="matrix"||page==="generated"||page==="coverage";
   const open=(id:string)=>{
+    if(!mayDiscardDraft())return;
     const a=document.semantic.artifacts?.[id];
     if(a&&(report||isKind(page)&&a.kind!==page)){
       setPage(a.kind);setQuery("");setStatus("");setScope("");setOwner("");setFiltersOpen(false);
@@ -274,11 +263,11 @@ export function EngineeringWorkspace({commands,blocked,mode,setMode,focus,scopeI
   };
   const go:Navigate=ref=>{const parent=parentArtifact(document,ref);if(parent)open(parent.id);else navigate(ref);};
   function choosePage(next:EngineeringPage){
-    if(next===page)return;
+    if(next===page||!mayDiscardDraft())return;
     setPage(next);setDraft(undefined);setSelected("");setQuery("");setStatus("");setScope("");setOwner("");setFiltersOpen(false);setExpanded(false);
   }
   function create(){
-    if(blocked)return;
+    if(blocked||!mayDiscardDraft())return;
     const k=isKind(page)?page:newKind;
     setPage(k);setSelected("");setDraft(newArtifact(k,{kind:"scope",id:scopeId}));
   }
@@ -305,7 +294,7 @@ export function EngineeringWorkspace({commands,blocked,mode,setMode,focus,scopeI
           </div>
           {mode==="explore"&&<p className={styles.railNote}>Read-only workspace. Switch to Build to edit artifacts.</p>}
         </header>
-        {report?<div className={styles.engineeringReport}>{page==="matrix"?<TraceMatrix document={document} navigate={go}/>:page==="generated"?<GeneratedDocumentation document={document} workingVersion={commands.working.workingVersion}/>:<RequirementCoverage document={document} navigate={go}/>}</div>:
+        {report?<div className={styles.engineeringReport}>{page==="matrix"?<TraceMatrix document={document} navigate={go}/>:page==="generated"?<GeneratedDocumentation document={document} workingVersion={commands.working.workingVersion}/>:<RequirementCoverage document={document} coverage={coverage} navigate={go}/>}</div>:
         <div className={styles.engineeringMasterDetail} data-editing={editing} data-expanded={expanded&&editing}>
           <section className={styles.engineeringMaster} aria-label="Artifacts list">
             <div className={styles.artifactToolbar}>
@@ -323,12 +312,12 @@ export function EngineeringWorkspace({commands,blocked,mode,setMode,focus,scopeI
             <div className={styles.artifactTableFrame}>
               <table className={styles.artifactTable}><thead><tr><th>ID</th><th>{page==="requirement"?"Requirement":"Artifact"}</th>{page==="requirement"?<th>Priority</th>:<th>Kind</th>}<th>Status</th>{page==="requirement"&&<th>Coverage</th>}</tr></thead>
                 <tbody>{filtered.map(a=>{
-                  const c=a.kind==="requirement"?requirementCoverage(document,a):undefined;
+                  const c=coverage.states?.get(a.id);
                   return <tr key={a.id} data-selected={selected===a.id&&!draft} onClick={()=>open(a.id)}>
                     <td><code title={a.id}>{a.id.slice(0,8)}</code></td><td><button className={styles.artifactTitleButton} type="button" aria-pressed={selected===a.id&&!draft} onClick={e=>{e.stopPropagation();open(a.id);}}>{a.title}</button></td>
                     <td>{page==="requirement"&&a.kind==="requirement"?<span className={styles.artifactPriority} data-priority={a.body.priority}>{a.body.priority}</span>:singular[a.kind]}</td>
                     <td><span className={styles.artifactStatus} data-status={a.status}>{a.status}</span></td>
-                    {page==="requirement"&&<td><span className={styles.coverageState} data-covered={c?.status==="covered"}><UiIcon name="link" size={14}/>{c?.status==="covered"?"Covered":"Missing"}</span></td>}
+                    {page==="requirement"&&<td><span className={styles.coverageState} data-state={c}><UiIcon name={c==="verified"?"check":"link"} size={14}/>{c?coverageLabels[c]:"Loading…"}</span></td>}
                   </tr>;
                 })}</tbody>
               </table>

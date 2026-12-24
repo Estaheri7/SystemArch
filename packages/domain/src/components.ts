@@ -2,7 +2,7 @@ import { engineeringBlockers } from "./artifacts.js";
 import { z } from "zod";
 import { definitionKey, propertyMatches, propertyReferences, propertyValuesSchema } from "./definitions.js";
 import type { DefinitionPin, PropertyValues } from "./definitions.js";
-import { definitionRefSchema, entityIdSchema, nameSchema, pointSchema } from "./schema.js";
+import { componentDescriptionSchema, definitionRefSchema, entityIdSchema, nameSchema, pointSchema } from "./schema.js";
 import type { ArchitectureDocument } from "./schema.js";
 import { instantiateComposite } from "./composites.js";
 import { removeRoutes } from "./links.js";
@@ -13,7 +13,8 @@ export const structuralPayloads = {
     id: entityIdSchema, scopeId: entityIdSchema, viewId: entityIdSchema,
     definitionRef: definitionRefSchema, position: pointSchema, values:propertyValuesSchema.optional(),
   }),
-  "component.update": z.strictObject({ id: entityIdSchema, name: nameSchema, values: propertyValuesSchema }),
+  "component.update": z.strictObject({ id: entityIdSchema, name: nameSchema, values: propertyValuesSchema,
+    description: componentDescriptionSchema.optional() }),
   "component.move": z.strictObject({ id: entityIdSchema, viewId: entityIdSchema, position: pointSchema }),
   "component.delete": z.strictObject({ id: entityIdSchema }),
 };
@@ -134,8 +135,10 @@ export function reduceStructural(
         return failure("invalid_property", `${property.label} is required.`);
       }
     }
+    // An edit without a description keeps the saved one; an empty text clears it.
+    const { description: saved, ...rest } = component, description = (command.payload.description ?? saved)?.trim();
     return success({ ...document, semantic: {
-      ...semantic, components: { ...components, [component.id]: { ...component, name, ...(definition && { values }) } },
+      ...semantic, components: { ...components, [component.id]: { ...rest, name, ...(description && { description }), ...(definition && { values }) } },
     } }, "Update component");
   }
   if (command.kind === "component.move") {

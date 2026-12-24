@@ -1,4 +1,4 @@
-import { engineeringBlockers } from "@systemarch/domain";
+import { RemovalDialog } from "./RemovalDialog.js";
 import { tagsSchema, scopePath } from "@systemarch/domain";
 import type { ArchitectureDocument, Component, Group, View } from "@systemarch/domain";
 import { useState } from "react";
@@ -83,7 +83,7 @@ export function GroupManager({groups,components,view,scopeId,commands,blocked,se
         {view.groupStateById?.[g.id]?.collapsed?"Expand in view":"Collapse in view"}</button>}
       <button type="button" disabled={blocked} onClick={()=>setEditing(g.id)}>Edit</button>
       <button type="button" disabled={blocked} onClick={()=>setRemoving(g.id)}>Remove</button>
-      {removing===g.id&&<><p>Remove annotation only? Components and relationships remain.</p>{engineeringBlockers(commands.working.state,[{kind:"group",id:g.id}]).map((ref,i)=><p key={i} role="status">{ref}</p>)}<button disabled={blocked||!!engineeringBlockers(commands.working.state,[{kind:"group",id:g.id}]).length} onClick={async()=>{if(await commands.dispatch({kind:"group.delete",payload:{id:g.id}}))setRemoving("");}}>Confirm remove</button><button onClick={()=>setRemoving("")}>Cancel</button></>}
+      {removing===g.id&&<RemovalDialog target={{kind:"group",id:g.id}} commands={commands} blocked={blocked} close={()=>setRemoving("")}/>}
     </div>)}
     {(group||editing==="new")&&<GroupForm key={group?.id??"new"} group={group} components={components} selection={selectedIds} scopeId={scopeId}
       commands={commands} blocked={blocked} close={()=>setEditing(undefined)}/>}
@@ -111,18 +111,18 @@ export function BulkSelection({components,ids,setIds,view,commands,blocked}:{
 }){
   const [dx,setDx]=useState("1"),[dy,setDy]=useState("0");
   const [error,setError]=useState("");
-  const placed=view?.kind==="world"?ids.flatMap(id=>view.layoutByEntityId[id]?[{componentId:id,position:view.layoutByEntityId[id]!}]:[]):[];
+  const world=view?.kind==="world",placed=view?ids.flatMap(id=>view.layoutByEntityId[id]?[{componentId:id,position:view.layoutByEntityId[id]!}]:[]):[];
   return <details className={styles.managementPanel}><summary>Multi-selection · {ids.length} selected</summary>
     <div className={styles.editorActions}><button type="button" onClick={()=>setIds(components.map(c=>c.id))}>Select all in scope</button><button type="button" onClick={()=>setIds([])}>Clear selection</button></div>
     <div className={styles.searchResults}>{components.map(c=><label key={c.id}><input type="checkbox" checked={ids.includes(c.id)} onChange={e=>setIds(e.target.checked?[...ids,c.id]:ids.filter(id=>id!==c.id))}/>{c.name} · {c.id.slice(0,8)}</label>)}</div>
-    {view?.kind==="world"&&<form className={styles.form} onSubmit={async e=>{
+    {view&&<form className={styles.form} onSubmit={async e=>{
       e.preventDefault();const x=Number(dx),y=Number(dy);
       const placements=placed.map(p=>({componentId:p.componentId,position:{...p.position,x:p.position.x+x,y:p.position.y+y}}));
-      if(!dx.trim()||!dy.trim()||!Number.isFinite(x)||!Number.isFinite(y)||placements.some(p=>Math.max(Math.abs(p.position.x),Math.abs(p.position.y))>1_000_000)){setError("Enter a valid tile offset within the coordinate limits.");return;}
+      if(!dx.trim()||!dy.trim()||!Number.isFinite(x)||!Number.isFinite(y)||placements.some(p=>Math.max(Math.abs(p.position.x),Math.abs(p.position.y))>1_000_000)){setError("Enter a valid offset within the coordinate limits.");return;}
       if(await commands.dispatch({kind:"view.layout",payload:{id:view.id,placements}}))setError("");
-    }}><label>Δ X tiles<input type="number" step="any" value={dx} disabled={blocked} required onChange={e=>setDx(e.target.value)}/></label>
-      <label>Δ Y tiles<input type="number" step="any" value={dy} disabled={blocked} required onChange={e=>setDy(e.target.value)}/></label>
+    }}><label>Δ X {world?"tiles":"units"}<input type="number" step="any" value={dx} disabled={blocked} required onChange={e=>setDx(e.target.value)}/></label>
+      <label>Δ Y {world?"tiles":"units"}<input type="number" step="any" value={dy} disabled={blocked} required onChange={e=>setDy(e.target.value)}/></label>
       <button disabled={blocked||!placed.length}>Move {placed.length} placed components</button>{error&&<p role="alert">{error}</p>}</form>}
-    {view?.kind==="world"&&placed.length!==ids.length&&<p>Unplaced selections are not moved.</p>}
+    {view&&placed.length!==ids.length&&<p>Unplaced selections are not moved.</p>}
   </details>;
 }

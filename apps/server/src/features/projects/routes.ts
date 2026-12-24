@@ -12,14 +12,20 @@ import {
   portDeletePreviewInput,
   scopeDeletePreviewInput,
   projectsPath,
-  renameProjectSchema,
+  updateProjectSchema,
 } from "@systemarch/local-http";
 import type { FastifyInstance } from "fastify";
 import { ProjectProblem } from "../../infra/db/project-problem.js";
-import type { ProjectRepository } from "../../infra/db/projects.js";
+import type { openStorage } from "../../infra/db/storage.js";
+import { InterchangeError } from "@systemarch/interchange";
+import { registerSimulation } from "../simulation/routes.js";
+import { registerExchange } from "../exchange/routes.js";
+import { registerBackup } from "../exchange/backup.js";
+import { registerInterop } from "../exchange/interop.js";
 import { sendError } from "../../infra/http/response.js";
+import { registerRevisions } from "./revision-routes.js";
 
-function parse<T>(schema: { safeParse: (input: unknown) => { success: true; data: T } | { success: false } }, input: unknown): T {
+export function parse<T>(schema: { safeParse: (input: unknown) => { success: true; data: T } | { success: false } }, input: unknown): T {
   const result = schema.safeParse(input);
   if (!result.success) {
     throw new ProjectProblem(400, "invalid_request", "Check the project name, identifiers, and request fields.");
@@ -27,7 +33,10 @@ function parse<T>(schema: { safeParse: (input: unknown) => { success: true; data
   return result.data;
 }
 
-export function registerProjects(app: FastifyInstance, repository: ProjectRepository | undefined) {
+type Storage = Awaited<ReturnType<typeof openStorage>>;
+
+export function registerProjects(app: FastifyInstance, storage: Storage | undefined) {
+  const repository = storage?.repository;
   function store() {
     if (!repository) {
       throw new ProjectProblem(
@@ -40,6 +49,7 @@ export function registerProjects(app: FastifyInstance, repository: ProjectReposi
 
   app.register((routes, _options, done) => {
     routes.setErrorHandler((error, _request, reply) => {
+      if (error instanceof InterchangeError) return sendError(reply, 422, error.code, error.message);
       if (error instanceof ProjectProblem) return sendError(reply, error.status, error.code, error.message);
       if (error instanceof Error && "statusCode" in error && typeof error.statusCode === "number" &&
         error.statusCode >= 400 && error.statusCode < 500) {
@@ -77,8 +87,8 @@ export function registerProjects(app: FastifyInstance, repository: ProjectReposi
     routes.get(one, async (request) => store().get(parse(projectParamsSchema, request.params).pid));
     routes.patch(one, async (request) => {
       const { pid } = parse(projectParamsSchema, request.params);
-      const input = parse(renameProjectSchema, request.body);
-      return store().change(pid, input.expectedMetaVersion, { name: input.name });
+      const input = parse(updateProjectSchema, request.body);
+      return store().change(pid, input.expectedMetaVersion, { name: input.name, ...(input.description !== undefined && { description: input.description }) });
     });
     routes.post(`${one}/duplicate`, async (request, reply) => {
       const { pid } = parse(projectParamsSchema, request.params);
@@ -110,10 +120,17 @@ export function registerProjects(app: FastifyInstance, repository: ProjectReposi
       if (!state.semantic.interfaces?.[id]) throw new ProjectProblem(404, "interface_not_found", "This port no longer exists.");
       return { workingVersion, engineeringReferences:engineeringBlockers(state,[{kind:"interface",id},...portRelationships(state,id).map(e=>({kind:"relationship" as const,id:e.id}))]), relationships: portRelationships(state, id), mappingParents: mappingParents(state,id).map(({id,name,ownerComponentId})=>({id,name,ownerComponentId})) };
     });
-    routes.post(`${one}/branches/:bid/commands`, async (request) => {
+    routes.post(`${one}/branches/:bid/commands`, { bodyLimit: 20 * 1024 * 1024 }, async (request) => {
       const { pid, bid } = parse(branchParamsSchema, request.params);
       return store().executeCommand(pid, bid, parse(branchCommandSchema, request.body));
     });
+    registerRevisions(routes, one, store);
+    if (storage) {
+      registerExchange(routes, one, storage);
+      registerInterop(routes, one, storage);
+      registerBackup(routes, one, storage);
+      registerSimulation(routes, one, storage);
+    }
     routes.get(preferencesPath, async () => store().getPreferences());
     routes.patch(preferencesPath, async (request) => store().setPreferences(parse(preferencesSchema, request.body)));
     done();

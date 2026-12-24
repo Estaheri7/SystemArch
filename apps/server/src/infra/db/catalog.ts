@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { catalogSchema, definitionSchema } from "@systemarch/catalog";
 import { starters,expandedCatalog } from "@systemarch/catalog/starters";
 import { canonicalJson,validateCompositeDefinition,entityIdSchema } from "@systemarch/domain";
+import type { DefinitionPin } from "@systemarch/domain";
 import { ProjectProblem } from "./project-problem.js";
 import type Database from "better-sqlite3";
 
@@ -76,8 +77,25 @@ export function catalogRepository(db: Database.Database) {
     insert.run(definition.id,definition.version,digest,bytes);
     return {definition,hash:digest};
   }).immediate;
+  /** Add verified definitions from a pack or backup. Existing versions must match exactly. */
+  function install(pins: readonly DefinitionPin[]) {
+    let added = 0;
+    for (const { definition, hash: expected } of pins) {
+      const bytes = canonicalJson(definitionSchema.parse(definition));
+      const existing = get.get(definition.id, definition.version);
+      if (hash(bytes) !== expected || (existing && existing.hash !== expected)) {
+        throw new ProjectProblem(409, "definition_conflict", `${definition.id}@${definition.version} has different content.`);
+      }
+      if (existing) continue;
+      if (readAll.all().length >= 1000) throw new ProjectProblem(422, "catalog_limit", "The catalog is full.");
+      insert.run(definition.id, definition.version, expected, bytes);
+      added += 1;
+    }
+    return added;
+  }
   return {
     save,
+    install,
     resolve(ref: { definitionId: string; version: string }) {
       const row = get.get(ref.definitionId, ref.version);
       return row && verify(row);

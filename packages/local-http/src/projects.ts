@@ -28,8 +28,8 @@ export const createProjectSchema = z.strictObject({
   description: description.optional(),
 });
 export const metadataVersionSchema = z.strictObject({ expectedMetaVersion: version });
-export const renameProjectSchema = metadataVersionSchema.extend({ name: projectName });
-export const duplicateProjectSchema = renameProjectSchema;
+export const updateProjectSchema = metadataVersionSchema.extend({ name: projectName, description: description.optional() });
+export const duplicateProjectSchema = metadataVersionSchema.extend({ name: projectName });
 
 export const projectParamsSchema = z.strictObject({ pid: entityIdSchema });
 export const branchParamsSchema = projectParamsSchema.extend({ bid: entityIdSchema });
@@ -38,6 +38,9 @@ export const branchListSchema = z.array(z.strictObject({
   projectId: entityIdSchema,
   name: z.string().min(1).max(256),
   workingVersion: version,
+  headRevisionId: entityIdSchema.nullable(),
+  // True when the working state differs from the head revision, or none exists.
+  dirty: z.boolean(),
 }));
 export const branchStateSchema = z.strictObject({
   workingVersion: version,

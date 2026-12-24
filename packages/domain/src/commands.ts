@@ -1,6 +1,9 @@
 import { artifactPayloads, reduceArtifact, engineeringBlockers } from "./artifacts.js";
+import { reduceScenario, scenarioPayloads } from "./scenario-schema.js";
+import { reduceReview, reviewPayloads } from "./review-schema.js";
 import { upgradePayload,reduceUpgrade } from "./upgrade.js";
 import { groupPayloads, reduceGroup } from "./groups.js";
+import { reduceRemoval, removalPayload } from "./cascade.js";
 import { reduceView, viewPayloads } from "./views.js";
 import { previewScopeDelete, reduceScope, scopePayloads } from "./scopes.js";
 import type { EditResult } from "./edit-result.js";
@@ -49,6 +52,10 @@ export const branchCommandSchema = z.discriminatedUnion("kind", [
   z.strictObject({ ...envelope, kind: z.literal("group.delete"), payload: groupPayloads["group.delete"] }),
   z.strictObject({ ...envelope, kind: z.literal("group.collapse"), payload: groupPayloads["group.collapse"] }),
   z.strictObject({ ...envelope, kind: z.literal("component.tags"), payload: groupPayloads["component.tags"] }),
+  z.strictObject({ ...envelope, kind: z.literal("entity.remove"), payload: removalPayload }),
+  z.strictObject({ ...envelope, kind: z.literal("engineering-view.create"), payload: artifactPayloads["engineering-view.create"] }),
+  z.strictObject({ ...envelope, kind: z.literal("engineering-view.rename"), payload: artifactPayloads["engineering-view.rename"] }),
+  z.strictObject({ ...envelope, kind: z.literal("engineering-view.delete"), payload: artifactPayloads["engineering-view.delete"] }),
   z.strictObject({ ...envelope, kind: z.literal("engineering.layout"), payload: artifactPayloads["engineering.layout"] }),
   z.strictObject({ ...envelope, kind: z.literal("contract.bind"), payload: artifactPayloads["contract.bind"] }),
   z.strictObject({ ...envelope, kind: z.literal("artifact.create"), payload: artifactPayloads["artifact.create"] }),
@@ -57,6 +64,11 @@ export const branchCommandSchema = z.discriminatedUnion("kind", [
   z.strictObject({ ...envelope, kind: z.literal("trace.create"), payload: artifactPayloads["trace.create"] }),
   z.strictObject({ ...envelope, kind: z.literal("trace.update"), payload: artifactPayloads["trace.update"] }),
   z.strictObject({ ...envelope, kind: z.literal("trace.delete"), payload: artifactPayloads["trace.delete"] }),
+  z.strictObject({ ...envelope, kind: z.literal("review.configure"), payload: reviewPayloads["review.configure"] }),
+  z.strictObject({ ...envelope, kind: z.literal("review-rule.save"), payload: reviewPayloads["review-rule.save"] }),
+  z.strictObject({ ...envelope, kind: z.literal("review-rule.delete"), payload: reviewPayloads["review-rule.delete"] }),
+  z.strictObject({ ...envelope, kind: z.literal("scenario.save"), payload: scenarioPayloads["scenario.save"] }),
+  z.strictObject({ ...envelope, kind: z.literal("scenario.delete"), payload: scenarioPayloads["scenario.delete"] }),
   z.strictObject({ ...envelope, kind: z.literal("undo"), payload: z.strictObject({}) }),
   z.strictObject({ ...envelope, kind: z.literal("redo"), payload: z.strictObject({}) }),
 ]);
@@ -99,6 +111,12 @@ export function reduceEdit(document: ArchitectureDocument, command: EditCommand,
   resolve: Parameters<typeof reduceStructural>[2], newId: () => string, now:number,
 ): EditResult {
   switch (command.kind) {
+    case "entity.remove":
+      return command.payload.previewVersion === command.expectedWorkingVersion ? reduceRemoval(document, command.payload, now)
+        : { ok: false, code: "removal_preview_changed", message: "The branch changed after this preview. Preview the deletion again." };
+    case "engineering-view.create":
+    case "engineering-view.rename":
+    case "engineering-view.delete":
     case "engineering.layout":
     case "contract.bind":
     case "artifact.create":
@@ -108,7 +126,12 @@ export function reduceEdit(document: ArchitectureDocument, command: EditCommand,
     case "trace.update":
     case "trace.delete":
       return reduceArtifact(document,command,now);
-    case "component.upgrade": return command.payload.previewVersion===command.expectedWorkingVersion?reduceUpgrade(document,command.payload,resolve,newId):{ok:false,code:"upgrade_preview_changed",message:"Preview the current branch again."};
+    case "review.configure":
+    case "review-rule.save":
+    case "review-rule.delete": return reduceReview(document, command);
+    case "scenario.save":
+    case "scenario.delete": return reduceScenario(document, command);
+    case "component.upgrade": return command.payload.previewVersion===command.expectedWorkingVersion?reduceUpgrade(document,command.payload,resolve,newId,now):{ok:false,code:"upgrade_preview_changed",message:"Preview the current branch again."};
     case "group.create":
     case "group.update":
     case "group.delete":

@@ -1,11 +1,9 @@
-export type Point = { x: number; y: number };
+import { TILE_H, TILE_W } from "@systemarch/interchange/render";
+import type { Point } from "@systemarch/interchange/render";
+export { project, TILE_H, TILE_W } from "@systemarch/interchange/render";
+export type { Point } from "@systemarch/interchange/render";
 export type Camera = Point & { zoom: number };
-export const TILE_W = 96;
-export const TILE_H = 48;
 export const clampZoom = (zoom: number) => Math.min(3, Math.max(.25, zoom));
-export function project(p: Point, height = 0): Point {
-  return { x: (p.x - p.y) * TILE_W / 2, y: (p.x + p.y) * TILE_H / 2 - height };
-}
 export function inverse(p: Point): Point {
   return { x: p.x / TILE_W + p.y / TILE_H, y: p.y / TILE_H - p.x / TILE_W };
 }

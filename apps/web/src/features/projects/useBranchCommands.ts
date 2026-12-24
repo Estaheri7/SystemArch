@@ -1,7 +1,7 @@
 import type { BranchCommand } from "@systemarch/domain";
 import type { BranchState } from "@systemarch/local-http";
 import { useEffect, useRef, useState } from "react";
-import { errorMessage, executeBranchCommand, previewPortDelete, previewScopeDelete, ProjectRequestError, readBranch } from "./api.js";
+import { errorMessage, executeBranchCommand, ProjectRequestError, readBranch } from "./api.js";
 
 type Intent = {
   [Kind in BranchCommand["kind"]]: Pick<Extract<BranchCommand, { kind: Kind }>, "kind" | "payload">
@@ -93,7 +93,5 @@ export function useBranchCommands(projectId: string, branchId: string, initial: 
   }
 
   return { projectId, working, status, dispatch, retry, refresh,
-    previewScopeDelete: (id: string, signal: AbortSignal) => previewScopeDelete(projectId, branchId, id, signal),
-    previewPortDelete: (id: string, signal: AbortSignal) => previewPortDelete(projectId, branchId, id, signal),
   };
 }

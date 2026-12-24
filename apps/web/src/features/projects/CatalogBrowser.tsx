@@ -1,8 +1,8 @@
 import { UiIcon, componentIcon } from "../../components/UiIcon.js";
 import type { Catalog, Property, Definition } from "@systemarch/catalog";
 import { useEffect, useState } from "react";
-import { propertyValuesSchema,propertyMatches } from "@systemarch/domain";
-import type { PropertyValues } from "@systemarch/domain";
+import { PropertyFields, readValues } from "./PropertyFields.js";
+import type { ArchitectureDocument, PropertyValues } from "@systemarch/domain";
 import { DefinitionStudio } from "./DefinitionStudio.js";
 import { errorMessage, readCatalog } from "./api.js";
 import styles from "./projects.module.css";
@@ -16,7 +16,7 @@ function defaultValue(property: Property) {
   return typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
-export function CatalogBrowser({ onAdd, placementMode=false, editable=true, disabled=false }: { onAdd?: (entry: Catalog[number],values?:PropertyValues) => void;placementMode?:boolean;editable?:boolean;disabled?:boolean }) {
+export function CatalogBrowser({ document, onAdd, placementMode=false, editable=true, disabled=false }: { document?: ArchitectureDocument; onAdd?: (entry: Catalog[number],values?:PropertyValues) => void;placementMode?:boolean;editable?:boolean;disabled?:boolean }) {
   const locked=!editable||disabled;
   const [catalog, setCatalog] = useState<Catalog>();
   const [failure, setFailure] = useState("");
@@ -76,7 +76,7 @@ export function CatalogBrowser({ onAdd, placementMode=false, editable=true, disa
                   </button>
                   {active&&<div className={styles.catalogExpanded}>
                     <p className={styles.catalogDescription}>{definition.kind==="composite"?"Composite system":definition.description}</p>
-                    <AddDefinition key={key} entry={entry} onAdd={onAdd} disabled={locked||!onAdd} placementMode={placementMode}/>
+                    <AddDefinition key={key} entry={entry} document={document} onAdd={onAdd} disabled={locked||!onAdd} placementMode={placementMode}/>
                     {definition.kind!=="composite"&&<div className={styles.editorActions}><button type="button" disabled={locked} onClick={()=>setStudio({initial:definition})}>Fork</button>{definition.provenance.source==="custom"&&<button type="button" disabled={locked} onClick={()=>setStudio({initial:definition,versioning:true})}>New version</button>}</div>}
                     <small>{definition.version}</small><details><summary>Definition details</summary>{details&&<DefinitionDetails entry={details}/>}</details>
                   </div>}
@@ -123,15 +123,15 @@ function DefinitionDetails({ entry: { definition } }: { entry: Catalog[number] }
   );
 }
 
-function AddDefinition({entry,onAdd,placementMode,disabled}:{entry:Catalog[number];onAdd?:(entry:Catalog[number],values?:PropertyValues)=>void;placementMode:boolean;disabled:boolean}){
-  const [text,setText]=useState("{}"),[error,setError]=useState("");
+function AddDefinition({entry,document,onAdd,placementMode,disabled}:{entry:Catalog[number];document?:ArchitectureDocument;onAdd?:(entry:Catalog[number],values?:PropertyValues)=>void;placementMode:boolean;disabled:boolean}){
+  const [texts,setTexts]=useState<Record<string,string>>({}),[error,setError]=useState("");
   const needs=entry.definition.properties.filter(p=>p.required&&p.default===undefined);
-  return <form className={styles.scopeForm} onSubmit={e=>{e.preventDefault();if(disabled||!onAdd)return;try{
-    const values=propertyValuesSchema.parse(needs.length?JSON.parse(text):{});
-    for(const p of needs)if(!Object.hasOwn(values,p.key)||!propertyMatches(p,values[p.key]!))throw Error("Supply valid "+p.key);
-    setError("");onAdd(entry,values);
-  }catch(e){setError(errorMessage(e));}}}>
-    {needs.length>0&&<label>Required initial values (JSON): {needs.map(p=>p.key).join(", ")}<textarea disabled={disabled} value={text} onChange={e=>setText(e.target.value)}/></label>}
+  return <form className={styles.scopeForm} onSubmit={e=>{e.preventDefault();if(disabled||!onAdd)return;
+    const read=readValues(needs,key=>texts[key]??"");
+    if(read.problem!==undefined){setError(read.problem);return;}
+    setError("");onAdd(entry,read.values);
+  }}>
+    {needs.length>0&&<><p>Required initial values</p><PropertyFields properties={needs} text={key=>texts[key]??""} change={(key,next)=>setTexts(prev=>({...prev,[key]:next}))} document={document} disabled={disabled}/></>}
     <button className={styles.primaryAction} disabled={disabled} type="submit">{placementMode?"Place":"Add"} {entry.definition.name}</button>{error&&<p role="alert">{error}</p>}
   </form>;
 }

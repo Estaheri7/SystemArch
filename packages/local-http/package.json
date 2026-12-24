@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@systemarch/domain": "0.1.0",
+    "@systemarch/simulation": "0.1.0",
     "zod": "4.6.7"
   }
 }

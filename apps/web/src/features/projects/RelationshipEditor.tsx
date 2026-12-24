@@ -1,6 +1,6 @@
 import { ContractBinding } from "./ContractsEditor.js";
-import { engineeringBlockers } from "@systemarch/domain";
-import { relationshipKinds, relationshipNotices, resolveRelationshipPaths } from "@systemarch/domain";
+import { RemovalDialog } from "./RemovalDialog.js";
+import { relationshipKinds, relationshipNotices, relationshipPropertiesSchema, resolveRelationshipPaths } from "@systemarch/domain";
 import type { ArchitectureDocument, Component, Endpoint, Relationship } from "@systemarch/domain";
 import { useState } from "react";
 import type { FormEvent } from "react";
@@ -69,6 +69,7 @@ function EndpointFields({ label, endpoint, change, context, components }: {
   );
 }
 
+type FactType = "string" | "number" | "boolean";
 function RelationshipForm({ edge, context, components, selectedId, commands, blocked, open, selectComponent,openArtifact }: {
   edge?: Relationship; context: ArchitectureDocument; components: Component[]; selectedId: string;
   commands: Commands; blocked: boolean; open: (id: string) => void; selectComponent: (id: string) => void;openArtifact:(id:string)=>void;
@@ -77,19 +78,26 @@ function RelationshipForm({ edge, context, components, selectedId, commands, blo
   const [target, setTarget] = useState<Endpoint>(edge?.target ?? { componentId: "" });
   const [kind, setKind] = useState(edge?.vocabularyId ?? edge?.kind ?? "calls");
   const [label, setLabel] = useState(edge?.label ?? "");
+  const [facts, setFacts] = useState(() => Object.entries(edge?.properties ?? {}).map(([name, value]) => ({ name, type: typeof value as FactType, text: String(value) })));
+  const [problem, setProblem] = useState("");
   const [deleting, setDeleting] = useState(false);
   const vocabulary = context.semantic.relationshipKinds ?? {};
   const builtIn = relationshipKinds.find((entry) => entry === kind && entry !== "custom");
   const fields = { source, target, label, kind: builtIn ?? "custom" as const, ...(builtIn ? {} : { vocabularyId: kind }) };
-  const blockers=edge?engineeringBlockers(context,[{kind:"relationship",id:edge.id}]):[];
   const paths=edge?resolveRelationshipPaths(context,edge):undefined;
   const notices = source.componentId && target.componentId
     ? relationshipNotices(context, { id: edge?.id ?? "", ...fields }) : [];
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const names = facts.map(({ name }) => name.trim());
+    if (new Set(names).size !== names.length) { setProblem("Property names must be unique."); return; }
+    const entries = facts.map(({ name, type, text }) => [name.trim(), type === "number" ? Number(text) : type === "boolean" ? text === "true" : text] as const);
+    const properties = relationshipPropertiesSchema.safeParse(Object.fromEntries(entries));
+    if (!properties.success || Object.keys(properties.data).length !== facts.length) { setProblem(properties.error?.issues[0]?.message ?? "Use another property name."); return; }
+    setProblem("");
     const id = edge?.id ?? crypto.randomUUID();
-    const result = await commands.dispatch({ kind: edge ? "relationship.update" : "relationship.create", payload: { id, ...fields } });
+    const result = await commands.dispatch({ kind: edge ? "relationship.update" : "relationship.create", payload: { id, ...fields, properties: properties.data } });
     if (result) open(id);
   }
 
@@ -128,6 +136,23 @@ function RelationshipForm({ edge, context, components, selectedId, commands, blo
         </label>
         {!builtIn && vocabulary[kind] && <p>{vocabulary[kind].directionMeaning}</p>}
         <label>Label <input value={label} maxLength={256} onChange={(event) => setLabel(event.target.value)} /></label>
+        <fieldset className={styles.engineeringPicker}>
+          <legend>Properties</legend>
+          {!facts.length && <p>Record facts such as a timeout, a retry rule or a data class.</p>}
+          {facts.map((fact, index) => {
+            const change = (next: Partial<typeof fact>) => setFacts(facts.map((entry, position) => position === index ? { ...entry, ...next } : entry));
+            return <div key={index} className={styles.rowFields}>
+              <input aria-label={`Property ${index + 1} name`} placeholder="Name" required maxLength={80} value={fact.name} onChange={(event) => change({ name: event.target.value })} />
+              <select aria-label={`Property ${index + 1} type`} value={fact.type} onChange={(event) => { const type = event.target.value as FactType; change({ type, text: type === "boolean" ? "false" : type === "number" && !Number.isFinite(Number(fact.text)) ? "" : fact.text }); }}>
+                <option value="string">Text</option><option value="number">Number</option><option value="boolean">True or false</option></select>
+              {fact.type === "boolean" ? <select aria-label={`Property ${index + 1} value`} value={fact.text} onChange={(event) => change({ text: event.target.value })}><option>true</option><option>false</option></select>
+                : <input aria-label={`Property ${index + 1} value`} placeholder="Value" type={fact.type === "number" ? "number" : "text"} step="any" required={fact.type === "number"} maxLength={4096} value={fact.text} onChange={(event) => change({ text: event.target.value })} />}
+              <button type="button" aria-label={`Remove property ${index + 1}`} onClick={() => setFacts(facts.filter((_, position) => position !== index))}>Remove</button>
+            </div>;
+          })}
+          <button type="button" disabled={facts.length >= 50} onClick={() => setFacts([...facts, { name: "", type: "string", text: "" }])}>Add property</button>
+        </fieldset>
+        {problem && <p role="alert">{problem}</p>}
         {notices.length > 0 && <div role="status"><p>Compatibility notices</p>
           <ul>{notices.map((notice) => <li key={notice}>{notice}</li>)}</ul>
         </div>}
@@ -140,14 +165,7 @@ function RelationshipForm({ edge, context, components, selectedId, commands, blo
         </div>
       </form>
       {edge&&<ContractBinding commands={commands} target="relationship" id={edge.id} blocked={blocked} openArtifact={openArtifact}/>}
-      {edge && deleting && <div>
-        <p>Remove this relationship and its saved routes? The endpoints and their ports will stay available.</p>
-        {!!blockers.length&&<><p>Clear these engineering references first:</p><ul>{blockers.map((ref,i)=><li key={i}>{ref}</li>)}</ul></>}
-        <button type="button" disabled={blocked||!!blockers.length} onClick={async () => {
-          if (await commands.dispatch({ kind: "relationship.delete", payload: { id: edge.id } })) open("");
-        }}>Delete relationship</button>
-        <button type="button" onClick={() => setDeleting(false)}>Cancel deletion</button>
-      </div>}
+      {edge && deleting && <RemovalDialog target={{ kind: "relationship", id: edge.id }} commands={commands} blocked={blocked} close={() => setDeleting(false)} onRemoved={() => open("")} />}
     </>
   );
 }

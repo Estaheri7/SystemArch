@@ -76,6 +76,69 @@ const migrations = [
       PRIMARY KEY(project_id,hash)
     ) STRICT;
   `,
+  `
+    CREATE TABLE revision_blobs (
+      hash TEXT PRIMARY KEY NOT NULL CHECK (length(hash) = 64),
+      content TEXT NOT NULL CHECK (json_valid(content))
+    ) STRICT;
+    CREATE TABLE revisions (
+      id TEXT PRIMARY KEY NOT NULL,
+      project_id TEXT NOT NULL REFERENCES projects(id),
+      kind TEXT NOT NULL CHECK (kind IN ('named', 'recovery', 'snapshot', 'merge', 'import')),
+      parents_json TEXT NOT NULL CHECK (json_valid(parents_json)),
+      schema_version INTEGER NOT NULL CHECK (schema_version > 0),
+      semantic_hash TEXT NOT NULL REFERENCES revision_blobs(hash),
+      presentation_hash TEXT NOT NULL REFERENCES revision_blobs(hash),
+      label TEXT NOT NULL,
+      note TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX revisions_by_project ON revisions(project_id, created_at);
+  `,
+  `
+    CREATE TABLE packs (
+      pack_id TEXT NOT NULL,
+      version TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('definition', 'blueprint', 'visual')),
+      hash TEXT NOT NULL CHECK (length(hash) = 64),
+      manifest_json TEXT NOT NULL CHECK (json_valid(manifest_json)),
+      archive BLOB NOT NULL,
+      PRIMARY KEY (pack_id, version)
+    ) STRICT;
+    CREATE TABLE visuals (
+      id TEXT NOT NULL,
+      version TEXT NOT NULL,
+      hash TEXT NOT NULL CHECK (length(hash) = 64),
+      visual_json TEXT NOT NULL CHECK (json_valid(visual_json)),
+      PRIMARY KEY (id, version)
+    ) STRICT;
+    CREATE TABLE visual_icons (
+      hash TEXT PRIMARY KEY NOT NULL CHECK (length(hash) = 64),
+      mime TEXT NOT NULL CHECK (mime IN ('image/png', 'image/jpeg', 'image/webp')),
+      bytes BLOB NOT NULL
+    ) STRICT;
+  `,
+  `
+    CREATE TABLE simulation_runs (
+      id TEXT PRIMARY KEY NOT NULL,
+      project_id TEXT NOT NULL REFERENCES projects(id),
+      group_id TEXT NOT NULL,
+      position INTEGER NOT NULL CHECK (position >= 0),
+      revision_id TEXT NOT NULL REFERENCES revisions(id),
+      scenario_json TEXT NOT NULL CHECK (json_valid(scenario_json)),
+      label TEXT NOT NULL,
+      input_hash TEXT NOT NULL CHECK (length(input_hash) = 64),
+      status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'completed', 'truncated', 'incomplete', 'failed', 'canceled', 'interrupted')),
+      message TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      finished_at TEXT,
+      result_json TEXT CHECK (result_json IS NULL OR json_valid(result_json)),
+      result_hash TEXT CHECK (result_hash IS NULL OR length(result_hash) = 64),
+      checks_json TEXT NOT NULL CHECK (json_valid(checks_json)),
+      trace BLOB
+    ) STRICT;
+    CREATE INDEX simulation_runs_by_project ON simulation_runs(project_id, created_at);
+  `,
 ];
 
 function checkDatabase(db: Database.Database) {

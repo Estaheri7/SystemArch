@@ -117,6 +117,8 @@
   outline-offset: 4px;
 }
 
+.fileTask { display:flex; flex-wrap:wrap; align-items:center; gap:.625rem; }
+.fileTask p { margin:0; }
 .checkbox {
   display: inline-flex;
   min-height: 2.75rem;
@@ -424,7 +426,7 @@
 .diagramFrame { position:relative; flex:1; min-height:0; overflow:hidden; }
 .diagramPanel .structuralCanvas { position:absolute; inset:0; width:100%; height:100%; margin:0; border:0; border-radius:0; background:#121419; color:#e8ecf2; }
 .diagramPanel :global(.react-flow) { --xy-background-color:#121419; --xy-edge-label-color:#e8ecf2; --xy-edge-label-background-color:#181a1f; }
-.diagramPanel :global(.react-flow__node.selected) { outline:none; }
+.diagramPanel :global(.react-flow__node.selected:not(:focus-visible)) { outline:none; }
 .diagramPanel .edgeLegend { flex:none; padding:7px 10px; margin:0; background:#181a1f; font-size:.67rem; gap:7px 12px; }
 .diagramNode {
   position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center;
@@ -441,6 +443,13 @@
 .diagramNode[data-category=Platform] { --node-accent:#9bcfd4; }
 .diagramNode[data-category=Observability] { --node-accent:#e4d59a; }
 .diagramNode[data-selected=true] { border-color:#5eead4; box-shadow:0 0 0 2px #5eead450,0 4px 14px #10242d66; background:#163333; }
+.diagramNode:hover { border-color:var(--node-accent); }
+.boundaryNode { display:grid; align-content:center; justify-items:center; width:150px; height:40px; padding:3px 12px; border:1px dashed #ffe6a1; border-radius:20px; background:#1e2229; color:#ffe6a1; }
+.boundaryNode[data-mapped=false] { border-color:#7d8798; color:#a9b4c2; }
+.boundaryNode strong,.boundaryNode small { max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.boundaryNode strong { font-size:12px; }
+.boundaryNode small { font-size:9px; color:#a9b4c2; }
+.lasso { position:absolute; z-index:6; border:1px solid #5eead4; background:#5eead41a; pointer-events:none; }
 .diagramCategoryMark { position:absolute; top:8px; left:8px; width:8px; height:8px; border-radius:2px; background:var(--node-accent); }
 .diagramNode strong,.diagramNode small { display:block; max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .diagramNode strong { font-size:12px; font-weight:650; }
@@ -512,6 +521,7 @@
 .projectTileMark { display:grid; place-items:center; height:45px; width:45px; flex:none; background:#20232a; color:#5eead4; border:1px solid #424a56; border-radius:8px; font-size:1.5rem; }
 .projectTile>span:nth-child(2) { flex:1; min-width:0; display:grid; gap:3px; }
 .projectTile strong { overflow-wrap:anywhere; }
+.projectTile .projectSummary { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .projectTile small { color:#a1a8b5; font-size:.74rem; }
 .landingProjects .form input { border-color:#3b414b; }
 .landingProjects .form button { background:#163333; color:#d2f9ef; border-color:#48b3a5; font-weight:600; }
@@ -519,6 +529,8 @@
 .studioPanel { position:fixed; z-index:30; top:60px; bottom:0; right:0; width:min(540px,95vw); overflow:auto; background:#181a1f; border-left:1px solid #424a56; padding:16px; box-shadow:-8px 0 25px #0e202999; }
 .studioPanel textarea { font-family:ui-monospace,monospace!important; font-size:.78rem!important; resize:vertical; }
 .studioPreview { display:flex; align-items:center; gap:12px; padding:12px; background:#20232a; border:1px solid #3b414b; border-radius:8px; margin-bottom:12px; }
+.studioPreview img { max-height:96px; width:auto; }
+.studioPreview .studioIcon { width:32px; height:32px; }
 .catalogFilters { display:grid; gap:5px; margin-bottom:8px; }
 .catalogFilters label { display:grid; gap:3px; }
 .componentGlyph[data-category=Security] { --glyph-top:#d9beb0;--glyph-left:#a18271;--glyph-right:#755b51; }
@@ -594,7 +606,8 @@
 .engineeringTable th,.engineeringTable td { border-bottom:1px solid var(--wb-line); padding:8px; vertical-align:top; overflow-wrap:anywhere; }
 .engineeringTable th { color:var(--wb-muted); }
 .engineeringTable td[data-status=missing] { color:#ffd2aa; }
-.engineeringTable td[data-status=covered] { color:#9ee3d6; }
+.engineeringTable td[data-status=covered],.engineeringTable td[data-status=verified] { color:#9ee3d6; }
+.engineeringTable td[data-status=failed] { color:#fca5a5; }
 .engineeringSection > label,.engineeringSection > fieldset { margin:8px 0; }
 .eventTopology { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:8px; margin:9px 0; }
 .eventTopology > div { display:grid; gap:4px; background:#121419; border:1px solid #3b414b; border-radius:6px; padding:9px; overflow-wrap:anywhere; }
@@ -804,7 +817,13 @@
 .artifactPriority[data-priority=high],.artifactPriority[data-priority=critical] { color:#fb9c79; }
 .artifactPriority[data-priority=medium] { color:#fbbf77; }
 .coverageState { display:inline-flex; align-items:center; gap:5px; color:#fbbf77; white-space:nowrap; }
-.coverageState[data-covered=true] { color:var(--sa-accent); }
+.coverageState[data-state=covered] { color:#9fd8ff; }
+.coverageState[data-state=verified] { color:var(--sa-accent); }
+.coverageState[data-state=failed] { color:#fca5a5; }
+.rowFields { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:6px; }
+.rowFields>input,.rowFields>select,.rowFields>span { flex:1 1 90px; min-width:0; }
+.markdownPreview blockquote { margin:0; padding-left:10px; border-left:3px solid var(--sa-line); }
+.markdownPreview hr { border:0; border-top:1px solid var(--sa-line); }
 .engineeringMain { border:1px solid var(--sa-line); border-radius:8px; background:#14171c; }
 .engineeringEmpty { padding:45px 16px; color:var(--sa-muted); display:flex; flex-direction:column; align-items:center; gap:9px; }
 .engineeringEmpty h2 { color:var(--sa-text); margin:0; font-size:15px; }
@@ -901,3 +920,21 @@
 .workbenchPage .sceneHeader .breadcrumb button { color:var(--sa-text); }
 .workbenchPage :is(.worldPlacement,.viewsMenu,.quickConnect) { border-color:var(--sa-line-strong); }
 @media(max-width:1100px) { .worldCamera { max-width:calc(100% - 14px); gap:1px; } .workbenchPage .worldCamera button { min-width:28px; padding:4px; } }
+
+/* Analysis marks on the diagram. */
+.diagramNode[data-mark=dimmed] { opacity:.3; }
+.diagramNode[data-mark=error] { outline:3px solid #fca5a5; }
+.diagramNode[data-mark=warning] { outline:3px solid #fbbf77; }
+.diagramNode[data-mark=info] { outline:3px solid #93c5fd; }
+.diagramNode[data-mark=focus] { outline:3px solid #5eead4; }
+.ruleCondition { display:grid; gap:8px; padding:10px; border:1px solid #3b414b; border-radius:8px; }
+
+/* Simulation */
+.replayGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:10px; margin:12px 0; }
+.replayCard { padding:12px; border:1px solid var(--wb-line); border-radius:7px; background:var(--sa-panel); }
+.replayCard[data-state=down] { border-color:#fca5a5; }
+.replayCard[data-state=slow] { border-color:#fbbf77; }
+.replayCard meter { width:100%; }
+.replayLog { max-height:320px; overflow:auto; font-size:.76rem; }
+
+.exportPreview { display:block; max-width:100%; max-height:420px; margin:12px 0; border:1px solid var(--sa-line); border-radius:var(--sa-radius); }

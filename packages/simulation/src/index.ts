@@ -1,0 +1,12 @@
+export { interpretFlow } from "./behavior.js";
+export type { BehaviorEvent, BehaviorResult, Flow } from "./behavior.js";
+export { compileScenario, engineVersion, reachedComponents, toMicroseconds } from "./plan.js";
+export type { Diagnostic, Plan, PlanFault, PlanResource, PlanStep, Preflight } from "./plan.js";
+export { simulate } from "./engine.js";
+export type { Simulation } from "./engine.js";
+export { failureReasons, simulationResultSchema, traceEventSchema } from "./result-schema.js";
+export type { FailureReason, Latency, ResourceMetrics, SimulationResult, StepMetrics, TraceEvent } from "./result-schema.js";
+export { evaluate, verifications } from "./assertions.js";
+export type { Check, CheckStatus, Verification } from "./assertions.js";
+export { comparable, compareResults, maxVariants, sweepParameters, withParameter } from "./variants.js";
+export type { MetricRow, SweepParameter } from "./variants.js";

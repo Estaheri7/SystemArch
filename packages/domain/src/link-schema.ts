@@ -32,12 +32,21 @@ export const endpointSchema = z.strictObject({
   interfaceId: entityIdSchema.optional(),
 });
 
+const relationshipPropertyName = z.string().trim().min(1).max(80).refine((name) => !["__proto__", "constructor", "prototype"].includes(name), "Reserved property name.");
+/** Facts stated by the author, such as a timeout or a data class. They have no built-in meaning. */
+export const relationshipPropertiesSchema = z.unknown().superRefine((input, ctx) => {
+  if (input && typeof input === "object" && (Object.hasOwn(input, "__proto__") || Object.keys(input).length > 50)) {
+    ctx.addIssue({ code: "custom", message: "A relationship allows at most 50 properties with valid names." });
+  }
+}).pipe(z.record(relationshipPropertyName, z.union([z.string().max(4096), z.number(), z.boolean()])));
+
 export const relationshipFields = z.strictObject({
   source: endpointSchema,
   target: endpointSchema,
   kind: z.enum(relationshipKinds),
   label: z.string().trim().max(256),
   vocabularyId: entityIdSchema.optional(),
+  properties: relationshipPropertiesSchema.optional(),
 });
 export const relationshipSchema = relationshipFields.extend({ id: entityIdSchema,contractId:entityIdSchema.optional() });
 
@@ -49,5 +58,6 @@ export const vocabularySchema = vocabularyFields.extend({ id: entityIdSchema });
 
 export type Port = z.infer<typeof interfaceSchema>;
 export type Endpoint = z.infer<typeof endpointSchema>;
+export type RelationshipProperties = z.infer<typeof relationshipPropertiesSchema>;
 export type Relationship = z.infer<typeof relationshipSchema>;
 export type RelationshipVocabulary = z.infer<typeof vocabularySchema>;

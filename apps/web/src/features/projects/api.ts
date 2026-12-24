@@ -3,7 +3,7 @@ import { assetMetaSchema,validateDocument } from "@systemarch/domain";
 import type { BranchCommand } from "@systemarch/domain";
 import {
   branchListSchema, branchStateSchema, commandResponseSchema, preferencesPath, preferencesSchema, projectListSchema,
-  portDeletePreviewSchema, projectSchema, projectsPath, scopeDeletePreviewSchema, sessionHeader, sessionPath, sessionResponse,
+  projectSchema, projectsPath, revisionStateSchema, sessionHeader, sessionPath, sessionResponse,
 } from "@systemarch/local-http";
 import type { Preferences } from "@systemarch/local-http";
 
@@ -11,7 +11,7 @@ type ResponseSchema<T> = {
   safeParse(input: unknown): { success: true; data: T } | { success: false };
 };
 
-type Mutation = { method: "POST" | "PATCH"; body: object };
+type Mutation = { method: "POST" | "PATCH" | "DELETE"; body?: object | Blob };
 
 // Firefox sends Origin: null for same-origin writes that inherit no-referrer.
 const mutationReferrerPolicy = "strict-origin";
@@ -22,14 +22,14 @@ export class ProjectRequestError extends Error {
   }
 }
 
-async function request<T>(
+export async function request<T>(
   path: string, schema: ResponseSchema<T>, signal?: AbortSignal, mutation?: Mutation,
 ): Promise<T> {
   const headers = new Headers({ Accept: "application/json" });
   if (mutation) {
     const { token } = await request(sessionPath, sessionResponse, signal);
     headers.set(sessionHeader, token);
-    headers.set("Content-Type", "application/json");
+    if (mutation.body) headers.set("Content-Type", mutation.body instanceof Blob ? mutation.body.type : "application/json");
   }
 
   const response = await fetch(path, {
@@ -40,7 +40,7 @@ async function request<T>(
     referrerPolicy: mutation ? mutationReferrerPolicy : undefined,
     signal,
     method: mutation?.method,
-    body: mutation ? JSON.stringify(mutation.body) : undefined,
+    body: mutation?.body instanceof Blob ? mutation.body : mutation?.body && JSON.stringify(mutation.body),
   }).catch((error: unknown) => {
     if (signal?.aborted) throw error;
     throw new Error("Could not reach the local API. Start or restart it, then retry.");
@@ -60,8 +60,8 @@ async function request<T>(
   return parsed.data;
 }
 
-const projectPath = (id: string) => `${projectsPath}/${encodeURIComponent(id)}`;
-const branchPath = (projectId: string, branchId: string) => `${projectPath(projectId)}/branches/${encodeURIComponent(branchId)}`;
+export const projectPath = (id: string) => `${projectsPath}/${encodeURIComponent(id)}`;
+export const branchPath = (projectId: string, branchId: string) => `${projectPath(projectId)}/branches/${encodeURIComponent(branchId)}`;
 
 export function listProjects(signal: AbortSignal) {
   return Promise.all([
@@ -70,16 +70,29 @@ export function listProjects(signal: AbortSignal) {
   ]);
 }
 
-export async function openProject(id: string, signal: AbortSignal) {
+export async function openProject(id: string, signal: AbortSignal, requested: { branchId?: string; revisionId?: string } = {}) {
   const path = projectPath(id);
   const [project, branches] = await Promise.all([
     request(path, projectSchema, signal),
     request(`${path}/branches`, branchListSchema, signal),
   ]);
-  const branch = branches.find((candidate) => candidate.name === "main");
+  const branch = branches.find((candidate) => candidate.id === requested.branchId) ??
+    branches.find((candidate) => candidate.name === "main");
   if (!branch) throw new Error("This project has no main branch.");
+  if (requested.revisionId) {
+    const { revision, state } = await readRevision(id, requested.revisionId, signal);
+    const working = { workingVersion: branch.workingVersion, state, history: { canUndo: false, canRedo: false } };
+    return { project, branch, working, revision };
+  }
   const working = await readBranch(id, branch.id, signal);
   return { project, branch, working };
+}
+
+export async function readRevision(projectId: string, revisionId: string, signal?: AbortSignal) {
+  const saved = await request(`${projectPath(projectId)}/revisions/${encodeURIComponent(revisionId)}`, revisionStateSchema, signal);
+  const parsed = validateDocument(saved.state);
+  if (!parsed.ok) throw new Error("The saved revision failed integrity validation.");
+  return { revision: saved.revision, state: parsed.document };
 }
 
 export async function readBranch(projectId: string, branchId: string, signal: AbortSignal) {
@@ -105,13 +118,13 @@ export function readProject(id: string) {
   return request(projectPath(id), projectSchema);
 }
 
-export function createProject(name: string) {
-  return request(projectsPath, projectSchema, undefined, { method: "POST", body: { name } });
+export function createProject(name: string, description: string) {
+  return request(projectsPath, projectSchema, undefined, { method: "POST", body: { name, description } });
 }
 
-export function renameProject(id: string, expectedMetaVersion: number, name: string) {
+export function updateProject(id: string, expectedMetaVersion: number, name: string, description: string) {
   return request(projectPath(id), projectSchema, undefined, {
-    method: "PATCH", body: { expectedMetaVersion, name },
+    method: "PATCH", body: { expectedMetaVersion, name, description },
   });
 }
 
@@ -132,8 +145,9 @@ export function savePreferences(preferences: Preferences) {
   return request(preferencesPath, preferencesSchema, undefined, { method: "PATCH", body: preferences });
 }
 
-export function projectPage(id: string) {
-  return `/projects/${encodeURIComponent(id)}`;
+export function projectPage(id: string, branchId?: string, revisionId?: string) {
+  const query = new URLSearchParams({ ...(branchId && { branch: branchId }), ...(revisionId && { revision: revisionId }) }).toString();
+  return `/projects/${encodeURIComponent(id)}${query && `?${query}`}`;
 }
 
 export function errorMessage(error: unknown) {
@@ -145,18 +159,7 @@ export function readCatalog(signal: AbortSignal) {
 }
 
 
-export function previewPortDelete(projectId: string, branchId: string, id: string, signal: AbortSignal) {
-  return request(`${branchPath(projectId, branchId)}/port-delete-preview`, portDeletePreviewSchema, signal, {
-    method: "POST", body: { id },
-  });
-}
 
-
-export function previewScopeDelete(projectId: string, branchId: string, id: string, signal: AbortSignal) {
-  return request(`${branchPath(projectId, branchId)}/scope-delete-preview`, scopeDeletePreviewSchema, signal, {
-    method: "POST", body: { id },
-  });
-}
 
 export function saveDefinition(definition:object){
   return request(catalogPath,catalogEntrySchema,undefined,{method:"POST",body:definition});

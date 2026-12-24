@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { entityIdSchema, maxViews, nameSchema, maxComponents, worldPositionSchema, routeSchema } from "./schema.js";
-import type { ArchitectureDocument, StructuralView, View } from "./schema.js";
+import type { ArchitectureDocument, StructuralView, View, WorldPosition } from "./schema.js";
 import { editFailure, editSuccess } from "./edit-result.js";
 
 export const viewPayloads = {
@@ -130,25 +130,25 @@ export function reduceView(document: ArchitectureDocument, command: ViewCommand)
       delete views[id];
       return save("Remove view");
     case "view.layout": {
-      if (view.kind !== "world") return editFailure("invalid_view", "Tile layout belongs to a world view.");
-      const layout = { ...completeViewLayout(document,view).layoutByEntityId };
+      const layout: Record<string, WorldPosition> = { ...completeViewLayout(document,view).layoutByEntityId };
       for (const { componentId, position } of command.payload.placements) {
         if (document.semantic.components[componentId]?.scopeId !== view.scopeId)
           return editFailure("invalid_placement", "Placement must reference a component in this scope.");
-        layout[componentId] = { ...layout[componentId], ...position };
+        // Only world views have a rotation.
+        layout[componentId] = view.kind === "world" ? { ...layout[componentId], ...position } : { x: position.x, y: position.y };
       }
       views[id] = { ...view, layoutByEntityId: layout };
-      return save("Update world placement");
+      return save(command.payload.placements.length === 1 ? "Move component" : `Move ${command.payload.placements.length} components`);
     }
     case "view.route": {
       const { relationshipId, route } = command.payload;
       const edge = document.semantic.relationships?.[relationshipId];
-      if (view.kind !== "world" || !edge || document.semantic.components[edge.source.componentId]?.scopeId !== view.scopeId)
-        return editFailure("invalid_route", "Route must reference a relationship in this world scope.");
+      if (!edge || document.semantic.components[edge.source.componentId]?.scopeId !== view.scopeId)
+        return editFailure("invalid_route", "Route must reference a relationship in the scope of this view.");
       const routes = { ...view.routeByRelationshipId };
       if (route) routes[relationshipId] = route; else delete routes[relationshipId];
       views[id] = { ...view, routeByRelationshipId: routes };
-      return save("Update world route");
+      return save("Update route");
     }
     case "view.reveal":
       views[id] = completeViewLayout(document, view);

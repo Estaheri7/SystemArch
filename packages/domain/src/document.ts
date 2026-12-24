@@ -1,5 +1,6 @@
 import { engineeringLayoutIds,contractBindingIssue, artifactChildIds, artifactIssue, resolveTraceRef, relatedTraces, traceIssue } from "./artifacts.js";
 import type { TraceRef, TraceLink } from "./artifact-schema.js";
+import { scenarioIssue } from "./scenario-schema.js";
 import { mappingIssue } from "./boundaries.js";
 import { relationshipIssue } from "./links.js";
 import { definitionKey, propertyMatches, propertyReferences } from "./definitions.js";
@@ -171,9 +172,29 @@ export function validateDocument(input: unknown): DocumentValidation {
     allIds.add(id);
     const message=traceIssue(document,link);if(message)report("missing_reference",["traceLinks",id],message);
   }
+  for (const [id, rule] of Object.entries(document.semantic.reviewRules ?? {})) {
+    if (id !== rule.id) report("id_mismatch", ["reviewRules", id], "Rule ID must match its map key.");
+    if (allIds.has(id)) report("duplicate_id", ["reviewRules", id], "Rule ID is already in use.");
+    allIds.add(id);
+  }
+  for (const [id, scenario] of Object.entries(document.semantic.scenarios ?? {})) {
+    if (id !== scenario.id) report("id_mismatch", ["scenarios", id], "Scenario ID must match its map key.");
+    if (allIds.has(id)) report("duplicate_id", ["scenarios", id], "Scenario ID is already in use.");
+    allIds.add(id);
+    const message = scenarioIssue(document, scenario);
+    if (message) report("missing_reference", ["scenarios", id], message);
+  }
   for(const [id,positions] of Object.entries(document.presentation.engineeringLayouts??{})){
     const a=document.semantic.artifacts?.[id];
     if(!a||Object.keys(positions).some(node=>!engineeringLayoutIds(a).includes(node)))report("missing_reference",["presentation","engineeringLayouts",id],"Engineering layout refers to a missing graph node.");
+  }
+  for (const [id, view] of Object.entries(document.presentation.engineeringViews ?? {})) {
+    const artifact = document.semantic.artifacts?.[view.artifactId], path = ["presentation", "engineeringViews", id];
+    if (id !== view.id) report("id_mismatch", path, "Diagram layout ID must match its map key.");
+    if (allIds.has(id) || document.presentation.views?.[id]) report("duplicate_id", path, "Diagram layout ID is already in use.");
+    allIds.add(id);
+    const nodes = new Set(artifact ? engineeringLayoutIds(artifact) : []);
+    if (!artifact || Object.keys(view.layoutByNodeId).some((node) => !nodes.has(node))) report("missing_reference", path, "Diagram layout refers to a missing artifact or node.");
   }
   for (const [id, view] of Object.entries(document.presentation.views ?? {})) {
     const issue = (code: IntegrityIssue["code"], path: string[], message: string) =>

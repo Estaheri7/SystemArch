@@ -9,9 +9,12 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@systemarch/analysis": "0.1.0",
     "@systemarch/catalog": "0.1.0",
     "@systemarch/domain": "0.1.0",
+    "@systemarch/interchange": "0.1.0",
     "@systemarch/local-http": "0.1.0",
+    "@systemarch/simulation": "0.1.0",
     "@xyflow/react": "13.1.0",
     "pixi.js": "8.24.0",
     "react": "19.3.1",

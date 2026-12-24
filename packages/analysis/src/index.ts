@@ -1,0 +1,10 @@
+export { ArchitectureGraph, describePath, edgeFamilies, familyLabels, queryGraph, refKey, traversalLimits } from "./graph.js";
+export type { EdgeFamily, GraphEdge, GraphHit, GraphQuery, PathStep, Traversal } from "./graph.js";
+export { builtinRules, ruleCategories } from "./rules.js";
+export type { BuiltinRule, Certainty, RuleCategory, Severity } from "./rules.js";
+export { maxFindings, review, runReview } from "./review.js";
+export type { Finding, Review, ReviewRun } from "./review.js";
+export { affectedBy, changeKinds, previewImpact, withinScope } from "./impact.js";
+export { changeEdits, changeFields } from "./hypothetical.js";
+export type { ChangeField, HypotheticalEdit } from "./hypothetical.js";
+export type { ChangeKind, Impact, ProposedChange } from "./impact.js";

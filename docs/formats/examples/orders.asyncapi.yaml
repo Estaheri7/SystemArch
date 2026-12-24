@@ -1,0 +1,25 @@
+asyncapi: 3.0.0
+info:
+  title: Order events
+  version: 1.0.0
+servers:
+  main: { host: "broker.example:9092", protocol: kafka }
+channels:
+  orderPlaced:
+    address: orders.placed
+    messages:
+      placed: { $ref: "#/components/messages/OrderPlaced" }
+operations:
+  publishOrderPlaced:
+    action: send
+    channel: { $ref: "#/channels/orderPlaced" }
+components:
+  messages:
+    OrderPlaced:
+      name: OrderPlaced
+      payload:
+        type: object
+        required: [orderId]
+        properties:
+          orderId: { type: string }
+          total: { type: number }

@@ -1,0 +1,50 @@
+# Contributing
+
+## Set up
+
+Use Node.js 24. Run `npm install`, then `npm run dev`. Before you open a pull request, run:
+
+```sh
+npm run typecheck
+npm run build
+```
+
+Try your change in the app with a copy of your data. `SYSTEMARCH_DATA_DIR` sets a separate data folder.
+
+## Where code goes
+
+| Folder | Contents | May import |
+| --- | --- | --- |
+| `packages/domain` | Model schemas, commands, validation, diff and merge | nothing from this repository |
+| `packages/catalog` | Built-in definitions | `domain` |
+| `packages/interchange` | File formats, drawings and reports | `domain` |
+| `packages/analysis` | Graph, queries, review and impact | `domain` |
+| `packages/simulation` | Scenario compiler and event engine | `domain` |
+| `packages/local-http` | Request and response schemas | `domain`, `simulation` |
+| `packages/cli` | Command line tool | the packages above, except `local-http` |
+| `apps/server` | Local API and storage | all packages |
+| `apps/web` | Browser app | packages without Node.js imports |
+
+The web app uses `@systemarch/interchange/zip`, `/render` and `/pdf`. The main entry of that package needs Node.js.
+
+## Rules
+
+- The server validates every change. The browser can check first, but never decides alone.
+- IDs are stable. A rename, move or layout change never changes an ID.
+- The model, its layout and simulation results are stored separately.
+- Equal input gives equal output for exports, reviews and simulations. Do not use the clock, random values or insertion order in them.
+- Never drop unknown data silently. Refuse the file or list the loss.
+- Files that people open are untrusted. Check sizes, paths and references before you use them. Do not run scripts, expressions or SQL from them.
+- Do not add network requests, telemetry or accounts.
+
+## Storage and formats
+
+Add a new migration at the end of `apps/server/src/infra/db/migrations.ts`. Never edit an existing one. A change to a file format needs an update in `docs/formats`, and older files must stay readable.
+
+## Dependencies
+
+Add one only when it replaces a meaningful amount of code. Pin the exact version, and check its license and install scripts.
+
+## Interface
+
+Every action must work with the keyboard. The structural view and the lists must offer everything that the world view does. Use text or shape in addition to color, and respect the reduced motion setting.

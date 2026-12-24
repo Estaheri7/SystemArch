@@ -1,7 +1,7 @@
 import {assetMetaSchema,canonicalJson,artifactReferences,traceRefLabel} from "@systemarch/domain";
 import type {ArtifactInput,ArchitectureDocument} from "@systemarch/domain";
 import {useState,useEffect,useRef} from "react";
-import {MarkdownPreview} from "./EngineeringWorkspace.js";
+import {MarkdownPreview} from "./Markdown.js";
 import {assetUrl,uploadAsset,listAssets,releaseAsset,errorMessage} from "./api.js";
 import styles from "./projects.module.css";
 type Doc=Extract<ArtifactInput,{kind:"documentation"}>;type Meta=ReturnType<typeof assetMetaSchema.parse>;

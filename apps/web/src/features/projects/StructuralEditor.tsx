@@ -1,22 +1,29 @@
 import { UiIcon, componentIcon } from "../../components/UiIcon.js";
 import { EngineeringWorkspace, RelatedArtifacts } from "./EngineeringWorkspace.js";
 import type { EngineeringFocus } from "./EngineeringWorkspace.js";
+import { mayDiscardDraft } from "./unsaved-draft.js";
 import type { TraceRef } from "@systemarch/domain";
 import { CompositeCapture } from "./CompositeCapture.js";
 import { UpgradeEditor } from "./UpgradeEditor.js";
 import { Background, BackgroundVariant, BaseEdge, Handle, MarkerType, MiniMap, NodeChangeset, Position, ReactFlow, useNodesState, ViewportPortal } from "@xyflow/react";
 import type { Edge, EdgeProps, Node, XYPosition, NodeProps, ReactFlowInstance, OnNodesChange } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { completeViewLayout, nextStructuralPosition, previewComponentDelete, propertyMatches, propertyValueSchema, scopePath } from "@systemarch/domain";
-import type { ArchitectureDocument, Component, Definition, Property, PropertyValue, PropertyValues, Relationship, StructuralView, View } from "@systemarch/domain";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import { completeViewLayout, nextStructuralPosition, parentArtifact, resolveTraceRef, scopePath } from "@systemarch/domain";
+import type { RemovalTarget, ArchitectureDocument, Component, Definition, PropertyValues, Relationship, Route, StructuralView, View } from "@systemarch/domain";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
+import { boundaryCard, boundaryMarkers, edgeOfBox, middle, routePoints } from "@systemarch/interchange/render";
+import { PropertyFields, readValues, valueText } from "./PropertyFields.js";
+import type { VisualEntry } from "@systemarch/local-http";
+import { iconUrl, useVisuals, visualKey } from "../exchange/visuals.js";
+import type { CanvasOverlay } from "./canvas-overlay.js";
 import { PortEditor } from "./PortEditor.js";
 import { RelationshipEditor, relationshipName } from "./RelationshipEditor.js";
 import { QuickConnect, connectionRelationship, defaultConnectionPort, oppositeDirection } from "./QuickConnect.js";
 import type { ConnectionDraft, ConnectionGesture, ConnectionPoint } from "./QuickConnect.js";
 import { CatalogBrowser } from "./CatalogBrowser.js";
-import { InteriorAction, ScopeDeletion } from "./ScopeActions.js";
+import { InteriorAction } from "./ScopeActions.js";
+import { RemovalDialog } from "./RemovalDialog.js";
 import { ScopeBreadcrumb, ScopeNavigator } from "./ScopeNavigator.js";
 import { ViewManager } from "./ViewManager.js";
 import type { useBranchCommands } from "./useBranchCommands.js";
@@ -32,13 +39,13 @@ import type { WorldLink } from "./world/routes.js";
 import type { DefinitionRef, WorldPosition } from "@systemarch/domain";
 import { WorldCanvas } from "./world/WorldCanvas.js";
 
-export function StructuralEditor({ commands, mode, setMode, engineering, setEngineering }: { commands: Commands; mode:"build"|"explore"; setMode:(mode:"build"|"explore")=>void; engineering?:EngineeringFocus; setEngineering:(focus:EngineeringFocus|undefined)=>void }) {
+export function StructuralEditor({ commands, mode, setMode, engineering, setEngineering, tool, overlay, clearOverlay }: { tool?:(navigate:(ref:TraceRef)=>void)=>ReactNode; overlay?:CanvasOverlay; clearOverlay:()=>void; commands: Commands; mode:"build"|"explore"; setMode:(mode:"build"|"explore")=>void; engineering?:EngineeringFocus; setEngineering:(focus:EngineeringFocus|undefined)=>void }) {
   const { working, status, dispatch } = commands;
   const document = working.state;
   const { scopes, rootScopeId } = document.semantic;
   const [placement,setPlacement] = useState<{viewId:string;name:string;category:string;definitionRef:DefinitionRef;values?:PropertyValues}>();
   const [catalogRevision,setCatalogRevision]=useState(0);
-  useEffect(()=>{if(engineering){setConnection(undefined);setPlacement(undefined);setViewMenu(false);}},[engineering]);
+  useEffect(()=>{if(engineering||tool){setConnection(undefined);setPlacement(undefined);setViewMenu(false);}},[engineering,!!tool]);
   const [portFocus,setPortFocus]=useState<{id:string;request:number}>();
   const [connection,setConnection]=useState<ConnectionDraft>();
   const creatingConnection=useRef(false);
@@ -58,7 +65,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
   const [trail, setTrail] = useState<string[]>([]);
   const [viewChoices, setViewChoices] = useState<Record<string, string | null>>({});
   const [selection, setSelection] = useState<Record<string, string>>({});
-  const [deleteTargetId, setDeleteTargetId] = useState<string>();
+  const [deleteChoice, setDeleteChoice] = useState<RemovalTarget>();
   const [edgeSelection, setEdgeSelection] = useState<Record<string, string>>({});
   // Undo or deletion can remove the open scope. Fall back to its nearest surviving ancestor.
   const scopeId = trail.findLast((id) => Object.hasOwn(scopes, id)) ?? rootScopeId;
@@ -75,7 +82,23 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     (status.kind === "error" && status.retryable);
   const components = useMemo(()=>Object.values(document.semantic.components).filter(entry=>entry.scopeId===scopeId),[document.semantic.components,scopeId]);
   const selected = components.find(({ id }) => id === selectedId);
-  const deleteTarget = deleteTargetId ? document.semantic.components[deleteTargetId] : undefined;
+  const deleteTarget = deleteChoice && resolveTraceRef(document, deleteChoice) ? deleteChoice : undefined;
+  const stage = useRef<HTMLElement>(null);
+  const deletable: RemovalTarget | undefined = blocked || engineering || tool || deleteTarget ? undefined
+    : rightPanel === "links" && document.semantic.relationships?.[openedEdge] ? { kind: "relationship", id: openedEdge } : rightPanel === "component" && selected ? { kind: "component", id: selected.id } : undefined;
+  useEffect(() => {
+    if (!deletable) return;
+    // Delete asks first, and only while the canvas has the focus, so typing and other panels are never affected.
+    const key = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (event.key !== "Delete" || event.defaultPrevented || event.repeat || !(target instanceof HTMLElement)) return;
+      if (target !== window.document.body && !stage.current?.contains(target) || target.closest("input, textarea, select, [contenteditable], dialog")) return;
+      event.preventDefault();
+      setDeleteChoice(deletable);
+    };
+    window.document.addEventListener("keydown", key);
+    return () => window.document.removeEventListener("keydown", key);
+  }, [deletable?.kind, deletable?.id]);
   const definition = document.semantic.definitions?.find(({ definition: entry }) =>
     entry.id === selected?.definitionRef.definitionId && entry.version === selected?.definitionRef.version)?.definition;
   const groups=useMemo(()=>Object.values(document.semantic.groups??{}).filter(g=>g.scopeId===scopeId),[document.semantic.groups,scopeId]);
@@ -115,6 +138,11 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     } finally {creatingConnection.current=false;}
   }
   const setMulti=(ids:string[])=>setMultiSelection(prev=>({...prev,[scopeId]:ids}));
+  const selectArea=(ids:string[],additive:boolean)=>{
+    const next=additive?[...new Set([...multi,...ids])]:ids;setMulti(next);
+    if(next.length>1){setRightCollapsed(false);setRightPanel("groups");}else if(next[0])select(next[0]);
+  };
+  const toggleSelected=(id:string,additive?:boolean)=>{select(id);if(additive)setMulti(multi.includes(id)?multi.filter(value=>value!==id):[...multi,id]);};
   const changeFilters=(f:Filters)=>{setRevealed(undefined);setFilterChoices(prev=>({...prev,[filterKey]:f}));localSet("systemarch.filters."+filterKey,f);};
   const revealSearch=(c:Component)=>{
     const candidates=Object.values(document.presentation.views??{}).filter(v=>v.scopeId===c.scopeId);
@@ -124,12 +152,16 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     setFilterChoices(prev=>({...prev,[key]:emptyFilters}));localSet("systemarch.filters."+key,emptyFilters);
     setRevealed({viewId:key,id:c.id});setFocusRequest(n=>n+1);
   };
+  // Marks describe one exact model state, so they disappear once the branch changes.
+  const marks=overlay?.workingVersion===working.workingVersion?overlay.marks:undefined;
   const autoPlaced = savedView ? components.filter(({ id }) => !savedView.layoutByEntityId[id]).length : 0;
 
   const worldLinks: WorldLink[] = view?.kind==="world" ? Object.values(document.semantic.relationships??{})
     .filter(edge=>document.semantic.components[edge.source.componentId]?.scopeId===scopeId)
     .map(edge=>({id:edge.id,source:edge.source.componentId,target:edge.target.componentId,kind:edge.kind,
       label:edge.label||relationshipName(document,edge),route:view.routeByRelationshipId?.[edge.id]})) : [];
+  const routeLinks=Object.values(document.semantic.relationships??{}).filter(edge=>document.semantic.components[edge.source.componentId]?.scopeId===scopeId)
+    .map(edge=>({id:edge.id,label:edge.label||relationshipName(document,edge)}));
   const activePlacement=placement?.viewId===view?.id?placement:undefined;
   const placeWorld=async(position:{x:number;y:number})=>{
     if(blocked||view?.kind!=="world"||!activePlacement)return;
@@ -137,9 +169,10 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     const result=await dispatch({kind:"component.create",payload:{id,scopeId,viewId:view.id,definitionRef:activePlacement.definitionRef,position,values:activePlacement.values}});
     if(result?.state.semantic.components[id]){select(id);setPlacement(undefined);}
   };
-  const moveWorld=async(id:string,position:WorldPosition)=>{
-    if(blocked||view?.kind!=="world")return false;
-    return !!(await dispatch({kind:"view.layout",payload:{id:view.id,placements:[{componentId:id,position}]}}));
+  /** One command for the whole selection, so that one undo restores it. */
+  const moveWorld=async(positions:ReadonlyMap<string,WorldPosition>)=>{
+    if(blocked||view?.kind!=="world"||!positions.size)return false;
+    return !!(await dispatch({kind:"view.layout",payload:{id:view.id,placements:[...positions].map(([componentId,position])=>({componentId,position}))}}));
   };
   function enter(id: string) {
     setPlacement(undefined);setConnection(undefined);setViewMenu(false);
@@ -164,8 +197,9 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     setEdgeSelection((previous) => ({ ...previous, [scopeId]: id }));
   }
 
-  function openEngineering(focus:EngineeringFocus){setConnection(undefined);setPlacement(undefined);setViewMenu(false);setEngineering(focus);}
+  function openEngineering(focus:EngineeringFocus){if(!mayDiscardDraft())return;setConnection(undefined);setPlacement(undefined);setViewMenu(false);setEngineering(focus);}
   function navigateEngineering(ref:TraceRef){
+    if(!mayDiscardDraft())return;
     const s=document.semantic;
     setEngineering(undefined);setConnection(undefined);
     switch(ref.kind){
@@ -174,7 +208,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
       case "interface": {const p=s.interfaces?.[ref.id],c=p&&s.components[p.ownerComponentId];if(c&&p){revealSearch(c);setPortFocus(prev=>({id:p.id,request:(prev?.request??0)+1}));}break;}
       case "relationship": {const e=s.relationships?.[ref.id],c=e&&s.components[e.source.componentId];if(c){revealSearch(c);setEdgeSelection(prev=>({...prev,[c.scopeId]:ref.id}));setRightPanel("links");}break;}
       case "group": {const g=s.groups?.[ref.id];if(g){enter(g.scopeId);setRightCollapsed(false);setRightPanel("groups");}break;}
-      case "artifact":setEngineering({id:ref.id});break;
+      default: {const parent=parentArtifact(document,ref);if(parent)setEngineering({id:parent.id});}
     }
   }
   const contextRef:TraceRef=rightPanel==="links"&&document.semantic.relationships?.[openedEdge]?{kind:"relationship",id:openedEdge}:selected?{kind:"component",id:selected.id}:{kind:"scope",id:scopeId};
@@ -196,7 +230,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     <button type="button" title="Connect" aria-label="Connect" aria-pressed={!!activeConnection} disabled={blocked||!view||visible.length===0} onClick={()=>{if(activeConnection){setConnection(undefined);return;}if(selected&&visible.some(c=>c.id===selected.id))beginConnection(selected.id);else {setPlacement(undefined);selectEdge("new");}}}><UiIcon name="link" size={17}/></button>
     <button type="button" title="Delete selected component" aria-label="Delete selected component"
       disabled={blocked || rightPanel !== "component" || !visible.some(({ id }) => id === selectedId)}
-      onClick={() => setDeleteTargetId(selectedId)}><UiIcon name="trash" size={16}/></button>
+      onClick={() => setDeleteChoice({ kind: "component", id: selectedId })}><UiIcon name="trash" size={16}/></button>
     <span className={styles.toolDivider} aria-hidden="true"/>
     <button type="button" title="Enter component" aria-label="Enter component" disabled={!selectedInterior} onClick={()=>selectedInterior&&enter(selectedInterior.id)}><UiIcon name="box" size={16}/></button>
     <button type="button" title="Parent scope" aria-label="Parent scope" disabled={!parentScope} onClick={()=>parentScope&&enter(parentScope)}><UiIcon name="arrowUp" size={16}/></button>
@@ -206,7 +240,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
   </>;
   return (
     <div className={styles.workbenchGrid} style={{"--left-rail":leftWidth+"px","--right-rail":rightWidth+"px"} as CSSProperties} data-left-collapsed={leftCollapsed} data-right-collapsed={rightCollapsed} aria-label="Architecture workbench">
-      <aside className={styles.leftRail} inert={!!engineering} aria-label="Catalog and navigation">
+      <aside className={styles.leftRail} inert={!!engineering||!!tool} aria-label="Catalog and navigation">
         {!leftCollapsed&&<RailResize side="left" value={leftWidth} change={setLeftWidth}/>}
         <div className={styles.railHeading}><h2 hidden={leftCollapsed}>Workspace</h2><button className={styles.iconButton} type="button" title={leftCollapsed?"Expand catalog":"Collapse catalog"} aria-label={leftCollapsed?"Expand catalog":"Collapse catalog"} aria-expanded={!leftCollapsed} onClick={()=>setLeftCollapsed(v=>!v)}><UiIcon name="panel"/></button></div>
         <div className={styles.railTabs} hidden={leftCollapsed} role="group" aria-label="Left panel">
@@ -215,7 +249,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
         </div>
         <div className={styles.railScroll} hidden={leftCollapsed}>
           <div hidden={leftPanel!=="catalog"}>
-            <CatalogBrowser key={catalogRevision} placementMode={view?.kind==="world"} editable={build} disabled={blocked||!view} onAdd={view ? async ({definition:entry},values)=>{
+            <CatalogBrowser key={catalogRevision} document={document} placementMode={view?.kind==="world"} editable={build} disabled={blocked||!view} onAdd={view ? async ({definition:entry},values)=>{
               if(blocked)return;
               setConnection(undefined);
               if(view.kind==="world"){setPlacement({viewId:view.id,name:entry.name,category:entry.category,definitionRef:{definitionId:entry.id,version:entry.version},values});return;}
@@ -230,12 +264,12 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
             <SearchAndFilters document={document} components={components} filters={filters} setFilters={changeFilters} reveal={revealSearch}/>
             <ScopeNavigator document={document} scopeId={scopeId} selectedId={selected?.id} enter={enter}
               select={component=>{enter(component.scopeId);setRightCollapsed(false);setRightPanel("component");setSelection(previous=>({...previous,[component.scopeId]:component.id}));}}/>
-            {scopeId!==rootScopeId&&<ScopeDeletion key={scopeId} scope={scope} commands={commands} blocked={blocked}/>}
+            {scopeId!==rootScopeId&&<button type="button" className={styles.dangerAction} disabled={blocked} onClick={()=>setDeleteChoice({kind:"scope",id:scopeId})}>Delete this interior…</button>}
           </div>
         </div>
         <div className={styles.railFooter} hidden={leftCollapsed}>{view?.kind==="world"?"Choose a component and place it on the grid.":"Select a catalog definition to inspect its details."}</div>
       </aside>
-      <section className={styles.centerStage} inert={!!engineering} aria-label="Architecture canvas">
+      <section ref={stage} className={styles.centerStage} inert={!!engineering||!!tool} aria-label="Architecture canvas">
         <div className={styles.sceneHeader}>
           <ScopeBreadcrumb document={document} scopeId={scopeId} enter={enter}/>
           <div className={styles.sceneTabs} role="group" aria-label="Representation">
@@ -258,16 +292,18 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
           {autoPlaced>0&&view&&<><span>{autoPlaced} automatically positioned</span>{mode==="build"&&<button type="button" disabled={blocked} onClick={()=>void dispatch({kind:"view.reveal",payload:{id:view.id}})}>Save layout</button>}</>}
           {visible.length!==components.length&&<button type="button" onClick={()=>setLeftPanel("navigator")}>Navigator</button>}
         </div>}
+        {marks&&<div className={styles.sceneNotice} role="status"><span>{overlay?.label} · version {overlay?.workingVersion}</span><button type="button" onClick={clearOverlay}>Clear marks</button></div>}
         <div className={styles.canvasArea}>
-          {view?.kind==="world" ? <WorldCanvas key={view.id} toolbar={canvasActions} view={view} components={visible} document={document} groups={groups} multi={multi} focusRequest={focusRequest}
-            selectedId={selectedId} select={(id,additive)=>{select(id);if(additive)setMulti(multi.includes(id)?multi.filter(value=>value!==id):[...multi,id]);}}
+          {view?.kind==="world" ? <WorldCanvas key={view.id} marks={marks} toolbar={canvasActions} view={view} components={visible} document={document} groups={groups} multi={multi} focusRequest={focusRequest}
+            selectedId={selectedId} select={toggleSelected} selectArea={selectArea}
             enter={enterComponent} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} build={build} editable={!blocked} workingVersion={working.workingVersion} placement={activePlacement} place={placeWorld} move={moveWorld} cancel={()=>{setPlacement(undefined);setConnection(undefined);}} links={worldLinks} selectedEdge={openedEdge}
-            fallback={<StructuralCanvas toolbar={canvasActions} view={{...view,kind:"structural",layoutByEntityId:Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id,p])=>[id,{x:p.x*210,y:p.y*95}]))}}
-              components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId} select={select} document={document} openedEdge={openedEdge}
+            fallback={<StructuralCanvas marks={marks} toolbar={canvasActions} view={{...view,kind:"structural",layoutByEntityId:Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id,p])=>[id,{x:p.x*210,y:p.y*95}])),
+              routeByRelationshipId:Object.fromEntries(Object.entries(view.routeByRelationshipId??{}).map(([id,route])=>[id,{...route,waypoints:route.waypoints.map(p=>({x:p.x*210+92,y:p.y*95+35}))}]))}}
+              components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId} select={toggleSelected} selectArea={selectArea} document={document} openedEdge={openedEdge}
               selectEdge={selectEdge} enter={enterComponent} build={build} blocked={true} layoutReadOnly connectionBlocked={blocked} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} workingVersion={working.workingVersion} move={async()=>undefined}/>}
-            /> : view?.kind==="structural" ? <StructuralCanvas toolbar={canvasActions} key={view.id} view={view} components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId}
-              select={select} document={document} openedEdge={openedEdge} selectEdge={selectEdge} enter={enterComponent} build={build} blocked={blocked} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} workingVersion={working.workingVersion}
-              move={(id,position)=>dispatch({kind:"component.move",payload:{id,viewId:view.id,position}})}/>
+            /> : view?.kind==="structural" ? <StructuralCanvas marks={marks} toolbar={canvasActions} key={view.id} view={view} components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId}
+              select={toggleSelected} selectArea={selectArea} document={document} openedEdge={openedEdge} selectEdge={selectEdge} enter={enterComponent} build={build} blocked={blocked} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} workingVersion={working.workingVersion}
+              move={positions=>dispatch({kind:"view.layout",payload:{id:view.id,placements:[...positions].map(([componentId,position])=>({componentId,position}))}})}/>
             : <div className={styles.emptyStage}>
                 <div className={styles.emptyIsland} aria-hidden="true"/>
                 <h2>{scopedViews.length?"Open an architecture view":"Start building your architecture"}</h2>
@@ -288,7 +324,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
         </div>}
         {!view&&<div className={styles.sceneFooter}>{canvasActions}</div>}
       </section>
-      <aside className={styles.rightRail} inert={!!engineering} aria-label="Architecture inspector">
+      <aside className={styles.rightRail} inert={!!engineering||!!tool} aria-label="Architecture inspector">
         {!rightCollapsed&&<RailResize side="right" value={rightWidth} change={setRightWidth}/>}
         <div className={styles.railHeading}><h2 hidden={rightCollapsed}>Inspector</h2><button className={styles.iconButton} type="button" title={rightCollapsed?"Expand inspector":"Collapse inspector"} aria-label={rightCollapsed?"Expand inspector":"Collapse inspector"} aria-expanded={!rightCollapsed} onClick={()=>setRightCollapsed(v=>!v)}><UiIcon name="panel"/></button></div>
         <div className={styles.railTabs} hidden={rightCollapsed} role="group" aria-label="Inspector tab">
@@ -299,12 +335,12 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
         <div className={styles.railScroll} hidden={rightCollapsed}>
           <div hidden={rightPanel!=="component"}>
             <InteriorBoundary document={document} scopeId={scopeId} select={select}/>
-            {selected ? <ComponentInspector key={selected.id} component={selected} definition={definition} view={view} commands={commands} blocked={blocked} enter={enter} portFocus={portFocus} openArtifact={id=>openEngineering({id})} showConnections={()=>setRightPanel("links")} onDelete={()=>setDeleteTargetId(selected.id)} onCatalogSaved={()=>{setCatalogRevision(n=>n+1);setLeftPanel("catalog");}}/>
+            {selected ? <ComponentInspector key={selected.id} component={selected} definition={definition} view={view} commands={commands} blocked={blocked} enter={enter} portFocus={portFocus} openArtifact={id=>openEngineering({id})} showConnections={()=>setRightPanel("links")} onDelete={()=>setDeleteChoice({kind:"component",id:selected.id})} onCatalogSaved={()=>{setCatalogRevision(n=>n+1);setLeftPanel("catalog");}}/>
               :<div className={styles.inspectorEmpty}><span aria-hidden="true">◈</span><h3>No component selected</h3><p>Select a building on the canvas or a component in Navigator to inspect its properties, ports and layout.</p></div>}
           </div>
           <div hidden={rightPanel!=="links"}>
             <RelationshipEditor key={scopeId} scopeId={scopeId} commands={commands} components={components} selectedId={selectedId} openedEdge={openedEdge} setOpenedEdge={selectEdge} selectComponent={select} blocked={blocked} openArtifact={id=>openEngineering({id})}/>
-            {view?.kind==="world"&&<RouteEditor view={view} links={worldLinks} selected={openedEdge} choose={selectEdge} commands={commands} blocked={blocked}/>}
+            {view&&<RouteEditor key={view.id} view={view} links={routeLinks} selected={openedEdge} choose={selectEdge} commands={commands} blocked={blocked}/>}
           </div>
           <RelatedArtifacts document={document} ref={contextRef} open={id=>openEngineering({id})} create={()=>openEngineering({owner:contextRef})} blocked={blocked}/>
           <div hidden={rightPanel!=="groups"}>
@@ -314,12 +350,9 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
         </div>
       </aside>
       <div className={styles.statusBar}><span>{components.length} components · {connections} relationships</span><span>{view?.name??"No active view"} · {mode==="explore"?"Read-only":"Build"}</span><span>Working v{working.workingVersion}</span></div>
-      {deleteTarget && <ComponentDeleteDialog key={deleteTarget.id} component={deleteTarget} document={document}
-        blocked={blocked} close={() => setDeleteTargetId(undefined)} confirm={() => {
-          setDeleteTargetId(undefined);
-          void dispatch({ kind: "component.delete", payload: { id: deleteTarget.id } });
-        }} />}
-      {engineering&&<EngineeringWorkspace key={engineering.id??engineering.owner?.id??"all"} focus={engineering} commands={commands} blocked={blocked} mode={mode} setMode={setMode} scopeId={scopeId} close={()=>setEngineering(undefined)} navigate={navigateEngineering}/>}
+      {deleteTarget && <RemovalDialog key={`${deleteTarget.kind}:${deleteTarget.id}`} target={deleteTarget} commands={commands} blocked={blocked} close={() => setDeleteChoice(undefined)} />}
+      {tool?.(navigateEngineering)}
+      {engineering&&<EngineeringWorkspace key={engineering.id??engineering.owner?.id??"all"} focus={engineering} commands={commands} blocked={blocked} mode={mode} setMode={setMode} scopeId={scopeId} close={()=>{if(mayDiscardDraft())setEngineering(undefined);}} navigate={navigateEngineering}/>}
     </div>
   );
 }
@@ -372,20 +405,44 @@ function OffsetEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, ta
     labelStyle={{fill:"#e8ecf2",fontSize:11}} labelBgStyle={{fill:"#181a1f",fillOpacity:.96}} />;
 }
 
-const edgeTypes = { offset: OffsetEdge };
+/** An edge with an authored route. The points come from the same code as the exports. */
+function RoutedEdge({ id, data, label, style, markerEnd }: EdgeProps) {
+  const points = data?.points as XYPosition[], at = middle(points);
+  return <BaseEdge id={id} path={points.map(({ x, y }, index) => `${index ? "L" : "M"} ${x},${y}`).join(" ")} label={label} labelX={at.x} labelY={at.y} style={style} markerEnd={markerEnd}
+    labelStyle={{fill:"#e8ecf2",fontSize:11}} labelBgStyle={{fill:"#181a1f",fillOpacity:.96}} />;
+}
+function routedPoints(from: XYPosition, to: XYPosition, route: Route) {
+  const points = routePoints(from, to, route, (point) => point), last = points.length - 1;
+  if (last < 1) return undefined;
+  points[0] = edgeOfBox(points[0]!, points[1]!, 184, 70);
+  points[last] = edgeOfBox(points[last]!, points[last - 1]!, 188, 74);
+  return points;
+}
+
+const edgeTypes = { offset: OffsetEdge, routed: RoutedEdge };
 function GroupAnnotation({data}:NodeProps){return <div className={styles.groupAnnotation}>{String(data.label)}</div>;}
 const sides=[Position.Top,Position.Right,Position.Bottom,Position.Left] as const;
 function DiagramComponent({data,selected}:NodeProps){
-  return <div className={styles.diagramNode} data-category={String(data.category)} data-selected={selected} data-connection={data.connection}>
+  const visual=data.visual as VisualEntry|undefined;
+  return <div className={styles.diagramNode} style={visual&&{"--node-accent":visual.colors.accent} as CSSProperties} data-category={visual?.silhouette??String(data.category)} data-mark={data.mark} data-selected={selected} data-connection={data.connection}>
     {sides.map(side=><span key={side}>
       <Handle type="source" id={`out-${side}`} position={side} isConnectable={false} className={styles.diagramHandle}/>
       <Handle type="target" id={`in-${side}`} position={side} isConnectable={false} className={styles.diagramTarget}/>
     </span>)}
-    <span className={styles.componentIcon} data-category={String(data.category)}><UiIcon name={componentIcon(String(data.category),String(data.subtitle))} size={24}/></span>
+    <span className={styles.componentIcon} data-category={String(data.category)}>{visual?.iconHash?<img src={iconUrl(visual.iconHash)} alt="" width={24} height={24}/>:<UiIcon name={componentIcon(visual?.silhouette??String(data.category),String(data.subtitle))} size={24}/>}</span>
     <span className={styles.diagramNodeText}><strong title={String(data.label)}>{String(data.label)}</strong><small title={String(data.subtitle)}>{String(data.subtitle)}{data.interior?" · Interior":""}</small></span>
   </div>;
 }
-const nodeTypes={groupAnnotation:GroupAnnotation,architectureComponent:DiagramComponent};
+/** A public port of the component that owns this interior. It cannot be moved or edited here. */
+function BoundaryPort({data}:NodeProps){
+  return <div className={styles.boundaryNode} data-mapped={!!data.target} title={`${String(data.label)} · ${String(data.detail)}`}>
+    <Handle type="source" id="out" position={Position.Right} isConnectable={false} className={styles.diagramTarget}/>
+    <Handle type="target" id="in" position={Position.Left} isConnectable={false} className={styles.diagramTarget}/>
+    <strong>{String(data.label)}</strong><small>{String(data.detail)}</small>
+  </div>;
+}
+const nodeTypes={groupAnnotation:GroupAnnotation,architectureComponent:DiagramComponent,boundaryPort:BoundaryPort};
+const isComponent=(node:Node)=>node.type==="architectureComponent";
 
 function edgeSides(source:XYPosition,target:XYPosition,loop:boolean) {
   if(loop)return {source:Position.Right,target:Position.Bottom};
@@ -395,7 +452,7 @@ function edgeSides(source:XYPosition,target:XYPosition,loop:boolean) {
 }
 
 // Preserve measured dimensions and stable node objects across semantic updates.
-function reconcileDiagramNodes(previous:Node[],model:Node[],retainId?:string):Node[]{
+function reconcileDiagramNodes(previous:Node[],model:Node[],retained?:ReadonlySet<string>):Node[]{
   const byId=new Map(previous.map(node=>[node.id,node]));
   const equal=(a:object|undefined,b:object|undefined)=>{
     if(a===b)return true;if(!a||!b)return false;
@@ -404,26 +461,32 @@ function reconcileDiagramNodes(previous:Node[],model:Node[],retainId?:string):No
   };
   const next=model.map(spec=>{
     const old=byId.get(spec.id);if(!old)return spec;
-    const position=spec.id===retainId?old.position:spec.position;
+    const position=retained?.has(spec.id)?old.position:spec.position;
     if(old.type===spec.type&&old.selected===spec.selected&&old.className===spec.className&&
-        old.width===spec.width&&old.height===spec.height&&(!old.dragging||spec.id===retainId)&&old.position.x===position.x&&old.position.y===position.y&&
+        old.width===spec.width&&old.height===spec.height&&(!old.dragging||retained?.has(spec.id))&&old.position.x===position.x&&old.position.y===position.y&&
         equal(old.data,spec.data)&&equal(old.style,spec.style))return old;
-    return {...old,...spec,position,measured:old.measured,dragging:spec.id===retainId?old.dragging:false};
+    return {...old,...spec,position,measured:old.measured,dragging:retained?.has(spec.id)?old.dragging:false};
   });
   return next.length===previous.length&&next.every((node,index)=>node===previous[index])?previous:next;
 }
 
-function StructuralCanvas({ toolbar, view, components, selectedId, select, build, blocked, connectionBlocked=blocked, layoutReadOnly=false, connection, beginConnection, pickConnectionTarget, workingVersion, move, document, openedEdge, selectEdge, enter, groups, multi, focusRequest }: {
-  toolbar:ReactNode; view: StructuralView; components: Component[]; selectedId: string; select: (id: string) => void; build:boolean; blocked: boolean; workingVersion:number;
+function StructuralCanvas({ marks, toolbar, view, components, selectedId, select, selectArea, build, blocked, connectionBlocked=blocked, layoutReadOnly=false, connection, beginConnection, pickConnectionTarget, workingVersion, move, document, openedEdge, selectEdge, enter, groups, multi, focusRequest }: {
+  marks?:CanvasOverlay["marks"]; toolbar:ReactNode; view: StructuralView; components: Component[]; selectedId: string; select: (id: string, additive?: boolean) => void; selectArea: (ids: string[], additive: boolean) => void; build:boolean; blocked: boolean; workingVersion:number;
   connectionBlocked?:boolean; layoutReadOnly?:boolean; connection?:ConnectionGesture;
   beginConnection:(id:string,anchor?:ConnectionPoint)=>void; pickConnectionTarget:(id:string,anchor:ConnectionPoint)=>void;
   document: ArchitectureDocument; openedEdge: string; selectEdge: (id: string) => void;
   enter: (id:string)=>void; groups:Group[];multi:string[];focusRequest:number;
-  move: (id: string, position: XYPosition) => ReturnType<Commands["dispatch"]>;
+  move: (positions: ReadonlyMap<string, XYPosition>) => ReturnType<Commands["dispatch"]>;
 }) {
   const instance=useRef<ReactFlowInstance<Node,Edge>|null>(null);
   const [initialized,setInitialized]=useState(false);
   const [zoomPercent,setZoomPercent]=useState(100);
+  const lasso=useRef<{x:number;y:number;pointerId:number}|null>(null);
+  const [area,setArea]=useState<{left:number;top:number;width:number;height:number}>();
+  /** Shift and drag on the background. The diagram library must not see the gesture, or it would pan. */
+  const startsLasso=(event:ReactPointerEvent|ReactMouseEvent)=>event.shiftKey&&event.button===0&&!connection&&event.target instanceof Element&&
+    !!event.target.closest(".react-flow__pane")&&!event.target.closest(".react-flow__node");
+  const endLasso=()=>{lasso.current=null;setArea(undefined);};
   const [wirePointer,setWirePointer]=useState<XYPosition>();
   useEffect(()=>{if(connection?.phase!=="pick")setWirePointer(undefined);},[connection?.phase]);
   const fitted=useRef(0);
@@ -432,9 +495,11 @@ function StructuralCanvas({ toolbar, view, components, selectedId, select, build
   }},[focusRequest,initialized,selectedId]);
   // React Flow owns the transient node measurements and pointer positions.
   // Never rebuild the entire controlled array on each pointer-move callback.
-  const activeDrag=useRef<string|null>(null);
-  const pendingDrag=useRef<{id:string;workingVersion:number}|null>(null);
+  const activeDrag=useRef<ReadonlySet<string>|null>(null);
+  const pendingDrag=useRef<{ids:ReadonlySet<string>;workingVersion:number}|null>(null);
   const savingDrag=useRef(false);
+  const visuals=useVisuals();
+  const markers=useMemo(()=>boundaryMarkers(document,view,new Set(components.map(({id})=>id))),[document,view,components]);
   const modelNodes=useMemo<Node[]>(()=>{
     const interiors=new Set(Object.values(document.semantic.scopes).map(scope=>scope.ownerComponentId));
     const nodes:Node[]=components.flatMap(component=>{
@@ -442,9 +507,9 @@ function StructuralCanvas({ toolbar, view, components, selectedId, select, build
       const definition=definitionOf(document,component);
       return [{id:component.id,type:"architectureComponent",position:{x:saved.x,y:saved.y},
         width:184,height:70,initialWidth:184,initialHeight:70,
-        data:{label:component.name,category:definition?.category??"Structure",
+        data:{mark:marks&&(marks[component.id]??"dimmed"),label:component.name,category:definition?.category??"Structure",visual:definition&&visuals.get(visualKey(definition.visualRef)),
           subtitle:definition?.name!==component.name?definition?.name??"Component":definition?.category??"Component",
-          interior:interiors.has(component.id),connection:connection?.originId===component.id?"origin":connection?.targetId===component.id?"target":undefined},selected:component.id===selectedId,
+          interior:interiors.has(component.id),connection:connection?.originId===component.id?"origin":connection?.targetId===component.id?"target":undefined},selected:component.id===selectedId||multi.includes(component.id),
         className:multi.includes(component.id)?styles.multiSelected:undefined}];
     });
     const annotations:Node[]=groups.flatMap(g=>{
@@ -455,8 +520,10 @@ function StructuralCanvas({ toolbar, view, components, selectedId, select, build
       return [{id:"group:"+g.id,type:"groupAnnotation",position:{x:minX,y:minY},data:{label:g.name+(view.groupStateById?.[g.id]?.collapsed?" (collapsed)":"")},
         width:maxX-minX,height:maxY-minY,style:{pointerEvents:"none"},draggable:false,selectable:false,connectable:false,zIndex:-1}];
     });
-    return [...annotations,...nodes];
-  },[components,view,document,groups,multi,selectedId,connection?.originId,connection?.targetId]);
+    const boundary:Node[]=markers.map(({id,name,detail,position,target})=>({id:"boundary:"+id,type:"boundaryPort",position:{x:position.x-boundaryCard.width/2,y:position.y-boundaryCard.height/2},
+      width:boundaryCard.width,height:boundaryCard.height,initialWidth:boundaryCard.width,initialHeight:boundaryCard.height,data:{label:name,detail,target},draggable:false,selectable:false,connectable:false}));
+    return [...annotations,...boundary,...nodes];
+  },[components,view,document,groups,multi,selectedId,connection?.originId,connection?.targetId,visuals,marks,markers]);
   const latestModel=useRef(modelNodes);latestModel.current=modelNodes;
   const [flowNodes,setFlowNodes,onNodesChange]=useNodesState(modelNodes);
   const handleNodesChange=useCallback<OnNodesChange<Node>>((changes)=>{
@@ -465,7 +532,7 @@ function StructuralCanvas({ toolbar, view, components, selectedId, select, build
     onNodesChange(new NodeChangeset(changes.toArray().filter(change=>{
       if(change.type==="dimensions"||change.type==="select")return true;
       if(change.type!=="position"||!change.position)return false;
-      return (change.id===activeDrag.current&&!blocked||change.id===pendingDrag.current?.id)&&
+      return (!!activeDrag.current?.has(change.id)&&!blocked||!!pendingDrag.current?.ids.has(change.id))&&
         Number.isFinite(change.position.x)&&Number.isFinite(change.position.y);
     })));
   },[blocked,onNodesChange]);
@@ -473,16 +540,16 @@ function StructuralCanvas({ toolbar, view, components, selectedId, select, build
     // Authoritative edits (including undo/redo) replace positions only once
     // the branch version advances. Preserve pointer drafts until then.
     if(pendingDrag.current&&pendingDrag.current.workingVersion!==workingVersion)pendingDrag.current=null;
-    const retained=activeDrag.current??pendingDrag.current?.id;
+    const retained=activeDrag.current??pendingDrag.current?.ids;
     setFlowNodes(previous=>reconcileDiagramNodes(previous,modelNodes,retained));
   },[modelNodes,workingVersion,setFlowNodes]);
   useLayoutEffect(()=>{
     if(!build&&activeDrag.current){
       activeDrag.current=null;
-      setFlowNodes(previous=>reconcileDiagramNodes(previous,latestModel.current,pendingDrag.current?.id));
+      setFlowNodes(previous=>reconcileDiagramNodes(previous,latestModel.current,pendingDrag.current?.ids));
     }
   },[build,setFlowNodes]);
-  const nodes=flowNodes.filter(n=>n.type!=="groupAnnotation");
+  const nodes=flowNodes.filter(isComponent);
   const fitNodes=nodes.filter(n=>multi.length?multi.includes(n.id):n.id===selectedId);
   const visible = new Set(nodes.map(({ id }) => id));
   const positions=new Map(nodes.map(node=>[node.id,node.position]));
@@ -505,10 +572,13 @@ function StructuralCanvas({ toolbar, view, components, selectedId, select, build
     const loop = edge.source.componentId === edge.target.componentId;
     const offset = loop ? 100 + index * 36 : (index - (group.length - 1) / 2) * 55;
     const appearance = edgeStyle(edge.kind);
+    const route=view.routeByRelationshipId?.[edge.id];
+    // A link to the same component needs waypoints to have a visible route.
+    const points=route&&(!loop||route.waypoints.length)?routedPoints(center(edge.source.componentId)!,center(edge.target.componentId)!,route):undefined;
     const sides=edgeSides(positions.get(edge.source.componentId)!,positions.get(edge.target.componentId)!,loop);
     return {
       id: edge.id, source: edge.source.componentId, target: edge.target.componentId,
-      type: loop || group.length > 1 ? "offset" : "smoothstep", data: { offset }, selected: openedEdge === edge.id,
+      type: points ? "routed" : loop || group.length > 1 ? "offset" : "smoothstep", data: points ? { points } : { offset }, selected: openedEdge === edge.id,
       sourceHandle:`out-${sides.source}`,targetHandle:`in-${sides.target}`, label: edge.label || relationshipName(document, edge),
       labelStyle:{fill:"#e8ecf2",fontSize:11},labelBgStyle:{fill:"#181a1f",fillOpacity:.96},labelBgPadding:[5,3],labelBgBorderRadius:4,
       style: { stroke: appearance.color, strokeDasharray: appearance.dash,
@@ -516,39 +586,60 @@ function StructuralCanvas({ toolbar, view, components, selectedId, select, build
       markerEnd: { type: MarkerType.ArrowClosed, color: appearance.color },
     };
   }));
+  const boundaryEdges:Edge[]=markers.flatMap(({id,inbound,target})=>target&&visible.has(target)?[{id:"boundary:"+id,selectable:false,
+    source:inbound?"boundary:"+id:target,target:inbound?target:"boundary:"+id,sourceHandle:inbound?"out":`out-${Position.Right}`,targetHandle:inbound?`in-${Position.Left}`:"in",
+    type:"smoothstep",style:{stroke:"#ffe6a1",strokeDasharray:"5 4",strokeWidth:1.6},markerEnd:{type:MarkerType.ArrowClosed,color:"#ffe6a1"}}]:[]);
   return (
     <section className={styles.diagramPanel} aria-label="Diagram">
       <div className={styles.diagramFrame}>
       <div className={styles.structuralCanvas} aria-label="Structural canvas" data-connecting={connection?.phase==="pick"}
-        onPointerMove={event=>{if(connection?.phase==="pick"&&instance.current)setWirePointer(instance.current.screenToFlowPosition({x:event.clientX,y:event.clientY},{snapToGrid:false}));}}
+        onPointerDownCapture={event=>{if(!startsLasso(event))return;event.preventDefault();event.stopPropagation();
+          event.currentTarget.setPointerCapture(event.pointerId);lasso.current={x:event.clientX,y:event.clientY,pointerId:event.pointerId};}}
+        onMouseDownCapture={event=>{if(startsLasso(event)){event.preventDefault();event.stopPropagation();}}}
+        onPointerUp={event=>{
+          const start=lasso.current,flow=instance.current;if(!start||start.pointerId!==event.pointerId)return;
+          endLasso();if(!flow||Math.hypot(event.clientX-start.x,event.clientY-start.y)<4)return;
+          const a=flow.screenToFlowPosition(start,{snapToGrid:false}),b=flow.screenToFlowPosition({x:event.clientX,y:event.clientY},{snapToGrid:false});
+          const inside=(from:number,to:number,value:number)=>value>=Math.min(from,to)&&value<=Math.max(from,to);
+          selectArea(nodes.filter(({position})=>inside(a.x,b.x,position.x+92)&&inside(a.y,b.y,position.y+35)).map(({id})=>id),true);
+        }}
+        onPointerCancel={endLasso} onLostPointerCapture={endLasso}
+        onPointerMove={event=>{const start=lasso.current;
+          if(start){const box=event.currentTarget.getBoundingClientRect();setArea({left:Math.min(start.x,event.clientX)-box.left,top:Math.min(start.y,event.clientY)-box.top,width:Math.abs(event.clientX-start.x),height:Math.abs(event.clientY-start.y)});return;}
+          if(connection?.phase==="pick"&&instance.current)setWirePointer(instance.current.screenToFlowPosition({x:event.clientX,y:event.clientY},{snapToGrid:false}));}}
         onPointerLeave={()=>{if(connection?.phase==="pick")setWirePointer(undefined);}}>
-        <ReactFlow nodes={flowNodes} onNodesChange={handleNodesChange} edges={edges} edgeTypes={edgeTypes} nodeTypes={nodeTypes} onInit={i=>{instance.current=i;setInitialized(true);setZoomPercent(Math.round(i.getZoom()*100));}} onMove={(_event,viewport)=>setZoomPercent(Math.round(viewport.zoom*100))} fitView fitViewOptions={{maxZoom:1.15,padding:.20}} minZoom={.12} maxZoom={2.5} nodesDraggable={!blocked&&!connection} nodesConnectable={false}
-          deleteKeyCode={null} multiSelectionKeyCode={null} disableKeyboardA11y
-          onEdgeClick={(_event, edge) => {if(!connection)selectEdge(edge.id);}}
-          onNodeContextMenu={(event,node)=>{if(node.type==="groupAnnotation")return;event.preventDefault();
+        <ReactFlow nodes={flowNodes} onNodesChange={handleNodesChange} edges={[...edges,...boundaryEdges]} edgeTypes={edgeTypes} nodeTypes={nodeTypes} onInit={i=>{instance.current=i;setInitialized(true);setZoomPercent(Math.round(i.getZoom()*100));}} onMove={(_event,viewport)=>setZoomPercent(Math.round(viewport.zoom*100))} fitView fitViewOptions={{maxZoom:1.15,padding:.20}} minZoom={.12} maxZoom={2.5} nodesDraggable={!blocked&&!connection} nodesConnectable={false}
+          deleteKeyCode={null} multiSelectionKeyCode={null} selectionKeyCode={null} disableKeyboardA11y
+          onEdgeClick={(_event, edge) => {if(!connection&&!edge.id.startsWith("boundary:"))selectEdge(edge.id);}}
+          onNodeContextMenu={(event,node)=>{if(!isComponent(node))return;event.preventDefault();
             if(!connectionBlocked)beginConnection(node.id,{x:event.clientX,y:event.clientY});}}
-          onNodeClick={(event,node) => {if(node.type==="groupAnnotation")return;
+          onNodeClick={(event,node) => {
+            if(node.type==="boundaryPort"&&!connection&&typeof node.data.target==="string")select(node.data.target);
+            if(!isComponent(node))return;
             if(connection){if(connection.phase==="pick")pickConnectionTarget(node.id,{x:event.clientX,y:event.clientY});}
-            else select(node.id);}}
-          onNodeDoubleClick={(_event,node)=>{if(!connection)enter(node.id);}}
+            else select(node.id,event.shiftKey||event.ctrlKey||event.metaKey);}}
+          onNodeDoubleClick={(_event,node)=>{if(!connection&&isComponent(node))enter(node.id);}}
           onNodeDragStart={(_event,node)=>{
             if(blocked||connection||savingDrag.current)return;
-            activeDrag.current=node.id;select(node.id);
+            // Dragging one of several selected components moves all of them.
+            activeDrag.current=new Set(multi.includes(node.id)?nodes.filter(({id})=>multi.includes(id)).map(({id})=>id):[node.id]);select(node.id);
           }}
-          onNodeDragStop={async (_event,node)=>{
-            if(activeDrag.current!==node.id)return;
+          onNodeDragStop={async (_event,node,dragged)=>{
+            const ids=activeDrag.current;
+            if(!ids?.has(node.id))return;
             activeDrag.current=null;
-            const saved=view.layoutByEntityId[node.id];
-            const position={x:node.position.x,y:node.position.y};
-            if(blocked||savingDrag.current||!saved||!Number.isFinite(position.x)||!Number.isFinite(position.y)||
-                (saved.x===position.x&&saved.y===position.y)){
+            const positions=new Map((dragged.some(({id})=>id===node.id)?dragged:[node]).flatMap(({id,position:{x,y}})=>{
+              const saved=view.layoutByEntityId[id];
+              return ids.has(id)&&saved&&Number.isFinite(x)&&Number.isFinite(y)&&(saved.x!==x||saved.y!==y)?[[id,{x,y}] as const]:[];
+            }));
+            if(blocked||savingDrag.current||!positions.size){
               setFlowNodes(previous=>reconcileDiagramNodes(previous,latestModel.current));return;
             }
-            savingDrag.current=true;pendingDrag.current={id:node.id,workingVersion};
-            // Keep the drop visible; onNodesChange has already moved the node.
-            setFlowNodes(previous=>previous.map(n=>n.id===node.id?{...n,position,dragging:false}:n));
+            savingDrag.current=true;pendingDrag.current={ids,workingVersion};
+            // Keep the drop visible; onNodesChange has already moved the nodes.
+            setFlowNodes(previous=>previous.map(n=>{const position=positions.get(n.id);return position?{...n,position,dragging:false}:n;}));
             try{
-              const result=await move(node.id,position);
+              const result=await move(positions);
               if(!result){pendingDrag.current=null;setFlowNodes(previous=>reconcileDiagramNodes(previous,latestModel.current));}
             }catch{
               pendingDrag.current=null;setFlowNodes(previous=>reconcileDiagramNodes(previous,latestModel.current));
@@ -560,6 +651,7 @@ function StructuralCanvas({ toolbar, view, components, selectedId, select, build
           <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="#333b47" bgColor="#121419" />
           <MiniMap pannable zoomable nodeColor={node=>node.selected?"#5eead4":node.type==="groupAnnotation"?"#424a56":"#6e87a9"} nodeStrokeColor="#7d8798" maskColor="#10111499" bgColor="#101114" ariaLabel="Diagram overview" width={128} height={88} />
         </ReactFlow>
+        {area&&<div className={styles.lasso} style={area} aria-hidden="true"/>}
       </div>
       <div className={styles.worldSceneTitle}><strong>{view.name}</strong><small>{nodes.length} visible · {edges.length} relationships</small></div>
       {!nodes.length&&<div className={styles.diagramBlank} role="status"><h3>No visible components</h3><p>Add a component in Build mode or clear the current filters.</p></div>}
@@ -579,33 +671,16 @@ function StructuralCanvas({ toolbar, view, components, selectedId, select, build
           </svg>{entry.label}
         </li>)}
       </ul>
-      <details className={styles.canvasHelp}><summary title="Diagram keyboard shortcuts"><UiIcon name="help" size={16}/> Controls</summary><div>Wheel: zoom · Drag background: pan · {connection?"Click another component to connect":build?(layoutReadOnly?"Layout read-only · Right-click: connect":"Drag node: move · Right-click: connect"):"Click: inspect"} · Double-click: enter interior · Esc: cancel</div></details>
+      <details className={styles.canvasHelp}><summary title="Diagram keyboard shortcuts"><UiIcon name="help" size={16}/> Controls</summary><div>Wheel: zoom · Drag background: pan · Shift + drag: select an area · Shift-click: select multiple · {connection?"Click another component to connect":build?(layoutReadOnly?"Layout read-only · Right-click: connect":"Drag node: move, with the rest of the selection · Right-click: connect"):"Click: inspect"} · Double-click: enter interior · Delete: delete the selection · Esc: cancel</div></details>
     </section>
   );
-}
-
-function formatValue(value: PropertyValue | undefined) {
-  return value === undefined ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
-}
-
-function parseValue(property: Property, text: string): PropertyValue | undefined {
-  if (text === "") return undefined;
-  switch (property.type) {
-    case "number":
-    case "integer": return text.trim() ? Number(text) : NaN;
-    case "quantity": return { value: text.trim() ? Number(text) : NaN, unit: property.unit };
-    case "boolean": return text === "true";
-    case "list":
-    case "reference": return propertyValueSchema.parse(JSON.parse(text));
-    default: return text;
-  }
 }
 
 function ComponentInspector({ component, definition, view, commands, blocked, enter,onCatalogSaved,portFocus,openArtifact,showConnections,onDelete }: {
   component: Component; definition?: Definition; view?: View; commands: Commands; blocked: boolean;
   enter: (id: string) => void; onCatalogSaved:()=>void; portFocus?:{id:string;request:number}; openArtifact:(id:string)=>void;showConnections:()=>void; onDelete: () => void;
 }) {
-  const [draftName, setDraftName] = useState<string>();
+  const [draftName, setDraftName] = useState<string>(), [draftDescription, setDraftDescription] = useState<string>();
   const [draftValues, setDraftValues] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const properties = definition?.properties ?? [];
@@ -616,12 +691,7 @@ function ComponentInspector({ component, definition, view, commands, blocked, en
   const ports = Object.values(commands.working.state.semantic.interfaces ?? {})
     .filter((entry) => entry.ownerComponentId === component.id);
 
-  function inputValue(property: Property) {
-    const value = component.values?.[property.key];
-    const saved = property.type === "quantity" && value && typeof value === "object" && "unit" in value
-      ? String(value.value) : formatValue(value);
-    return draftValues[property.key] ?? saved;
-  }
+  const text = (key: string) => draftValues[key] ?? valueText(component.values?.[key]);
 
   return (
     <section aria-label="Component inspector">
@@ -631,45 +701,22 @@ function ComponentInspector({ component, definition, view, commands, blocked, en
       <form className={styles.scopeForm} onSubmit={async (event) => {
         event.preventDefault();
         setError("");
-        const values: PropertyValues = {};
-        for (const property of properties) {
-          try {
-            const value = parseValue(property, inputValue(property));
-            if (value === undefined && !property.required) continue;
-            if (value === undefined || !propertyMatches(property, value)) throw new Error();
-            values[property.key] = value;
-          } catch {
-            setError(`Enter a valid ${property.type} for ${property.label}.`);
-            return;
-          }
-        }
-        const result = await commands.dispatch({ kind: "component.update", payload: { id: component.id, name: name.trim(), values } });
-        if (result) { setDraftName(undefined); setDraftValues({}); }
+        const read = readValues(properties, text);
+        if (read.problem !== undefined) { setError(read.problem); return; }
+        const result = await commands.dispatch({ kind: "component.update", payload: { id: component.id, name: name.trim(), values: read.values, ...(draftDescription !== undefined && { description: draftDescription }) } });
+        if (result) { setDraftName(undefined); setDraftDescription(undefined); setDraftValues({}); }
       }}>
         <label>Name <input value={name} required maxLength={256} disabled={blocked}
           onChange={(event) => setDraftName(event.target.value)} /></label>
-        {properties.map((property) => {
-          const value = inputValue(property);
-          const change = (text: string) => setDraftValues((current) => ({ ...current, [property.key]: text }));
-          return <label key={property.key}>
-            {property.label} ({property.type === "quantity" ? property.unit : property.type})
-            {property.type === "enum" || property.type === "boolean" ?
-              <select value={value} required={property.required} disabled={blocked} onChange={(event) => change(event.target.value)}>
-                <option value="">Unknown</option>
-                {(property.type === "enum" ? property.options : ["true", "false"]).map((option) =>
-                  <option value={option} key={option}>{option}</option>)}
-              </select> :
-              <input value={value} placeholder="Unknown" required={property.required} disabled={blocked}
-                onChange={(event) => change(event.target.value)} />}
-            <small>{property.description}</small>
-          </label>;
-        })}
+        <label>Description <textarea rows={3} maxLength={4096} disabled={blocked} value={draftDescription ?? component.description ?? ""} placeholder="What this component does here"
+          onChange={(event) => setDraftDescription(event.target.value)} /></label>
+        <PropertyFields properties={properties} text={text} change={(key, next) => setDraftValues((current) => ({ ...current, [key]: next }))} document={commands.working.state} disabled={blocked} />
         {error && <p role="alert">{error}</p>}
         <div className={styles.editorActions}>
           <button type="submit" disabled={blocked || !name.trim() ||
-            (draftName === undefined && Object.keys(draftValues).length === 0)}>Apply component edit</button>
+            (draftName === undefined && draftDescription === undefined && Object.keys(draftValues).length === 0)}>Apply component edit</button>
           <button type="button" disabled={blocked} onClick={() => {
-            setDraftName(undefined); setDraftValues({}); setError("");
+            setDraftName(undefined); setDraftDescription(undefined); setDraftValues({}); setError("");
           }}>Reset fields</button>
         </div>
       </form>
@@ -689,40 +736,6 @@ function ComponentInspector({ component, definition, view, commands, blocked, en
 
     </section>
   );
-}
-
-
-function ComponentDeleteDialog({ component, document, blocked, close, confirm }: {
-  component: Component; document: ArchitectureDocument; blocked: boolean; close: () => void; confirm: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  const { blockers, relationships } = previewComponentDelete(document, component.id);
-
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    return () => element?.close();
-  }, []);
-
-  return <dialog ref={dialog} className={styles.componentDeleteDialog} aria-labelledby={titleId}
-    onCancel={(event) => { event.preventDefault(); close(); }}>
-    <h3 id={titleId}>Delete {component.name}?</h3>
-    {blockers.length > 0 ? <>
-      <p>Resolve these references before deleting the component.</p>
-      <ul>{blockers.map((blocker, index) => <li key={index}>{blocker}</li>)}</ul>
-    </> : <>
-      <p>This removes the component, its ports, placements, and group memberships. You can undo this deletion.</p>
-      {relationships.length > 0 && <p>
-        This also removes {relationships.length} incoming or outgoing {relationships.length === 1 ? "connection" : "connections"}.
-      </p>}
-    </>}
-    <div className={styles.editorActions}>
-      <button type="button" onClick={close}>Cancel</button>
-      <button className={styles.dangerAction} type="button" disabled={blocked || blockers.length > 0}
-        onClick={confirm}>Delete component</button>
-    </div>
-  </dialog>;
 }
 
 function PositionEditor({ componentId, view, commands, blocked }: {

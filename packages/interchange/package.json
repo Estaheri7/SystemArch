@@ -1,0 +1,38 @@
+{
+  "name": "@systemarch/interchange",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./zip": {
+      "development": "./src/zip-write.ts",
+      "types": "./dist/zip-write.d.ts",
+      "default": "./dist/zip-write.js"
+    },
+    "./render": {
+      "development": "./src/render/index.ts",
+      "types": "./dist/render/index.d.ts",
+      "default": "./dist/render/index.js"
+    },
+    "./pdf": {
+      "development": "./src/render/pdf.ts",
+      "types": "./dist/render/pdf.d.ts",
+      "default": "./dist/render/pdf.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@systemarch/domain": "0.1.0",
+    "pdf-lib": "1.17.1",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  }
+}

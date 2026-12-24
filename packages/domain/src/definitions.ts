@@ -60,6 +60,8 @@ export const propertySchema = z.discriminatedUnion("type", [
   }
 });
 
+export const structuralKinds = ["client","compute","routing","data","messaging","storage","platform","security","observability","delivery","data-ai","external"] as const;
+export const behaviorKinds = ["request-handler","worker","router","database","cache","stream","queue","blob-storage","runtime","policy","telemetry","pipeline","batch-transform","external"] as const;
 export const definitionSchema = z.strictObject({
   id: definitionRefSchema.unwrap().shape.definitionId,
   version: definitionRefSchema.unwrap().shape.version,
@@ -74,8 +76,8 @@ export const definitionSchema = z.strictObject({
     interaction:z.enum(["sync-request","async-message","stream","data-access","generic"]).optional(),
   })).max(64),
   visualRef: z.strictObject({ id: definitionRefSchema.unwrap().shape.definitionId, version: definitionRefSchema.unwrap().shape.version }),
-  structuralProfile:z.strictObject({kind:z.enum(["client","compute","routing","data","messaging","storage","platform","security","observability","delivery","data-ai","external"])}).optional(),
-  behaviorProfile:z.strictObject({kind:z.enum(["request-handler","worker","router","database","cache","stream","queue","blob-storage","runtime","policy","telemetry","pipeline","batch-transform","external"])}).optional(),
+  structuralProfile:z.strictObject({kind:z.enum(structuralKinds)}).optional(),
+  behaviorProfile:z.strictObject({kind:z.enum(behaviorKinds)}).optional(),
   quantitativeProfile:z.strictObject({kind:z.literal("explicit-inputs"),inputs:z.array(z.strictObject({propertyKey:propertyKeySchema,unit:quantityUnit})).max(32)}).optional(),
   composite:z.strictObject({
     ownerId:entityIdSchema,

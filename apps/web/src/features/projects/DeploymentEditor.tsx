@@ -2,6 +2,7 @@ import {engineeringBlockers,quantityUnits} from "@systemarch/domain";
 import type {Artifact,ArtifactInput,ArchitectureDocument,TraceRef} from "@systemarch/domain";
 import {useState} from "react";
 import {EngineeringGraph} from "./EngineeringGraph.js";
+import {engineeringGraph} from "@systemarch/interchange/render";
 import type {useBranchCommands} from "./useBranchCommands.js";
 import styles from "./projects.module.css";
 type Deployment=Extract<ArtifactInput,{kind:"deployment"}>;type Env=Deployment["body"]["environments"][number];
@@ -40,5 +41,5 @@ export function DeploymentEditor({draft,change,disabled,document}:{draft:Deploym
 export function DeploymentProjection({artifact,commands,blocked}:{artifact:Extract<Artifact,{kind:"deployment"}>;commands:ReturnType<typeof useBranchCommands>;blocked:boolean}){
  const [id,setId]=useState(artifact.body.environments[0]?.id??""),e=artifact.body.environments.find(e=>e.id===id)??artifact.body.environments[0];if(!e)return null;
  return <section className={styles.engineeringSection}><label>Deployment projection environment<select value={e.id} onChange={x=>setId(x.target.value)}>{artifact.body.environments.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
- <EngineeringGraph key={e.id} id={artifact.id} commands={commands} blocked={blocked} title={e.name+" deployment"} items={[...e.resources.map(r=>({id:r.id,label:[r.name,r.kind,e.zones.find(z=>z.id===r.zoneId)?.name,...r.capacity.map(c=>c.name+": "+c.quantity.value+" "+c.quantity.unit)].filter(Boolean).join("\n")})),...e.instances.map(i=>({id:i.id,label:[i.name,commands.working.state.semantic.components[i.componentId]?.name,i.replicas+" replicas"].join("\n")}))]} links={[...e.routes.map(r=>({id:r.id,source:r.fromId,target:r.toId,label:r.name+" "+r.protocol})),...e.instances.flatMap(i=>i.resourceId?[{id:"placement-"+i.id,source:i.id,target:i.resourceId,label:"deployed on"}]:[])]}/></section>;
+ <EngineeringGraph key={e.id} id={artifact.id} commands={commands} blocked={blocked} title={e.name+" deployment"} {...engineeringGraph(commands.working.state,artifact,e.id)}/></section>;
 }

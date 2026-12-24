@@ -1,14 +1,31 @@
 import { UiIcon } from "../../components/UiIcon.js";
+import type { UiIconName } from "../../components/UiIcon.js";
 import type { EngineeringFocus } from "./EngineeringWorkspace.js";
+import { mayDiscardDraft } from "./unsaved-draft.js";
 import type { Project } from "@systemarch/local-http";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { archiveProject, duplicateProject, errorMessage, openProject, projectPage, readProject, renameProject } from "./api.js";
+import { archiveProject, duplicateProject, errorMessage, openProject, projectPage, readProject, updateProject } from "./api.js";
 import { StructuralEditor } from "./StructuralEditor.js";
 import { ScopeEditor } from "./ScopeEditor.js";
 import { useBranchCommands } from "./useBranchCommands.js";
+import { AnalysisPanel } from "../analysis/AnalysisPanel.js";
+import type { CanvasOverlay } from "./canvas-overlay.js";
+import { FilesPanel } from "../exchange/FilesPanel.js";
+import { LibraryPanel } from "../exchange/LibraryPanel.js";
+import { SimulationPanel } from "../simulation/SimulationPanel.js";
+import { HistoryPanel } from "../history/HistoryPanel.js";
 import styles from "./projects.module.css";
 
+type WorkspaceTool = "analysis" | "simulation" | "history" | "library" | "files";
+const tools: { id: WorkspaceTool; label: string; icon: UiIconName }[] = [
+  { id: "analysis", label: "Analyze", icon: "search" },
+  { id: "simulation", label: "Simulate", icon: "chart" },
+  { id: "history", label: "History", icon: "branch" },
+  { id: "library", label: "Library", icon: "box" },
+  { id: "files", label: "Files", icon: "file" },
+];
+const toolPanels = { analysis: AnalysisPanel, simulation: SimulationPanel, history: HistoryPanel, library: LibraryPanel, files: FilesPanel };
 type OpenProject = Awaited<ReturnType<typeof openProject>>;
 
 export function ProjectWorkspace({ id }: { id: string }) {
@@ -24,7 +41,10 @@ export function ProjectWorkspace({ id }: { id: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    void openProject(id, controller.signal).then((project) => {
+    const query = new URLSearchParams(window.location.search);
+    void openProject(id, controller.signal, {
+      branchId: query.get("branch") ?? undefined, revisionId: query.get("revision") ?? undefined,
+    }).then((project) => {
       if (!controller.signal.aborted) setOpened(project);
     }).catch((error: unknown) => {
       if (!controller.signal.aborted) setFailure(errorMessage(error));
@@ -52,7 +72,7 @@ export function ProjectWorkspace({ id }: { id: string }) {
 
 function ProjectDetails({ opened }: { opened: OpenProject }) {
   const [project, setProject] = useState(opened.project);
-  const [name, setName] = useState(project.name);
+  const [name, setName] = useState(project.name), [description, setDescription] = useState(project.description);
   const [copyName, setCopyName] = useState(project.name.length <= 249 ? `${project.name} (copy)` : "");
   const [busy, setBusy] = useState(false);
   const [drawer,setDrawer]=useState<"settings"|"model">();
@@ -86,15 +106,23 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
     }
   }
 
-  const { branch } = opened;
-  const [mode,setMode]=useState<"build"|"explore">("build");
+  const edited = !!name.trim() && (name.trim() !== project.name || description !== project.description);
+  const { branch, revision } = opened;
+  const [chosenMode,setMode]=useState<"build"|"explore">("build");
+  // A saved revision is immutable, so its workspace always stays read-only.
+  const mode=revision?"explore":chosenMode;
   const [engineering,setEngineering]=useState<EngineeringFocus>();
+  const [tool,setTool]=useState<WorkspaceTool>();
+  const [overlay,setOverlay]=useState<CanvasOverlay>();
+  const openTool=(next:WorkspaceTool|undefined)=>{if(next===tool&&!engineering||!mayDiscardDraft())return;setEngineering(undefined);setTool(next);};
   const branchCommands = useBranchCommands(project.id, branch.id, opened.working);
   const commands = { ...branchCommands,
     dispatch: (intent:Parameters<typeof branchCommands.dispatch>[0]) => mode==="build"?branchCommands.dispatch(intent):undefined,
     retry: () => mode==="build"?branchCommands.retry():undefined,
+    refresh: () => revision?Promise.resolve(undefined):branchCommands.refresh(),
   };
   const { working } = commands;
+  const ToolPanel = tool && toolPanels[tool];
   return (
     <>
       <header className={styles.workbenchHeader}>
@@ -102,11 +130,13 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
           <a className={styles.brandLink} href="/" aria-label="SystemArch — all projects"><UiIcon name="logo" size={27} className={styles.brandMark}/> SystemArch</a>
           <span className={styles.headerDivider} aria-hidden="true" />
           <a className={styles.projectPill} href="/" title="Open project list"><UiIcon name="layers"/><strong>{project.name}</strong><UiIcon name="chevron" size={13}/></a>
-          <span className={styles.branchPill} title="Current branch"><UiIcon name="branch" size={16}/> <span>{branch.name}{project.archived?" · archived":""}</span></span>
+          <span className={styles.branchPill} title="Current branch"><UiIcon name="branch" size={16}/> <span>{revision?`${revision.label} · read-only`:branch.name}{project.archived?" · archived":""}</span></span>
+          {revision&&<a href={projectPage(project.id,branch.id)}>Return to {branch.name}</a>}
         </div>
         <nav className={styles.workspaceSwitch} aria-label="Workspace">
-          <button type="button" aria-pressed={!engineering} onClick={()=>setEngineering(undefined)}><UiIcon name="architecture"/> Architecture</button>
-          <button type="button" aria-pressed={!!engineering} onClick={()=>{if(!engineering)setEngineering({});}}><UiIcon name="code"/> Engineering</button>
+          <button type="button" aria-pressed={!engineering&&!tool} onClick={()=>openTool(undefined)}><UiIcon name="architecture"/> Architecture</button>
+          <button type="button" aria-pressed={!!engineering} onClick={()=>{if(engineering||!mayDiscardDraft())return;setTool(undefined);setEngineering({});}}><UiIcon name="code"/> Engineering</button>
+          {!revision&&tools.map(({id,label,icon})=><button key={id} type="button" aria-pressed={tool===id} onClick={()=>openTool(id)}><UiIcon name={icon}/> {label}</button>)}
         </nav>
         <div className={styles.headerActions}>
           <span className={styles.saveIndicator} data-status={commands.status.kind} role="status">{commands.status.kind==="saving"?"Saving…":commands.status.kind==="loading"?"Loading…":commands.status.kind==="error"||commands.status.kind==="conflict"?"Review required":"Saved"} <span>v{working.workingVersion}</span></span>
@@ -114,21 +144,28 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
           <button type="button" aria-expanded={drawer==="model"} aria-controls="project-model-drawer" onClick={()=>setDrawer(drawer==="model"?undefined:"model")}><UiIcon name="layers"/> Model</button>
         </div>
       </header>
-      <StructuralEditor commands={commands} mode={mode} setMode={setMode} engineering={engineering} setEngineering={setEngineering} />
+      <StructuralEditor commands={commands} mode={mode} setMode={setMode} engineering={engineering} setEngineering={(focus)=>{setTool(undefined);setEngineering(focus);}}
+        overlay={overlay} clearOverlay={()=>setOverlay(undefined)}
+        tool={ToolPanel&&((navigate)=><ToolPanel project={project} branch={branch} commands={branchCommands} close={()=>openTool(undefined)} navigate={navigate}
+          showOverlay={next=>{setOverlay(next);openTool(undefined);}}/>)} />
       <aside className={styles.workbenchDrawer} id="project-settings-drawer" hidden={drawer!=="settings"} aria-label="Project and scope settings" onKeyDown={e=>{if(e.key==="Escape")setDrawer(undefined);}}>
         <div className={styles.drawerHeading}><h2>Settings</h2><button type="button" onClick={()=>setDrawer(undefined)}>Close</button></div>
         <section className={styles.drawerSection} aria-labelledby="project-actions">
         <h2 id="project-actions">Project settings</h2>
         <form className={styles.form} onSubmit={(event) => {
           event.preventDefault();
-          if (!name.trim() || name.trim() === project.name) return;
-          void change(() => renameProject(project.id, project.metaVersion, name), "Project renamed.");
+          if (!edited) return;
+          void change(() => updateProject(project.id, project.metaVersion, name, description), "Project details saved.");
         }}>
           <label>
             Project name
             <input value={name} maxLength={256} required onChange={(event) => setName(event.target.value)} />
           </label>
-          <button type="submit" disabled={busy || !name.trim() || name.trim() === project.name}>Rename</button>
+          <label>
+            Description
+            <textarea rows={3} value={description} maxLength={65536} onChange={(event) => setDescription(event.target.value)} />
+          </label>
+          <button type="submit" disabled={busy || !edited}>Save details</button>
         </form>
         <form className={styles.form} onSubmit={copy}>
           <label>
@@ -149,6 +186,7 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
           void change(async () => {
             const refreshed = await readProject(project.id);
             setName(refreshed.name);
+            setDescription(refreshed.description);
             return refreshed;
           }, "Project settings reloaded.");
         }}>Reload project settings</button>}
