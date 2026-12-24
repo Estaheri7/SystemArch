@@ -20,7 +20,7 @@ export async function readLimits(file: string): Promise<Limits> {
   });
   if (text === undefined) return limitsSchema.parse({});
   let value: unknown;
-  try { value = JSON.parse(text); } catch { throw new LimitsProblem("limits.json is not valid JSON."); }
+  try { value = JSON.parse(text.replace(/^\uFEFF/, "")); } catch { throw new LimitsProblem("limits.json is not valid JSON."); }
   const parsed = limitsSchema.safeParse(value);
   if (!parsed.success) throw new LimitsProblem(`limits.json is not valid. ${parsed.error.issues.slice(0, 5).map(({ path, message }) => `${path.join(".") || "File"}: ${message}`).join(" ")}`);
   return parsed.data;

@@ -20,7 +20,9 @@ function rewrite(value: unknown, ids: ReadonlyMap<string, string>): unknown {
   if (Array.isArray(value)) return value.map((entry) => rewrite(entry, ids));
   if (!value || typeof value !== "object") return value;
   const entry = Object.fromEntries(Object.entries(value).map(([key, item]) => [key, rewrite(item, ids)]));
-  const { definitionId, version } = entry, next = typeof definitionId === "string" && typeof version === "string" ? ids.get(definitionKey(definitionId, version)) : undefined;
+  const { definitionId, version } = entry;
+  // Review rules name a definition without its version. All versions of an ID move to the same new ID.
+  const next = typeof definitionId !== "string" ? undefined : typeof version === "string" ? ids.get(definitionKey(definitionId, version)) : [...ids].find(([key]) => key.startsWith(`${definitionId}@`))?.[1];
   return next === undefined ? entry : { ...entry, definitionId: next };
 }
 

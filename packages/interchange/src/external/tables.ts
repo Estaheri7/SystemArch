@@ -24,7 +24,8 @@ export function isClosedExpression(text: string): boolean {
     const character = text[index]!, pair = text.slice(index, index + 2);
     if (character === "'" || character === '"') {
       const end = text.indexOf(character, index + 1);
-      if (end < 0) return false;
+      // Some databases read a backslash inside quotes as an escape, which would move the end of the text.
+      if (end < 0 || text.slice(index, end).includes("\\")) return false;
       index = end;
     } else if (character === "(") depth += 1;
     else if (character === ")") { if ((depth -= 1) < 0) return false; }

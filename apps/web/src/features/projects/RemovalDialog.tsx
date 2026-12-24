@@ -6,7 +6,7 @@ import styles from "./projects.module.css";
 
 const plural: Record<string, string> = {
   component: "components", scope: "interiors", interface: "ports", relationship: "connections", group: "groups",
-  artifact: "artifacts", scenario: "scenarios", trace: "trace links", view: "saved views",
+  artifact: "artifacts", scenario: "scenarios", trace: "trace links", view: "saved views", "diagram-layout": "diagram layouts",
 };
 const byKind = (items: RemovalItem[]) => [...new Set(items.map(({ kind }) => kind))].map((kind) => ({ kind, items: items.filter((item) => item.kind === kind) }));
 

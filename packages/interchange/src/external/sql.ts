@@ -72,9 +72,9 @@ export function exportSql(artifact: DataModel, dialect: SqlDialect): ExportResul
     if (!value) return "";
     let written: string | undefined;
     if (value.kind === "expression") {
-      const text = expression(value.value, where, "Default expression");
-      // Standard SQL allows no parentheses here; SQLite requires them for anything but a literal.
-      written = dialect === "generic" ? text?.slice(1, -1) : text;
+      // Standard SQL allows no parentheses here, so only a single literal, name or function call can be written safely.
+      if (dialect === "generic" && !/^(?:[+-]?\d+(?:\.\d+)?|'[^'\\]*'|[A-Za-z_]\w*(?:\([^()]*\))?)$/.test(value.value.trim())) report.warn(where, "Default expression", "Generic SQL allows only a literal, a name or a function call here.");
+      else { const text = expression(value.value, where, "Default expression"); written = dialect === "generic" ? text?.slice(1, -1) : text; }
     } else if (value.kind === "text") {
       if (value.value.includes("\0")) report.warn(where, "Default", "Text cannot contain a null character.");
       else written = `'${value.value.replace(/'/g, "''")}'`;

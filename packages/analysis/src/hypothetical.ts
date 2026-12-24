@@ -54,6 +54,8 @@ function componentForm(document: ArchitectureDocument, id: string, only?: (prope
     edits: (text) => {
       const values = { ...component.values };
       for (const property of properties) {
+        // A field that was not edited keeps its exact saved value, including an empty text.
+        if (text(property.key) === show(component.values?.[property.key])) continue;
         const value = read(property, text(property.key));
         if (value === undefined) delete values[property.key]; else values[property.key] = value;
       }

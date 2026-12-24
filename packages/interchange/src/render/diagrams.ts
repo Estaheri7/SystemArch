@@ -107,7 +107,8 @@ export function viewScene(document: ArchitectureDocument, savedView: View, style
     const from = center(edge.source.componentId), to = center(edge.target.componentId), route = view.routeByRelationshipId?.[edge.id];
     const spread = index - (total.get(key)! - 1) / 2;
     let points: Point[];
-    if (edge.source.componentId === edge.target.componentId) {
+    const loop = edge.source.componentId === edge.target.componentId;
+    if (loop && !route?.waypoints.length) {
       points = world ? selfLoop(place(from)).slice(0, -1) : [{ x: from.x + 40, y: from.y - 35 }, { x: from.x + 40, y: from.y - 62 - index * 22 }, { x: from.x - 40, y: from.y - 62 - index * 22 }, { x: from.x - 40, y: from.y - 35 }];
     } else {
       points = routePoints(from, to, route, place);

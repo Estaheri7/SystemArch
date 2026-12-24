@@ -22,7 +22,9 @@ export function routePoints(a: Point, b: Point, route?: Route, place: (point: Po
       }
     } else points.push(place(end));
   }
-  return points;
+  // Equal neighbors have no direction, so an arrow could not be placed on them.
+  const distinct = points.filter((point, index) => !index || point.x !== points[index - 1]!.x || point.y !== points[index - 1]!.y);
+  return distinct.length > 1 ? distinct : [distinct[0]!, distinct[0]!];
 }
 
 export const selfLoop = (p: Point): Point[] => [p, { x: p.x + 72, y: p.y - 15 }, { x: p.x + 72, y: p.y + 35 }, { x: p.x + 10, y: p.y + 35 }, p];

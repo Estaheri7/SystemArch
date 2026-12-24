@@ -35,9 +35,10 @@ const pick = <T>(entries: Readonly<Record<string, T>> | undefined, keep: (id: st
 
 /**
  * Work out one complete edit that removes the targets, everything inside them, and every
- * reference to them. Items that only mention a target are kept and repaired.
+ * reference to them. Items that only mention a target are kept and repaired. The values of
+ * `replaced` components are about to be overwritten, so losing a reference there is not reported.
  */
-export function planRemoval(document: ArchitectureDocument, targets: readonly RemovalTarget[], options: { deleteOwned: boolean; now?: number }): RemovalPlan {
+export function planRemoval(document: ArchitectureDocument, targets: readonly RemovalTarget[], options: { deleteOwned: boolean; now?: number; replaced?: ReadonlySet<string> }): RemovalPlan {
   const { semantic, presentation } = document, now = options.now ?? 0;
   const { scopes, components, interfaces = {}, relationships = {}, groups = {}, artifacts = {}, traceLinks = {}, scenarios = {} } = semantic;
   const gone = new Set<string>(targets.map(keyOf)), has = (ref: { kind: string; id: string }) => gone.has(keyOf(ref));
@@ -164,6 +165,7 @@ export function planRemoval(document: ArchitectureDocument, targets: readonly Re
   const blockers: string[] = [], repaired: RemovalPlan["repaired"] = [];
   const note = (kind: string, id: string, label: string, changes: string[]) => { if (changes.length) repaired.push({ kind, id, label, changes }); };
   const nextComponents = Object.fromEntries(Object.values(components).filter(({ id }) => !lost("component", id)).map((component) => {
+    if (options.replaced?.has(component.id)) { const { values: _values, ...rest } = component; return [component.id, rest]; }
     const definition = semantic.definitions?.find((pin) => pin.definition.id === component.definitionRef.definitionId && pin.definition.version === component.definitionRef.version)?.definition;
     const values: PropertyValues = {}, changes: string[] = [];
     for (const [key, value] of Object.entries(component.values ?? {})) {
@@ -237,6 +239,7 @@ export function planRemoval(document: ArchitectureDocument, targets: readonly Re
     ...[...goneScenarios].map((id) => ({ kind: "scenario", id, label: scenarios[id]!.name })),
     ...goneTraces.map((link) => ({ kind: "trace", id: link.id, label: `${traceRefLabel(document, link.from)} → ${traceRefLabel(document, link.to)}` })),
     ...goneViews.map(({ id, name }) => ({ kind: "view", id, label: name })),
+    ...Object.values(presentation.engineeringViews ?? {}).filter(({ artifactId }) => lost("artifact", artifactId)).map(({ id, name }) => ({ kind: "diagram-layout", id, label: name })),
   ];
   const owned = Object.values(artifacts).filter(({ ownerRef }) => ownerRef && isArchitectureRef(ownerRef) && has(ownerRef)).map(({ id, title }) => ({ kind: "artifact", id, label: title }));
   const plan: RemovalPlan = { removed, repaired, owned, blockers };

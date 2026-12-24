@@ -113,7 +113,7 @@ export function planReplacement(
   const unmatched = (kind: RemovalTarget["kind"], ids: Iterable<string>) => [...ids].filter((id) => !matched.has(id)).map((id): RemovalTarget => ({ kind, id }));
   const oldPorts = Object.values(old.interfaces ?? {}).filter(({ ownerComponentId }) => ownerComponentId === ownerId || interior.has(ownerComponentId)).map(({ id }) => id);
   const oldGroups = Object.values(old.groups ?? {}).filter(({ scopeId }) => oldScopes.has(scopeId)).map(({ id }) => id);
-  const removal = planRemoval(document, [...unmatched("component", interior), ...unmatched("scope", oldScopes), ...unmatched("interface", oldPorts), ...unmatched("relationship", edges.map(({ id }) => id)), ...unmatched("group", oldGroups)], { deleteOwned: choices.deleteOwned, now });
+  const removal = planRemoval(document, [...unmatched("component", interior), ...unmatched("scope", oldScopes), ...unmatched("interface", oldPorts), ...unmatched("relationship", edges.map(({ id }) => id)), ...unmatched("group", oldGroups)], { deleteOwned: choices.deleteOwned, now, replaced: new Set([ownerId, ...[...interior].filter((id) => matched.has(id))]) });
   const labels = ownedEntities(document);
   const kept = [...matched.keys()].filter((id) => id !== ownerId).map((id) => ({ id, kind: labels.get(id)!.kind, label: labels.get(id)!.label }));
   // Views belong to the replaced interior even where its scope keeps an ID.

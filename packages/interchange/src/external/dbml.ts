@@ -20,7 +20,7 @@ function tokenize(text: string): Token[] {
   for (const match of text.matchAll(pattern)) {
     const [whole, long, short, quoted, expression, word, mark] = match;
     const add = (kind: Token["kind"], value: string) => { tokens.push({ kind, value, line }); };
-    if (long !== undefined) add("text", long.replace(/\\([\s\S])/g, "$1").trim());
+    if (long !== undefined) add("text", (long.includes("\n") ? long.trim() : long).replace(/\\([\s\S])/g, "$1"));
     else if (short !== undefined) add("text", short.replace(/\\(.)/g, "$1"));
     else if (quoted !== undefined) add("quoted", quoted);
     else if (expression !== undefined) add("expression", expression);
