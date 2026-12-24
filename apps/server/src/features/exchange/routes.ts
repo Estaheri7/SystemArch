@@ -2,7 +2,7 @@ import { blueprintSelectionSchema } from "@systemarch/domain";
 import { archiveLimits } from "@systemarch/interchange";
 import {
   archiveMime, branchParamsSchema, buildPackSchema, exportQuerySchema, importPath, importPreviewPath, importQuerySchema, instantiateProjectSchema,
-  instantiateSchema, packParamsSchema, packsPath, visualsPath,
+  instantiateSchema, packImportQuerySchema, packParamsSchema, packsPath, visualsPath,
 } from "@systemarch/local-http";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -42,7 +42,10 @@ export function registerExchange(routes: FastifyInstance, one: string, storage: 
   routes.get(packsPath, async () => storage.packs.list());
   routes.post(packsPath, async (request, reply) => reply.code(201).send(service.createPack(parse(buildPackSchema, request.body))));
   routes.post(`${packsPath}/preview`, large, async (request) => service.previewPack(uploaded(request)));
-  routes.post(`${packsPath}/import`, large, async (request, reply) => reply.code(201).send(service.importPack(uploaded(request), fingerprint(request))));
+  routes.post(`${packsPath}/import`, large, async (request, reply) => {
+    const query = parse(packImportQuerySchema, request.query);
+    return reply.code(201).send(service.importPack(uploaded(request), query.fingerprint, query.fork));
+  });
   routes.post(`${packsPath}/example`, async (_request, reply) => reply.code(201).send(service.installExample()));
   const onePack = `${packsPath}/:namespace/:name/:version`;
   routes.get(`${onePack}/download`, (request, reply) => {

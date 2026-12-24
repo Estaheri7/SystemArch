@@ -2,9 +2,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { captureBlueprint, duplicateDocument, instantiateBlueprint } from "@systemarch/domain";
 import type { ArchitectureDocument, BlueprintSelection, InstantiateOptions } from "@systemarch/domain";
 import {
-  buildPack, InterchangeError, projectArchiveFiles, projectDirectoryFiles, readNativeProject, readPack, readZip, referencedAssets, silhouettes, sniffImage, writeZip,
+  buildPack, customVisuals, forkPack, InterchangeError, projectArchiveFiles, projectDirectoryFiles, readNativeProject, readPack, readZip, referencedAssets, silhouettes, sniffImage, writeZip,
 } from "@systemarch/interchange";
-import type { PackContent } from "@systemarch/interchange";
+import type { Pack, PackContent } from "@systemarch/interchange";
 import type { BuildPack, ImportPreview } from "@systemarch/local-http";
 import { ProjectProblem } from "../../infra/db/project-problem.js";
 import type { openStorage } from "../../infra/db/storage.js";
@@ -111,7 +111,10 @@ export function exchange({ repository, catalog, packs }: Storage, appVersion: st
 
   function createPack(input: BuildPack) {
     const { packId, version, name, description, license, author, provenance } = input;
-    const archive = writeZip(buildPack({ packId, version, name, description, license, author, provenance }, packContent(input)));
+    const content = packContent(input);
+    const missing = content.kind === "visual" ? undefined : customVisuals(content.kind === "definition" ? content.definitions : content.blueprint.definitions).find((ref) => !packs.visualHash(ref));
+    if (missing) throw new ProjectProblem(422, "visual_missing", `Visual ${missing.id}@${missing.version} is not installed. Import its pack first, so that this pack can name it.`);
+    const archive = writeZip(buildPack({ packId, version, name, description, license, author, provenance }, content, packs.visualHash));
     return packs.install(readPack(readZip(archive)), archive);
   }
 
@@ -122,8 +125,16 @@ export function exchange({ repository, catalog, packs }: Storage, appVersion: st
   }
 
   function installExample() {
-    const archive = writeZip(buildPack(examplePack, { kind: "blueprint", blueprint: exampleBlueprint(catalog.resolve), assets: new Map() }));
+    const archive = writeZip(buildPack(examplePack, { kind: "blueprint", blueprint: exampleBlueprint(catalog.resolve), assets: new Map() }, packs.visualHash));
     return packs.install(readPack(readZip(archive)), archive);
+  }
+
+  /** The same pack under new IDs, when its own IDs are already taken by other content. */
+  function forked(pack: Pack) {
+    const collisions = packs.collisions(pack);
+    if (!collisions) return undefined;
+    const { files, mapping } = forkPack(pack, collisions), archive = writeZip(files);
+    return { archive, mapping, pack: readPack(readZip(archive)) };
   }
 
   return {
@@ -136,12 +147,16 @@ export function exchange({ repository, catalog, packs }: Storage, appVersion: st
     },
     preview, importProject, capture, createPack,
     previewPack(bytes: Uint8Array) {
-      const pack = readPack(readZip(bytes));
-      return { fingerprint: digest(bytes), installed: packs.check(pack), pack: summarizePack(pack) };
+      const pack = readPack(readZip(bytes)), fork = forked(pack);
+      return { fingerprint: digest(bytes), installed: packs.check(fork?.pack ?? pack), pack: summarizePack(fork?.pack ?? pack), ...(fork && { fork: fork.mapping }) };
     },
-    importPack(bytes: Uint8Array, fingerprint: string) {
+    importPack(bytes: Uint8Array, fingerprint: string, forkHash?: string) {
       confirm(bytes, fingerprint);
-      return packs.install(readPack(readZip(bytes)), bytes);
+      const pack = readPack(readZip(bytes));
+      if (forkHash === undefined) return packs.install(pack, bytes);
+      const fork = forked(pack);
+      if (fork?.pack.hash !== forkHash) throw new ProjectProblem(409, "preview_changed", "The installed content changed after this preview. Choose the file again.");
+      return packs.install(fork.pack, fork.archive);
     },
     blueprint(packId: string, version: string) {
       const { pack, content } = blueprintPack(packId, version);

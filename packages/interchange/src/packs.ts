@@ -43,8 +43,17 @@ export interface Pack { manifest: PackManifest; hash: string; content: PackConte
 const maxIconBytes = 256 * 1024;
 const refKey = (id: string, refVersion: string) => `${id}@${refVersion}`;
 export const visualHash = (visual: Visual) => sha256(canonicalJson(visual));
+export const isBuiltinVisual = (id: string) => id.startsWith("systemarch.visual/");
+type VisualRef = { id: string; version: string };
 
-export function buildPack(info: PackInfo, content: PackContent): Map<string, Uint8Array> {
+/** The visuals that these definitions use and that do not ship with the app. */
+export function customVisuals(definitions: readonly DefinitionPin[]): VisualRef[] {
+  const refs = new Map(definitions.map(({ definition: { visualRef } }) => [refKey(visualRef.id, visualRef.version), visualRef] as const));
+  return [...refs].filter(([, { id }]) => !isBuiltinVisual(id)).sort(([a], [b]) => a < b ? -1 : 1).map(([, ref]) => ref);
+}
+
+/** `findVisual` returns the hash of an installed visual. Visuals it does not know are not declared. */
+export function buildPack(info: PackInfo, content: PackContent, findVisual: (ref: VisualRef) => string | undefined): Map<string, Uint8Array> {
   const files = new Map<string, Uint8Array>();
   let dependencies: PackManifest["dependencies"] = [];
   if (content.kind === "definition") {
@@ -61,6 +70,10 @@ export function buildPack(info: PackInfo, content: PackContent): Map<string, Uin
   } else {
     files.set("payload.json", jsonBytes(content.blueprint));
     for (const [hash, bytes] of content.assets) files.set(`assets/${hash}`, bytes);
+  }
+  if (content.kind !== "visual") for (const { id, version: wanted } of customVisuals(content.kind === "definition" ? content.definitions : content.blueprint.definitions)) {
+    const hash = findVisual({ id, version: wanted });
+    if (hash) dependencies.push({ kind: "visual", id, version: wanted, hash });
   }
   const manifest = packManifestSchema.parse({
     ...info, format: "systemarch-pack", formatVersion: 1, kind: content.kind, compatible: { minSchemaVersion: 1, maxSchemaVersion: 1 },
@@ -118,6 +131,16 @@ export function readPack(input: FileMap): Pack {
     throw new InterchangeError("Blueprint images do not match the listed attachments.");
   }
   return { manifest, hash, content: { kind: "blueprint", blueprint, assets } };
+}
+
+/** Declared visuals must be installed with the same content. */
+export function checkVisuals(dependencies: PackManifest["dependencies"], findVisual: (ref: VisualRef) => string | undefined) {
+  for (const { kind, id, version: wanted, hash } of dependencies) {
+    if (kind !== "visual") continue;
+    const installed = findVisual({ id, version: wanted });
+    if (!installed) throw new InterchangeError(`Missing visual: ${refKey(id, wanted)}. Import its pack first.`, "missing_dependency");
+    if (installed !== hash) throw new InterchangeError(`The installed visual ${refKey(id, wanted)} has different content.`, "version_conflict");
+  }
 }
 
 /** Exact dependency and collision checks against what is already installed. */

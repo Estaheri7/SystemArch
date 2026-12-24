@@ -1,4 +1,4 @@
-import type { Branch, PackSummary, Project } from "@systemarch/local-http";
+import type { Branch, PackPreview, PackSummary, Project } from "@systemarch/local-http";
 import { packPath } from "@systemarch/local-http";
 import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "../projects/api.js";
@@ -19,7 +19,7 @@ export function LibraryPanel({ project, branch, commands, close }: {
   const [packs, setPacks] = useState<PackSummary[]>([]);
   const [page, setPage] = useState<Page>("installed");
   const [selected, setSelected] = useState("");
-  const [candidate, setCandidate] = useState<{ file: File; fingerprint: string; installed: boolean; pack: PackSummary }>();
+  const [candidate, setCandidate] = useState<PackPreview & { file: File }>();
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ error: boolean; message: string }>();
   const keyOf = ({ packId, version }: PackSummary) => `${packId}@${version}`;
@@ -82,11 +82,15 @@ export function LibraryPanel({ project, branch, commands, close }: {
           </label>
           {candidate && (
             <section className={styles.engineeringSection}>
+              {candidate.fork && <>
+                <p role="status">Other content is already installed under the same ID and version. This file can be installed as a separate copy with new IDs. Nothing that is installed changes.</p>
+                <ul>{candidate.fork.map(({ from, to }) => <li key={from}><code>{from}</code> becomes <code>{to}</code></li>)}</ul>
+              </>}
               <PackDetails pack={candidate.pack} />
               <button type="button" disabled={busy || candidate.installed} onClick={() => void run(async () => {
-                await added(await importPack(candidate.file, candidate.fingerprint));
+                await added(await importPack(candidate.file, candidate.fingerprint, candidate.fork && candidate.pack.hash));
                 setCandidate(undefined);
-              })}>{candidate.installed ? "Already installed" : "Install pack"}</button>
+              })}>{candidate.installed ? "Already installed" : candidate.fork ? "Install as a separate copy" : "Install pack"}</button>
             </section>
           )}
           {busy && <p role="status">Working…</p>}

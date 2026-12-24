@@ -1,6 +1,6 @@
 import { canonicalJson } from "@systemarch/domain";
-import { checkDefinitions, InterchangeError, packManifestSchema, readPack, readZip, sniffImage, visualHash, visualSchema } from "@systemarch/interchange";
-import type { Pack } from "@systemarch/interchange";
+import { checkDefinitions, checkVisuals, InterchangeError, isBuiltinVisual, packManifestSchema, readPack, readZip, sniffImage, visualHash, visualSchema } from "@systemarch/interchange";
+import type { Pack, PackCollisions } from "@systemarch/interchange";
 import type { PackSummary } from "@systemarch/local-http";
 import type Database from "better-sqlite3";
 import type { catalogRepository } from "./catalog.js";
@@ -25,6 +25,26 @@ export function packRepository(db: Database.Database, catalog: ReturnType<typeof
   const addVisual = db.prepare("INSERT INTO visuals (id, version, hash, visual_json) VALUES (?, ?, ?, ?)");
   const addIcon = db.prepare("INSERT INTO visual_icons (hash, mime, bytes) VALUES (?, ?, ?) ON CONFLICT (hash) DO NOTHING");
 
+  const visualHashOf = ({ id, version }: { id: string; version: string }) => findVisual.get(id, version)?.hash;
+
+  /** Custom content that is already installed under the same ID and version with different content. */
+  function collisions({ manifest, hash, content }: Pack): PackCollisions | undefined {
+    const existing = find.get(manifest.packId, manifest.version);
+    const pins = content.kind === "definition" ? content.definitions : content.kind === "blueprint" ? content.blueprint.definitions : [];
+    const found: PackCollisions = {
+      pack: existing !== undefined && existing.hash !== hash,
+      definitions: pins.filter(({ definition, hash: expected }) => {
+        const installed = definition.provenance.source === "custom" ? catalog.resolve({ definitionId: definition.id, version: definition.version }) : undefined;
+        return installed !== undefined && installed.hash !== expected;
+      }).map(({ definition }) => `${definition.id}@${definition.version}`),
+      visuals: content.kind === "visual" ? content.visuals.filter((visual) => {
+        const installed = isBuiltinVisual(visual.id) ? undefined : visualHashOf(visual);
+        return installed !== undefined && installed !== visualHash(visual);
+      }).map(({ id, version }) => `${id}@${version}`) : [],
+    };
+    return found.pack || found.definitions.length || found.visuals.length ? found : undefined;
+  }
+
   /** Dependency and collision checks. Returns whether identical content is already installed. */
   function check(pack: Pack) {
     const { packId, version, dependencies } = pack.manifest;
@@ -33,13 +53,15 @@ export function packRepository(db: Database.Database, catalog: ReturnType<typeof
       throw new InterchangeError(`${packId}@${version} is already installed with different content. Use a new version or ID.`, "version_conflict");
     }
     const { content } = pack;
+    // An installed pack stays usable, so its dependencies are checked only on the way in.
+    if (!existing) checkVisuals(dependencies, visualHashOf);
     if (content.kind === "definition") checkDefinitions(content.definitions, dependencies, catalog.resolve);
     if (content.kind === "blueprint") checkDefinitions(content.blueprint.definitions.filter(({ definition, hash }) =>
       definition.provenance.source === "custom" || catalog.resolve({ definitionId: definition.id, version: definition.version })?.hash !== hash), [], catalog.resolve);
     if (content.kind === "visual") for (const visual of content.visuals) {
       const installed = findVisual.get(visual.id, visual.version);
       if (installed && installed.hash !== visualHash(visual)) throw new InterchangeError(`${visual.id}@${visual.version} is already installed with different content.`, "version_conflict");
-      if (visual.id.startsWith("systemarch.visual/")) throw new InterchangeError(`${visual.id} uses the built-in namespace.`);
+      if (isBuiltinVisual(visual.id)) throw new InterchangeError(`${visual.id} uses the built-in namespace.`);
     }
     return existing !== undefined;
   }
@@ -64,7 +86,7 @@ export function packRepository(db: Database.Database, catalog: ReturnType<typeof
   }
 
   return {
-    check, install: install.immediate, archive,
+    check, collisions, visualHash: visualHashOf, install: install.immediate, archive,
     read: (packId: string, version: string) => readPack(readZip(archive(packId, version))),
     list: () => all.all().map((row) => {
       packManifestSchema.parse(JSON.parse(row.manifest_json));

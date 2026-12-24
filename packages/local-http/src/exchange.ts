@@ -32,7 +32,11 @@ export const packSchema = z.strictObject({
   contents: z.array(z.string()),
 });
 export const packListSchema = z.array(packSchema);
-export const packPreviewSchema = z.strictObject({ fingerprint: hash, installed: z.boolean(), pack: packSchema });
+export const packPreviewSchema = z.strictObject({ fingerprint: hash, installed: z.boolean(), pack: packSchema,
+  /** Set when IDs collide. `pack` is then the renamed copy, and each entry says what was renamed. */
+  fork: z.array(z.strictObject({ from: z.string(), to: z.string() })).optional(),
+});
+export const packImportQuerySchema = z.strictObject({ fingerprint: hash, fork: hash.optional() });
 export const packParamsSchema = z.strictObject({ namespace: z.string().max(256), name: z.string().max(256), version: semver });
 const info = { packId, version: semver, name: text, description: z.string().max(4_096), license: text, author: text, provenance: z.string().max(4_096) };
 const color = z.string().regex(/^#[0-9a-f]{6}$/);
@@ -54,6 +58,7 @@ export const visualListSchema = z.array(z.strictObject({
   colors: z.strictObject({ top: color, left: color, right: color, accent: color }), iconHash: hash.optional(),
 }));
 
+export type PackPreview = z.infer<typeof packPreviewSchema>;
 export type PackSummary = z.infer<typeof packSchema>;
 export type ImportPreview = z.infer<typeof importPreviewSchema>;
 export type VisualEntry = z.infer<typeof visualListSchema>[number];
