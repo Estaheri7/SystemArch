@@ -181,10 +181,12 @@ export function engineeringGraph(document: ArchitectureDocument, artifact: Graph
   };
 }
 
-export function graphScene(document: ArchitectureDocument, artifact: Graph, style: DiagramStyle, projectName: string, environmentId?: string): Scene {
+export function graphScene(document: ArchitectureDocument, artifact: Graph, style: DiagramStyle, projectName: string, environmentId?: string, viewId?: string): Scene {
   const { items, links } = engineeringGraph(document, artifact, environmentId), theme = themes[style.theme];
   if (!items.length) throw new InterchangeError("There is nothing to draw in this artifact.", "nothing_to_export");
-  const saved = document.presentation.engineeringLayouts?.[artifact.id], width = 230, shapes: Shape[] = [], labels: Shape[] = [];
+  const view = viewId === undefined ? undefined : document.presentation.engineeringViews?.[viewId];
+  if (viewId !== undefined && view?.artifactId !== artifact.id) throw new InterchangeError("This diagram layout no longer exists.", "nothing_to_export");
+  const saved = view ? view.layoutByNodeId : document.presentation.engineeringLayouts?.[artifact.id], width = 230, shapes: Shape[] = [], labels: Shape[] = [];
   const heightOf = (item: GraphItem) => 34 + (item.label.split("\n").length - 1) * 16 + (item.label.includes("\n") ? 12 : 4);
   // Items without a saved place use the same three columns as the editor, with rows tall enough for their content.
   const boxes = new Map<string, Point & { height: number }>();
@@ -219,5 +221,5 @@ export function graphScene(document: ArchitectureDocument, artifact: Graph, styl
     for (const [index, line] of rest.entries()) shapes.push({ kind: "text", x: at.x + 12, y: at.y + 49 + index * 16, text: fitText(line, 11, width - 24), size: 11, bold: false, anchor: "start", fill: theme.muted });
   }
   const environment = artifact.kind === "deployment" ? artifact.body.environments.find(({ id }) => id === environmentId) ?? artifact.body.environments[0] : undefined;
-  return finish(artifact.title, [projectName, environment?.name].filter(Boolean).join(" · "), [...shapes, ...labels], new Set(), style);
+  return finish(artifact.title, [projectName, environment?.name, view?.name].filter(Boolean).join(" · "), [...shapes, ...labels], new Set(), style);
 }

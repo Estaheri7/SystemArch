@@ -34,7 +34,7 @@ function items({ semantic, presentation }: ArchitectureDocument) {
   const named = (kind: string, entries: { id: string; name: string }[]) => entries.map(({ id, name }) => ({ kind, id, name })).sort((a, b) => a.name.localeCompare(b.name, "en") || (a.id < b.id ? -1 : 1));
   const artifacts = Object.values(semantic.artifacts ?? {});
   return [
-    ...named("scope", Object.values(semantic.scopes)), ...named("view", Object.values(presentation.views ?? {})), ...named("component", Object.values(semantic.components)),
+    ...named("scope", Object.values(semantic.scopes)), ...named("view", Object.values(presentation.views ?? {})), ...named("diagram-layout", Object.values(presentation.engineeringViews ?? {})), ...named("component", Object.values(semantic.components)),
     ...named("port", Object.values(semantic.interfaces ?? {})),
     ...named("relationship", Object.values(semantic.relationships ?? {}).map(({ id, label, source, target }) => ({ id, name: label || `${semantic.components[source.componentId]?.name ?? ""} → ${semantic.components[target.componentId]?.name ?? ""}` }))),
     ...artifacts.flatMap((artifact) => [{ kind: artifact.kind, id: artifact.id, name: artifact.title }, ...artifactChildren(artifact).map(({ ref, name }) => ({ kind: ref.kind, id: ref.id, name: `${artifact.title} › ${name}` }))]),

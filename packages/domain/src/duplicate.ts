@@ -19,7 +19,7 @@ export function duplicateDocument(
   const originalIds = [...Object.keys(semantic.scopes), ...Object.keys(semantic.components),
     ...Object.keys(semantic.interfaces ?? {}), ...Object.keys(semantic.relationships ?? {}),
     ...Object.keys(semantic.artifacts??{}),...Object.values(semantic.artifacts??{}).flatMap(artifactChildIds),...Object.keys(semantic.traceLinks??{}),
-    ...Object.keys(semantic.relationshipKinds ?? {}), ...Object.keys(semantic.reviewRules ?? {}), ...Object.keys(semantic.scenarios ?? {}), ...Object.keys(semantic.groups??{}), ...Object.keys(presentation.views ?? {})];
+    ...Object.keys(semantic.relationshipKinds ?? {}), ...Object.keys(semantic.reviewRules ?? {}), ...Object.keys(semantic.scenarios ?? {}), ...Object.keys(semantic.groups??{}), ...Object.keys(presentation.views ?? {}), ...Object.keys(presentation.engineeringViews ?? {})];
   const used = new Set(originalIds);
   const replacements = new Map<EntityId, EntityId>();
   for (const id of originalIds) {
@@ -88,7 +88,7 @@ export function duplicateDocument(
           ...(entry.mapping&&{mapping:{interfaceId:replaced(entry.mapping.interfaceId)}}),...(entry.contractId&&{contractId:replaced(entry.contractId)}) }];
       })) }),
     },
-    presentation: { ...(presentation.engineeringLayouts&&{engineeringLayouts:Object.fromEntries(Object.entries(presentation.engineeringLayouts).map(([id,nodes])=>[replaced(id),Object.fromEntries(Object.entries(nodes).map(([node,p])=>[replaced(node),p]))]))}), ...(presentation.views&&{views: Object.fromEntries(Object.values(presentation.views).map((view) => {
+    presentation: { ...(presentation.engineeringViews && { engineeringViews: remapIds(presentation.engineeringViews, replacements) }), ...(presentation.engineeringLayouts&&{engineeringLayouts:Object.fromEntries(Object.entries(presentation.engineeringLayouts).map(([id,nodes])=>[replaced(id),Object.fromEntries(Object.entries(nodes).map(([node,p])=>[replaced(node),p]))]))}), ...(presentation.views&&{views: Object.fromEntries(Object.values(presentation.views).map((view) => {
       const id = replaced(view.id);
       return [id, { ...view, id, scopeId: replaced(view.scopeId), layoutByEntityId: Object.fromEntries(
         Object.entries(view.layoutByEntityId).map(([componentId, point]) => [replaced(componentId), point]),

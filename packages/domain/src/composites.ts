@@ -54,7 +54,8 @@ export function captureComposite(document:ArchitectureDocument,ownerId:string,id
   const graph={schemaVersion:1,semantic:{rootScopeId:wrapperId,scopes,components,interfaces,relationships,...engineering,
     relationshipKinds:Object.fromEntries(Object.values(s.relationshipKinds??{}).filter(k=>kinds.has(k.id)).map(k=>[k.id,k])),
     groups:Object.fromEntries(Object.values(s.groups??{}).filter(g=>scopeIds.has(g.scopeId)).map(g=>[g.id,g]))},
-    presentation:{...(document.presentation.engineeringLayouts&&{engineeringLayouts:Object.fromEntries(Object.entries(document.presentation.engineeringLayouts).filter(([id])=>Object.hasOwn(engineering.artifacts,id)))}),views:Object.fromEntries(Object.values(document.presentation.views??{}).filter(v=>scopeIds.has(v.scopeId)).map(v=>[v.id,v]))}};
+    presentation:{...(document.presentation.engineeringLayouts&&{engineeringLayouts:Object.fromEntries(Object.entries(document.presentation.engineeringLayouts).filter(([id])=>Object.hasOwn(engineering.artifacts,id)))}),
+      ...(document.presentation.engineeringViews&&{engineeringViews:Object.fromEntries(Object.entries(document.presentation.engineeringViews).filter(([,v])=>Object.hasOwn(engineering.artifacts,v.artifactId)))}),views:Object.fromEntries(Object.values(document.presentation.views??{}).filter(v=>scopeIds.has(v.scopeId)).map(v=>[v.id,v]))}};
   const validated=validateDocument({...graph,semantic:{...graph.semantic,definitions:dependencies}});
   if(!validated.ok)fail("Cannot capture an incomplete or externally referenced interior: "+validated.issues.map(i=>i.message).join("; "));
   const properties=bindings.map(binding=>{
@@ -100,9 +101,9 @@ export function validateCompositeDefinition(definition:Definition,resolve:Resolv
 // Represent absence consistently without introducing undefined into canonical JSON.
 function undefinedSafe(value:PropertyValue|undefined){return value??null;}
 
-export function instantiateComposite(document:ArchitectureDocument,ownerId:string,definition:Definition,values:PropertyValues,resolve:Resolver,newId:()=>string):ArchitectureDocument{
+export function instantiateComposite(document:ArchitectureDocument,ownerId:string,definition:Definition,values:PropertyValues,resolve:Resolver,newId:()=>string,onRemap?:(template:string,copy:string)=>void):ArchitectureDocument{
   const graph=validateCompositeDefinition(definition,resolve),template=definition.composite!;
-  const remap=new Map<string,string>(),copy=duplicateDocument(graph,newId,(original,fresh)=>remap.set(original,fresh));
+  const remap=new Map<string,string>(),copy=duplicateDocument(graph,newId,(original,fresh)=>{remap.set(original,fresh);onRemap?.(original,fresh);});
   const oldOwner=remap.get(template.ownerId)!,oldRoot=copy.semantic.rootScopeId,owner=document.semantic.components[ownerId]!;
   const replace=(id:string)=>id===oldOwner?ownerId:id===oldRoot?owner.scopeId:id;
   const remapValue=(v:PropertyValue):PropertyValue=>{
@@ -128,5 +129,6 @@ export function instantiateComposite(document:ArchitectureDocument,ownerId:strin
   return {...document,semantic:{...document.semantic,components,scopes,interfaces,relationships,definitions:[...pins.values()],
     artifacts:{...document.semantic.artifacts,...Object.fromEntries(Object.values(s.artifacts??{}).map(a=>[a.id,remapArtifact(a,replace)]))},traceLinks:{...document.semantic.traceLinks,...Object.fromEntries(Object.values(s.traceLinks??{}).map(l=>[l.id,remapTraceLink(l,replace)]))},
     groups:{...document.semantic.groups,...s.groups},relationshipKinds:{...document.semantic.relationshipKinds,...s.relationshipKinds}},
-    presentation:{...document.presentation,...(copy.presentation.engineeringLayouts&&{engineeringLayouts:{...document.presentation.engineeringLayouts,...copy.presentation.engineeringLayouts}}),views:{...document.presentation.views,...copy.presentation.views}}};
+    presentation:{...document.presentation,...(copy.presentation.engineeringLayouts&&{engineeringLayouts:{...document.presentation.engineeringLayouts,...copy.presentation.engineeringLayouts}}),
+      ...(copy.presentation.engineeringViews&&{engineeringViews:{...document.presentation.engineeringViews,...copy.presentation.engineeringViews}}),views:{...document.presentation.views,...copy.presentation.views}}};
 }

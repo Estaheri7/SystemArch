@@ -1,5 +1,5 @@
 import { ContractBinding } from "./ContractsEditor.js";
-import { engineeringBlockers } from "@systemarch/domain";
+import { RemovalDialog } from "./RemovalDialog.js";
 import { relationshipKinds, relationshipNotices, resolveRelationshipPaths } from "@systemarch/domain";
 import type { ArchitectureDocument, Component, Endpoint, Relationship } from "@systemarch/domain";
 import { useState } from "react";
@@ -81,7 +81,6 @@ function RelationshipForm({ edge, context, components, selectedId, commands, blo
   const vocabulary = context.semantic.relationshipKinds ?? {};
   const builtIn = relationshipKinds.find((entry) => entry === kind && entry !== "custom");
   const fields = { source, target, label, kind: builtIn ?? "custom" as const, ...(builtIn ? {} : { vocabularyId: kind }) };
-  const blockers=edge?engineeringBlockers(context,[{kind:"relationship",id:edge.id}]):[];
   const paths=edge?resolveRelationshipPaths(context,edge):undefined;
   const notices = source.componentId && target.componentId
     ? relationshipNotices(context, { id: edge?.id ?? "", ...fields }) : [];
@@ -140,14 +139,7 @@ function RelationshipForm({ edge, context, components, selectedId, commands, blo
         </div>
       </form>
       {edge&&<ContractBinding commands={commands} target="relationship" id={edge.id} blocked={blocked} openArtifact={openArtifact}/>}
-      {edge && deleting && <div>
-        <p>Remove this relationship and its saved routes? The endpoints and their ports will stay available.</p>
-        {!!blockers.length&&<><p>Clear these engineering references first:</p><ul>{blockers.map((ref,i)=><li key={i}>{ref}</li>)}</ul></>}
-        <button type="button" disabled={blocked||!!blockers.length} onClick={async () => {
-          if (await commands.dispatch({ kind: "relationship.delete", payload: { id: edge.id } })) open("");
-        }}>Delete relationship</button>
-        <button type="button" onClick={() => setDeleting(false)}>Cancel deletion</button>
-      </div>}
+      {edge && deleting && <RemovalDialog target={{ kind: "relationship", id: edge.id }} commands={commands} blocked={blocked} close={() => setDeleting(false)} onRemoved={() => open("")} />}
     </>
   );
 }

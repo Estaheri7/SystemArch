@@ -1,16 +1,17 @@
+import { referentialActions } from "@systemarch/domain";
 import type { ArtifactInput } from "@systemarch/domain";
 import { InterchangeError } from "../errors.js";
 import { artifactBase, checkSize, limited, longText, Report, title, uniqueName } from "./core.js";
 import type { Candidate, ExportResult } from "./core.js";
 import { relationalTables, sameColumns } from "./tables.js";
-import type { DataModel } from "./tables.js";
+import type { ColumnDefault, DataModel, ReferentialAction } from "./tables.js";
 
 interface Token { kind: "word" | "quoted" | "text" | "expression" | "mark"; value: string; line: number }
 interface Setting { key: string; value: Token[]; line: number }
 interface ParsedColumn { name: string; type: string; settings: Setting[]; line: number }
-interface ParsedTable { name: string; alias?: string; note: string; columns: ParsedColumn[]; indexes: { columns: string[]; settings: Setting[]; line: number }[]; line: number }
+interface ParsedTable { name: string; alias?: string; note: string; columns: ParsedColumn[]; indexes: { columns: string[]; settings: Setting[]; line: number }[]; checks: { expression: string; name?: string; line: number }[]; line: number }
 interface Endpoint { table: string; columns: string[] }
-interface ParsedRef { name?: string; from: Endpoint; to: Endpoint; relation: string; line: number }
+interface ParsedRef { name?: string; from: Endpoint; to: Endpoint; relation: string; line: number; onDelete?: ReferentialAction; onUpdate?: ReferentialAction }
 
 function tokenize(text: string): Token[] {
   const pattern = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|'''((?:\\[\s\S]|(?!''')[\s\S])*)'''|'((?:\\.|[^'\\\n])*)'|"([^"\n]*)"|`([^`]*)`|([\p{L}\p{N}_]+)|(<>|[^\s])|(\n)|[^\S\n]+/gu;
@@ -115,8 +116,14 @@ class Parser {
   }
   private ref(name?: string) {
     const line = this.peek()?.line ?? 0, from = this.endpoint(), relation = this.relation(), to = this.endpoint();
-    for (const { key } of this.settings()) this.report.warn(`Line ${line}`, `Reference setting ${key}`, "Update and delete actions have no native field.");
-    this.refs.push({ ...(name && { name }), from, to, relation, line });
+    const actions: Pick<ParsedRef, "onDelete" | "onUpdate"> = {};
+    for (const { key, value } of this.settings()) {
+      const wanted = value.map((token) => token.value.toLowerCase()).join(" "), action = referentialActions.find((item) => item === wanted);
+      if (action && key === "delete") actions.onDelete = action;
+      else if (action && key === "update") actions.onUpdate = action;
+      else this.report.warn(`Line ${line}`, `Reference setting ${key}`, "It has no native field.");
+    }
+    this.refs.push({ ...(name && { name }), from, to, relation, line, ...actions });
   }
 
   /** References written inside a column's settings. */
@@ -127,7 +134,7 @@ class Parser {
   }
 
   private table() {
-    const { line } = this.next(), table: ParsedTable = { name: this.names().join("."), note: "", columns: [], indexes: [], line };
+    const { line } = this.next(), table: ParsedTable = { name: this.names().join("."), note: "", columns: [], indexes: [], checks: [], line };
     if (this.word("as")) { this.position += 1; table.alias = this.name(); }
     for (const setting of this.settings()) {
       if (setting.key === "note") table.note = setting.value[0]?.value ?? "";
@@ -139,7 +146,7 @@ class Parser {
       if (!token) this.fail("This table has no closing brace.");
       if (this.word("note") && (this.is(":", 1) || this.is("{", 1))) table.note = this.note();
       else if (this.word("indexes") && this.is("{", 1)) this.indexes(table);
-      else if (this.word("checks") && this.is("{", 1)) this.unsupported("Checks");
+      else if (this.word("checks") && this.is("{", 1)) this.checks(table);
       else if (this.is("~")) this.unsupported("Partial table");
       else {
         const name = this.name(), type: string[] = [];
@@ -154,6 +161,17 @@ class Parser {
     }
     this.position += 1;
     this.tables.push(table);
+  }
+  private checks(table: ParsedTable) {
+    this.position += 2;
+    while (!this.is("}")) {
+      const token = this.next();
+      if (token.kind !== "expression") { this.position -= 1; this.fail("A check must be written between backquotes."); }
+      const settings = this.settings(), name = settings.find(({ key }) => key === "name")?.value[0]?.value;
+      for (const { key } of settings) if (key !== "name") this.report.warn(`Line ${token.line}`, `Check setting ${key}`, "It has no native field.");
+      table.checks.push({ expression: token.value, line: token.line, ...(name && { name }) });
+    }
+    this.position += 1;
   }
   private indexes(table: ParsedTable) {
     this.position += 2;
@@ -192,6 +210,18 @@ class Parser {
   }
 }
 
+/** A literal or expression default, or nothing when DBML says something else. */
+function parseDefault(tokens: Token[]): ColumnDefault | undefined {
+  const [first] = tokens, value = tokens.map((token) => token.value).join("");
+  if (tokens.length === 1 && first!.kind === "text") return { kind: "text", value };
+  if (tokens.length === 1 && first!.kind === "expression") return value.trim() ? { kind: "expression", value } : undefined;
+  if (tokens.some(({ kind }) => kind !== "word" && kind !== "mark")) return undefined;
+  const word = value.toLowerCase();
+  if (word === "null") return { kind: "null", value: "" };
+  if (word === "true" || word === "false") return { kind: "boolean", value: word };
+  return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(value) ? { kind: "number", value } : undefined;
+}
+
 type Body = Extract<ArtifactInput, { kind: "data-model" }>["body"];
 
 export function importDbml(text: string, newId: () => string): Candidate {
@@ -215,26 +245,42 @@ export function importDbml(text: string, newId: () => string): Candidate {
       if (mapping.indexes.length >= 100) { report.warn(where, "Indexes", "Only 100 fit in one mapping."); return; }
       mapping.indexes.push({ id: newId(), name: uniqueName(indexNames, wanted.slice(0, 256), "_", lower), columnIds, unique });
     };
-    const keys: string[] = [];
+    const keys: string[] = [], checkNames = new Set<string>();
+    const addCheck = (at: string, expression: string, wanted: string, columnIds: string[]) => {
+      mapping.constraints ??= [];
+      if (!expression.trim()) { report.warn(at, "Check", "It has no expression."); return; }
+      if (mapping.constraints.length >= 100) { report.warn(at, "Check", "Only 100 fit in one mapping."); return; }
+      mapping.constraints.push({ id: newId(), name: uniqueName(checkNames, title(report, at, wanted, "check"), "_", lower), kind: "check", expression: longText(report, at, expression), columnIds });
+    };
     for (const column of limited(report, where, "Columns", table.columns, 256)) {
       const at = `Line ${column.line}`;
       if (columns.has(column.name.toLowerCase())) throw new InterchangeError(`${at}: column “${column.name}” is defined twice.`);
       const ids = { attributeId: newId(), columnId: newId() };
       columns.set(column.name.toLowerCase(), ids);
-      let nullable = true, description = "";
+      let nullable = true, description = "", preset: ColumnDefault | undefined;
       for (const setting of column.settings) switch (setting.key) {
         case "pk": case "primary key": nullable = false; keys.push(column.name.toLowerCase()); break;
         case "not null": nullable = false; break;
         case "null": break;
         case "unique": addIndex([ids.columnId], true, `${name}_${column.name}_key`); break;
         case "note": description = longText(report, at, setting.value[0]?.value); break;
+        case "default":
+          preset = parseDefault(setting.value);
+          if (!preset) report.warn(at, "Default", "It is not a text, number, boolean, null or expression value.");
+          break;
+        case "check":
+          if (setting.value.length === 1 && setting.value[0]!.kind === "expression") addCheck(at, setting.value[0]!.value, `${name}_${column.name}_check`, [ids.columnId]);
+          else report.warn(at, "Check", "It must be written between backquotes.");
+          break;
         case "ref": parser.inline(table.name, column.name, setting); break;
         default: report.warn(at, `Column setting ${setting.key}`, "It has no native field.");
       }
       const label = title(report, at, column.name, "column"), type = title(report, at, column.type, "text");
       entity.attributes.push({ id: ids.attributeId, name: label, type, nullable, classification: "internal", description });
-      mapping.columns.push({ id: ids.columnId, name: label, type, nullable, attributeId: ids.attributeId });
+      if (preset) preset = { ...preset, value: longText(report, at, preset.value) };
+      mapping.columns.push({ id: ids.columnId, name: label, type, nullable, attributeId: ids.attributeId, ...(preset && { default: preset }) });
     }
+    for (const check of table.checks) addCheck(`Line ${check.line}`, check.expression, check.name ?? `${name}_check`, []);
     for (const index of table.indexes) {
       const at = `Line ${index.line}`, found = index.columns.map((column) => columns.get(column.toLowerCase()));
       if (found.some((ids) => !ids) || new Set(index.columns.map(lower)).size !== index.columns.length) { report.warn(at, "Index", "It names an unknown or repeated column."); continue; }
@@ -249,6 +295,11 @@ export function importDbml(text: string, newId: () => string): Candidate {
       for (const attribute of entity.attributes) if (entity.primaryKeyIds.includes(attribute.id)) attribute.nullable = false;
       for (const column of mapping.columns) if (ids.some(({ columnId }) => columnId === column.id)) column.nullable = false;
       addIndex(ids.map(({ columnId }) => columnId), true, `${name}_pkey`);
+    }
+    // A key is never null, whichever order its settings were written in.
+    for (const column of mapping.columns) if (!column.nullable && column.default?.kind === "null") {
+      delete column.default;
+      report.warn(where, `Default of ${column.name}`, "A required column cannot default to null.");
     }
     body.entities.push(entity);
     body.mappings.push(mapping);
@@ -276,7 +327,7 @@ export function importDbml(text: string, newId: () => string): Candidate {
     const targetIds = to.map((column) => column!.id), reason = !target.mapping.indexes.some((index) => index.unique && sameColumns(index.columnIds, targetIds)) ? "The target columns are not unique in this order."
       : from.some((column, index) => column!.type !== to[index]!.type) ? "The column types differ." : source.mapping.foreignKeys.length >= 100 ? "Only 100 fit in one mapping." : undefined;
     if (reason) { report.warn(at, "Foreign key", reason, "Only the logical relationship is kept."); continue; }
-    source.mapping.foreignKeys.push({ id: newId(), name, columnIds: from.map((column) => column!.id), targetMappingId: target.mapping.id, targetColumnIds: targetIds });
+    source.mapping.foreignKeys.push({ id: newId(), name, columnIds: from.map((column) => column!.id), targetMappingId: target.mapping.id, targetColumnIds: targetIds, ...(ref.onDelete && { onDelete: ref.onDelete }), ...(ref.onUpdate && { onUpdate: ref.onUpdate }) });
   }
   report.info("Data model", "Classification", "DBML does not describe how sensitive data is.", "Every field is set to internal. Review it.");
   const id = newId(), name = title(report, "Project", parser.project, "Imported data model");
@@ -291,6 +342,18 @@ export function exportDbml(artifact: DataModel): ExportResult {
     return `"${value.replace(/["\n\r]/g, "_")}"`;
   };
   const text = (value: string) => `'''${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'''`;
+  // DBML has no escape for a backquote inside an expression.
+  const expression = (value: string, where: string, feature: string) => {
+    if (value.trim() && !/[`\r\n]/.test(value)) return `\`${value}\``;
+    report.warn(where, feature, "DBML expressions cannot contain backquotes or line breaks.");
+    return undefined;
+  };
+  const label = (value: string) => `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/[\r\n]+/g, " ")}'`;
+  const preset = (item: typeof tables[number]["columns"][number], where: string) => {
+    if (!item.default) return "";
+    const { kind, value } = item.default, written = kind === "text" ? text(value) : kind === "null" ? "null" : kind === "expression" ? expression(value, where, "Default expression") : value;
+    return written === undefined ? "" : `default: ${written}`;
+  };
   const typeName = (value: string) => /^[A-Za-z_]\w*(?:\([\w, ]*\))?(?:\[\])?$/.test(value) ? value : identifier(value);
   const used = new Set<string>(), lower = (value: string) => value.toLowerCase();
   const names = new Map(tables.map((table) => {
@@ -301,13 +364,17 @@ export function exportDbml(artifact: DataModel): ExportResult {
   const blocks = tables.map((table) => {
     const column = (id: string) => identifier(table.columns.find((item) => item.id === id)!.name), single = table.primaryKey.length === 1;
     const lines = table.columns.map((item) => {
-      const settings = [single && table.primaryKey[0] === item.id ? "pk" : "", item.nullable ? "" : "not null", item.note ? `note: ${text(item.note)}` : ""].filter(Boolean);
+      const settings = [single && table.primaryKey[0] === item.id ? "pk" : "", item.nullable ? "" : "not null", preset(item, `${table.name}.${item.name}`), item.note ? `note: ${text(item.note)}` : ""].filter(Boolean);
       return `  ${identifier(item.name)} ${typeName(item.type)}${settings.length ? ` [${settings.join(", ")}]` : ""}`;
     });
     const indexes = table.indexes.filter((index) => !sameColumns(index.columnIds, table.primaryKey))
-      .map((index) => `    (${index.columnIds.map(column).join(", ")}) [${index.unique ? "unique, " : ""}name: '${index.name.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/[\r\n]+/g, " ")}']`);
+      .map((index) => `    (${index.columnIds.map(column).join(", ")}) [${index.unique ? "unique, " : ""}name: ${label(index.name)}]`);
+    const checks = table.checks.flatMap((check) => {
+      const written = expression(check.expression, table.name, `Check ${check.name}`);
+      return written ? [`    ${written} [name: ${label(check.name)}]`] : [];
+    });
     if (table.primaryKey.length > 1) indexes.unshift(`    (${table.primaryKey.map(column).join(", ")}) [pk]`);
-    return `Table ${identifier(names.get(table.id)!)} {\n${lines.join("\n")}\n${indexes.length ? `\n  indexes {\n${indexes.join("\n")}\n  }\n` : ""}}`;
+    return `Table ${identifier(names.get(table.id)!)} {\n${lines.join("\n")}\n${indexes.length ? `\n  indexes {\n${indexes.join("\n")}\n  }\n` : ""}${checks.length ? `\n  checks {\n${checks.join("\n")}\n  }\n` : ""}}`;
   });
   const refs = tables.flatMap((table) => table.foreignKeys.flatMap((key) => {
     const target = tables.find(({ id }) => id === key.target);
@@ -316,7 +383,7 @@ export function exportDbml(artifact: DataModel): ExportResult {
       const columns = ids.map((id) => identifier(owner.columns.find((item) => item.id === id)!.name));
       return `${identifier(names.get(owner.id)!)}.${columns.length === 1 ? columns[0] : `(${columns.join(", ")})`}`;
     };
-    return [`Ref ${identifier(key.name)}: ${side(table, key.columnIds)} > ${side(target, key.targetColumnIds)}`];
+    return [`Ref ${identifier(key.name)}: ${side(table, key.columnIds)} > ${side(target, key.targetColumnIds)}${key.onDelete || key.onUpdate ? ` [${[key.onDelete && `delete: ${key.onDelete}`, key.onUpdate && `update: ${key.onUpdate}`].filter(Boolean).join(", ")}]` : ""}`];
   }));
   return { content: `${[...blocks, ...refs].join("\n\n")}\n`, diagnostics: report.diagnostics };
 }

@@ -26,13 +26,13 @@ export async function exportFile({ project, document, assets }: Loaded, values: 
     report.warn("", "Visual packs", "Installed visual packs are not part of a project file.", "Those components use a built-in shape.");
   }
   const scene = (itemId: string): Scene => {
-    const view = document.presentation.views?.[itemId], artifact = artifacts[itemId];
+    const view = document.presentation.views?.[itemId], layout = document.presentation.engineeringViews?.[itemId], artifact = artifacts[layout?.artifactId ?? itemId];
     if (view) return viewScene(document, view, style, report, { projectName: project.name });
     if (artifact?.kind === "data-model" || artifact?.kind === "flow" || artifact?.kind === "deployment") {
       if (environment !== undefined && !(artifact.kind === "deployment" && artifact.body.environments.some((entry) => entry.id === environment))) throw new UsageError(`--environment: this drawing has no environment with the ID ${environment}.`);
-      return graphScene(document, artifact, style, project.name, environment);
+      return graphScene(document, artifact, style, project.name, environment, layout?.id);
     }
-    throw new UsageError(`--id: ${itemId} is not a view, data model, flow or deployment.`);
+    throw new UsageError(`--id: ${itemId} is not a view, diagram layout, data model, flow or deployment.`);
   };
   if (format === "svg") {
     const svg = sceneSvg(scene(needed()));

@@ -12,6 +12,8 @@ export { entityIdSchema, definitionRefSchema, entityRefSchema } from "./identity
 export const maxComponents = 2_000;
 export const maxNestedScopes = 12;
 export const maxViews = 100;
+/** Extra named layouts of data models, flows and deployments, besides each diagram's main one. */
+export const maxEngineeringViews = 500;
 
 export const nameSchema = z.string().min(1).max(256).refine((value) => value.trim().length > 0, {
   message: "Name must contain a non-whitespace character.",
@@ -76,6 +78,9 @@ const viewFields = {
 };
 const structuralViewSchema = z.strictObject({ ...viewFields, kind: z.literal("structural") });
 const worldViewSchema = z.strictObject({ ...viewFields, layoutByEntityId: entityMap(worldPositionSchema, maxComponents), kind: z.literal("world") });
+const engineeringViewSchema = z.strictObject({
+  id: entityIdSchema, artifactId: entityIdSchema, name: nameSchema, layoutByNodeId: entityMap(pointSchema, 2_000),
+});
 const viewSchema = z.discriminatedUnion("kind", [structuralViewSchema, worldViewSchema]);
 
 export const documentSchema = z.strictObject({
@@ -95,7 +100,8 @@ export const documentSchema = z.strictObject({
     reviewRules: entityMap(reviewRuleSchema, 200).optional(),
     scenarios: entityMap(scenarioSchema, scenarioLimits.scenarios).optional(),
   }).readonly(),
-  presentation: z.strictObject({ views: entityMap(viewSchema, maxViews).optional(), engineeringLayouts:entityMap(entityMap(pointSchema,2000),5000).optional() }).readonly(),
+  presentation: z.strictObject({ views: entityMap(viewSchema, maxViews).optional(), engineeringLayouts:entityMap(entityMap(pointSchema,2000),5000).optional(),
+    engineeringViews: entityMap(engineeringViewSchema, maxEngineeringViews).optional() }).readonly(),
 }).readonly();
 
 export type EntityId = z.infer<typeof entityIdSchema>;
@@ -109,6 +115,7 @@ export type StructuralView = z.infer<typeof structuralViewSchema>;
 
 export type WorldView = z.infer<typeof worldViewSchema>;
 export type View = z.infer<typeof viewSchema>;
+export type EngineeringView = z.infer<typeof engineeringViewSchema>;
 
 export type WorldPosition = z.infer<typeof worldPositionSchema>;
 export type Route = z.infer<typeof routeSchema>;

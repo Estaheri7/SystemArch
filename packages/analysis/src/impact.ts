@@ -1,5 +1,7 @@
-import { engineeringBlockers, portRelationships, previewComponentDelete, previewScopeDelete, reduceEdit } from "@systemarch/domain";
-import type { ArchitectureDocument, EditCommand, PropertyValues, TraceRef } from "@systemarch/domain";
+import { architectureScope, planRemoval, reduceEdit, scopePath, validateDocument } from "@systemarch/domain";
+import type { ArchitectureDocument, EditCommand, RemovalPlan, RemovalTarget, TraceRef } from "@systemarch/domain";
+import { changeFields } from "./hypothetical.js";
+import type { HypotheticalEdit } from "./hypothetical.js";
 import { ArchitectureGraph, traverse } from "./graph.js";
 import type { EdgeFamily, GraphEdge, PathStep, Traversal } from "./graph.js";
 import { review } from "./review.js";
@@ -10,7 +12,7 @@ export const changeKinds = {
   boundary: "Change its ports or boundary", deployment: "Change where it runs", rename: "Rename it",
 } as const;
 export type ChangeKind = keyof typeof changeKinds;
-export interface ProposedChange { kind: ChangeKind; subject: TraceRef; values?: PropertyValues }
+export interface ProposedChange { kind: ChangeKind; subject: TraceRef; edits?: HypotheticalEdit[] }
 
 const everything: EdgeFamily[] = ["connections", "containment", "ports", "contracts", "trace", "engineering", "deployment"];
 const relevant: Record<ChangeKind, EdgeFamily[]> = {
@@ -44,49 +46,47 @@ export function affectedBy(graph: ArchitectureGraph, change: ProposedChange, max
   ].filter(({ edge, reversed }) => families.has(edge.family) && follows(edge, reversed)) : []);
 }
 
-/** The edit this change stands for, when the model can express it. */
-function commandFor(document: ArchitectureDocument, { kind, subject, values }: ProposedChange): EditCommand | undefined {
-  const envelope = { commandId: subject.id, expectedWorkingVersion: 0 }, { id } = subject;
-  if (kind === "configure" && subject.kind === "component" && values) {
-    const component = document.semantic.components[id];
-    return component && { ...envelope, kind: "component.update", payload: { id, name: component.name, values } };
-  }
-  if (kind !== "delete") return undefined;
-  switch (subject.kind) {
-    case "component": return { ...envelope, kind: "component.delete", payload: { id } };
-    case "relationship": return { ...envelope, kind: "relationship.delete", payload: { id } };
-    case "interface": return { ...envelope, kind: "interface.delete", payload: { id, removeRelationshipIds: portRelationships(document, id).map((edge) => edge.id) } };
-    case "artifact": return { ...envelope, kind: "artifact.delete", payload: { id } };
-    case "group": return { ...envelope, kind: "group.delete", payload: { id } };
-    default: return undefined;
-  }
-}
-
-function blockersFor(document: ArchitectureDocument, { id, kind }: TraceRef) {
-  if (kind === "component") return previewComponentDelete(document, id).blockers;
-  if (kind !== "scope") return engineeringBlockers(document, [{ kind, id }]);
-  const plan = previewScopeDelete(document, id);
-  return plan ? [...(plan.isRoot ? ["The root scope cannot be deleted."] : []), ...plan.components.map(({ name }) => `Contains “${name}”`),
-    ...plan.references.map(({ name }) => `Referenced by “${name}”`), ...plan.engineeringReferences] : [];
-}
-
 export interface Impact {
   reached: Traversal;
-  /** References that the model requires you to remove before a deletion. */
-  blockers: string[];
-  edit: { state: "applied" } | { state: "rejected"; message: string } | { state: "not-modeled" };
+  /** What a deletion removes and repairs. */
+  removal?: RemovalPlan;
+  edit: { state: "applied" } | { state: "rejected"; message: string } | { state: "unchanged" | "not-modeled" };
   findings?: { added: Finding[]; resolved: Finding[] };
 }
 
+const removable = new Set<string>(["scope", "component", "interface", "relationship", "group", "artifact"]);
+const isRemovable = (ref: TraceRef): ref is TraceRef & RemovalTarget => removable.has(ref.kind);
+
 /** Works on a copy. The given document is never changed. */
 export function previewImpact(document: ArchitectureDocument, change: ProposedChange, maxDepth: number): Impact {
-  const reached = affectedBy(new ArchitectureGraph(document), change, maxDepth);
-  const blockers = change.kind === "delete" ? blockersFor(document, change.subject) : [];
-  const command = commandFor(document, change);
-  if (!command) return { reached, blockers, edit: { state: "not-modeled" } };
-  const result = reduceEdit(document, command, () => undefined, () => crypto.randomUUID(), 0);
-  if (!result.ok) return { reached, blockers, edit: { state: "rejected", message: result.message } };
-  const before = review(document).findings, after = review(result.document).findings;
-  const [old, next] = [before, after].map((list) => new Set(list.map(({ id }) => id)));
-  return { reached, blockers, edit: { state: "applied" }, findings: { added: after.filter(({ id }) => !old!.has(id)), resolved: before.filter(({ id }) => !next!.has(id)) } };
+  const { subject, edits = [] } = change, reached = affectedBy(new ArchitectureGraph(document), change, maxDepth);
+  let next: ArchitectureDocument | undefined, removal: RemovalPlan | undefined;
+  if (change.kind === "delete") {
+    if (!isRemovable(subject)) return { reached, edit: { state: "not-modeled" } };
+    removal = planRemoval(document, [subject], { deleteOwned: false });
+    next = removal.document;
+    if (!next) return { reached, removal, edit: { state: "rejected", message: removal.blockers.join(" ") } };
+  } else {
+    if (!changeFields(document, change.kind, subject).length) return { reached, edit: { state: "not-modeled" } };
+    if (!edits.length) return { reached, edit: { state: "unchanged" } };
+    next = document;
+    for (const edit of edits) {
+      const result = reduceEdit(next, { ...edit, commandId: subject.id, expectedWorkingVersion: 0 } as EditCommand, () => undefined, () => crypto.randomUUID(), 0);
+      if (!result.ok) return { reached, edit: { state: "rejected", message: result.message } };
+      next = result.document;
+    }
+    const checked = validateDocument(next);
+    if (!checked.ok) return { reached, edit: { state: "rejected", message: checked.issues.slice(0, 5).map(({ message }) => message).join(" ") } };
+  }
+  const before = review(document).findings, after = review(next).findings;
+  const [old, current] = [before, after].map((list) => new Set(list.map(({ id }) => id)));
+  return { reached, ...(removal && { removal }), edit: { state: "applied" }, findings: { added: after.filter(({ id }) => !old!.has(id)), resolved: before.filter(({ id }) => !current!.has(id)) } };
+}
+
+/** Keep only items that belong to a scope or to anything inside it. */
+export function withinScope(document: ArchitectureDocument, reached: Traversal, scopeId: string): Traversal {
+  return { ...reached, hits: reached.hits.filter(({ ref }) => {
+    const owner = architectureScope(document, ref);
+    return owner !== undefined && scopePath(document, owner).some(({ id }) => id === scopeId);
+  }) };
 }

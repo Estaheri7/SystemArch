@@ -3,11 +3,34 @@ import { InterchangeError } from "../errors.js";
 import type { Report } from "./core.js";
 
 export type DataModel = Extract<Artifact, { kind: "data-model" }>;
-export interface Column { id: string; name: string; type: string; nullable: boolean; note: string }
+type Mapping = DataModel["body"]["mappings"][number];
+export type ColumnDefault = NonNullable<Mapping["columns"][number]["default"]>;
+export type ReferentialAction = NonNullable<Mapping["foreignKeys"][number]["onDelete"]>;
+export interface Column { id: string; name: string; type: string; nullable: boolean; note: string; default?: ColumnDefault | undefined }
 export interface Table {
   id: string; name: string; columns: Column[]; primaryKey: string[];
   indexes: { name: string; columnIds: string[]; unique: boolean }[];
-  foreignKeys: { name: string; columnIds: string[]; target: string; targetColumnIds: string[] }[];
+  foreignKeys: { name: string; columnIds: string[]; target: string; targetColumnIds: string[]; onDelete?: ReferentialAction | undefined; onUpdate?: ReferentialAction | undefined }[];
+  checks: { name: string; expression: string }[];
+}
+
+/**
+ * Expressions are text the user or an imported file supplied. Only a single, closed
+ * expression may be written into a draft, so that it cannot end the statement around it.
+ */
+export function isClosedExpression(text: string): boolean {
+  let depth = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index]!, pair = text.slice(index, index + 2);
+    if (character === "'" || character === '"') {
+      const end = text.indexOf(character, index + 1);
+      if (end < 0) return false;
+      index = end;
+    } else if (character === "(") depth += 1;
+    else if (character === ")") { if ((depth -= 1) < 0) return false; }
+    else if ([";", "\\", "`", "$", "\0"].includes(character) || ["--", "/*", "*/"].includes(pair)) return false;
+  }
+  return depth === 0 && !!text.trim();
 }
 
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((id, index) => id === b[index]);
@@ -24,10 +47,12 @@ export function relationalTables(artifact: DataModel, report: Report): Table[] {
     if (keys.length && !complete) report.warn(mapping.name, "Primary key", "Some key attributes have no column in this mapping.");
     if (mapping.partition || mapping.consistency) report.warn(mapping.name, "Partition and consistency", "These notes have no matching clause.");
     if (entity) owner.set(mapping.id, entity.id);
+    for (const constraint of mapping.constraints ?? []) if (constraint.kind === "other") report.warn(mapping.name, `Constraint ${constraint.name}`, "Only check constraints have a matching clause.");
     tables.push({
       id: mapping.id, name: mapping.name, primaryKey: complete ? keys as string[] : [],
-      columns: mapping.columns.map((column) => ({ id: column.id, name: column.name, type: column.type, nullable: column.nullable, note: entity?.attributes.find(({ id }) => id === column.attributeId)?.description ?? "" })),
-      indexes: mapping.indexes, foreignKeys: mapping.foreignKeys.map((key) => ({ name: key.name, columnIds: key.columnIds, target: key.targetMappingId, targetColumnIds: key.targetColumnIds })),
+      columns: mapping.columns.map((column) => ({ id: column.id, name: column.name, type: column.type, nullable: column.nullable, default: column.default, note: entity?.attributes.find(({ id }) => id === column.attributeId)?.description ?? "" })),
+      indexes: mapping.indexes, foreignKeys: mapping.foreignKeys.map((key) => ({ name: key.name, columnIds: key.columnIds, target: key.targetMappingId, targetColumnIds: key.targetColumnIds, onDelete: key.onDelete, onUpdate: key.onUpdate })),
+      checks: (mapping.constraints ?? []).filter(({ kind }) => kind === "check"),
     });
   }
   for (const entity of entities) {
@@ -35,7 +60,7 @@ export function relationalTables(artifact: DataModel, report: Report): Table[] {
     if (!entity.attributes.length) { report.warn(entity.name, "Empty entity", "It has no attributes."); continue; }
     report.info(entity.name, "Logical entity", "It has no physical mapping.", "Its attributes are written as columns.");
     owner.set(entity.id, entity.id);
-    tables.push({ id: entity.id, name: entity.name, primaryKey: entity.primaryKeyIds, indexes: [], foreignKeys: [],
+    tables.push({ id: entity.id, name: entity.name, primaryKey: entity.primaryKeyIds, indexes: [], foreignKeys: [], checks: [],
       columns: entity.attributes.map(({ id, name, type, nullable, description }) => ({ id, name, type, nullable, note: description })) });
   }
   if (!tables.length) throw new InterchangeError("This data model has no relational tables to export.", "nothing_to_export");

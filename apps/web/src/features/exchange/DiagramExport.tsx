@@ -31,7 +31,7 @@ export function DiagramExport({ project, branch, document }: { project: Project;
   const installed = useVisuals();
   const visuals = useMemo<Visuals>(() => new Map([...installed].map(([key, visual]) => [key, { silhouette: visual.silhouette, colors: visualColors(visual), icon: !!visual.iconHash }])), [installed]);
 
-  const [kind, id = "", environmentId] = choice.split("|");
+  const [kind, id = "", environmentId, layoutId] = choice.split("|");
   const view = kind === "view" ? presentation.views?.[id] : undefined;
   const found = kind === "artifact" ? semantic.artifacts?.[id] : undefined;
   const artifact = found?.kind === "data-model" || found?.kind === "flow" || found?.kind === "deployment" ? found : undefined;
@@ -47,9 +47,9 @@ export function DiagramExport({ project, branch, document }: { project: Project;
           source.componentId === partId ? [target.componentId] : target.componentId === partId ? [source.componentId] : [])]) : undefined;
         return { scene: viewScene(document, view, style, report, { projectName: project.name, visuals, ...(only && { only }) }), notes: report.diagnostics };
       }
-      if (artifact) return { scene: graphScene(document, artifact, style, project.name, environmentId), notes: report.diagnostics };
+      if (artifact) return { scene: graphScene(document, artifact, style, project.name, environmentId || undefined, layoutId || undefined), notes: report.diagnostics };
     } catch (error) { return { problem: errorMessage(error), notes: [] }; }
-  }, [document, view, artifact, environmentId, theme, title, legend, part, project.name, visuals, semantic]);
+  }, [document, view, artifact, environmentId, layoutId, theme, title, legend, part, project.name, visuals, semantic]);
   useEffect(() => {
     if (!canvas.current || !drawing?.scene) return;
     try { drawScene(canvas.current, drawing.scene, Math.min(1, 1_600 / drawing.scene.width, 1_600 / drawing.scene.height)); } catch (error) { setMessage(errorMessage(error)); }
@@ -103,6 +103,10 @@ export function DiagramExport({ project, branch, document }: { project: Project;
 
   const views = Object.values(presentation.views ?? {}).sort((a, b) => a.name.localeCompare(b.name));
   const artifacts = Object.values(semantic.artifacts ?? {}).sort((a, b) => a.title.localeCompare(b.title));
+  const layouts = Object.values(presentation.engineeringViews ?? {}).sort((a, b) => a.name.localeCompare(b.name));
+  const drawings = (artifactId: string, environment: string, text: string) => [undefined, ...layouts.filter((layout) => layout.artifactId === artifactId)].map((layout) => (
+    <option key={`${artifactId}|${environment}|${layout?.id ?? ""}`} value={`artifact|${artifactId}|${environment}|${layout?.id ?? ""}`}>{text}{layout && ` (${layout.name})`}</option>
+  ));
   return (
     <section className={styles.engineeringSection}>
       <h3>Diagrams and report</h3>
@@ -112,8 +116,8 @@ export function DiagramExport({ project, branch, document }: { project: Project;
           <select value={choice} disabled={busy} onChange={({ target }) => { setChoice(target.value); setPart(""); setNotes(undefined); setMessage(""); }}>
             <option value="">Choose a diagram</option>
             <optgroup label="Views">{views.map((entry) => <option key={entry.id} value={`view|${entry.id}`}>{semantic.scopes[entry.scopeId]?.name} / {entry.name} ({entry.kind === "world" ? "world" : "structure"})</option>)}</optgroup>
-            <optgroup label="Engineering">{artifacts.flatMap((entry) => entry.kind === "deployment" ? entry.body.environments.map((environment) => <option key={environment.id} value={`artifact|${entry.id}|${environment.id}`}>{entry.title} / {environment.name}</option>)
-              : entry.kind === "data-model" || entry.kind === "flow" ? [<option key={entry.id} value={`artifact|${entry.id}`}>{entry.title}</option>] : [])}</optgroup>
+            <optgroup label="Engineering">{artifacts.flatMap((entry) => entry.kind === "deployment" ? entry.body.environments.flatMap((environment) => drawings(entry.id, environment.id, `${entry.title} / ${environment.name}`))
+              : entry.kind === "data-model" || entry.kind === "flow" ? drawings(entry.id, "", entry.title) : [])}</optgroup>
           </select>
         </label>
         {view && <label>Part

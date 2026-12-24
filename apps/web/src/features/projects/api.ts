@@ -3,7 +3,7 @@ import { assetMetaSchema,validateDocument } from "@systemarch/domain";
 import type { BranchCommand } from "@systemarch/domain";
 import {
   branchListSchema, branchStateSchema, commandResponseSchema, preferencesPath, preferencesSchema, projectListSchema,
-  portDeletePreviewSchema, projectSchema, projectsPath, revisionStateSchema, scopeDeletePreviewSchema, sessionHeader, sessionPath, sessionResponse,
+  projectSchema, projectsPath, revisionStateSchema, sessionHeader, sessionPath, sessionResponse,
 } from "@systemarch/local-http";
 import type { Preferences } from "@systemarch/local-http";
 
@@ -159,18 +159,7 @@ export function readCatalog(signal: AbortSignal) {
 }
 
 
-export function previewPortDelete(projectId: string, branchId: string, id: string, signal: AbortSignal) {
-  return request(`${branchPath(projectId, branchId)}/port-delete-preview`, portDeletePreviewSchema, signal, {
-    method: "POST", body: { id },
-  });
-}
 
-
-export function previewScopeDelete(projectId: string, branchId: string, id: string, signal: AbortSignal) {
-  return request(`${branchPath(projectId, branchId)}/scope-delete-preview`, scopeDeletePreviewSchema, signal, {
-    method: "POST", body: { id },
-  });
-}
 
 export function saveDefinition(definition:object){
   return request(catalogPath,catalogEntrySchema,undefined,{method:"POST",body:definition});

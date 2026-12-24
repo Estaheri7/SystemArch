@@ -42,7 +42,7 @@ node packages/cli/dist/main.js export shop.systemarch --format svg --id <view id
 | `asyncapi` | an event contract |
 | `dbml`, `sql-postgres`, `sql-sqlite`, `sql-generic` | a data model |
 | `calm` | a scope |
-| `svg` | a view, data model, flow or deployment |
+| `svg` | a view, data model, flow, deployment or named diagram layout |
 | `pdf` | the same as `svg`; without `--id`, the full report |
 | `mermaid` | a scope, data model or flow |
 | `mermaid-sequence` | a flow |

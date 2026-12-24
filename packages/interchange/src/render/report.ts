@@ -35,7 +35,7 @@ export function buildReport(document: ArchitectureDocument, project: { name: str
   const paragraph = (text: string | undefined) => { if (text?.trim()) blocks.push({ kind: "text", text }); };
   const table = (head: string[], rows: string[][]) => { if (rows.length) blocks.push({ kind: "table", head, rows }); };
   const named = <T extends { id: string }>(items: T[], name: (item: T) => string) => items.sort((a, b) => name(a).localeCompare(name(b), "en") || (a.id < b.id ? -1 : 1));
-  const diagram = (name: string, id: string, draw: () => Scene) => { blocks.push({ kind: "diagram", path: `diagrams/${slug(name)}-${id.slice(0, 8)}.svg`, scene: draw() }); };
+  const diagram = (name: string, id: string, draw: () => Scene) => { blocks.push({ kind: "diagram", path: `diagrams/${slug(name)}-${id.split("|").map((part) => part.slice(0, 8)).join("-")}.svg`, scene: draw() }); };
   const label = (id: string) => semantic.components[id]?.name ?? "Unknown";
 
   heading(1, project.name);
@@ -58,6 +58,12 @@ export function buildReport(document: ArchitectureDocument, project: { name: str
       .map((edge) => [label(edge.source.componentId), label(edge.target.componentId), relationshipName(document, edge), edge.label, edge.id]));
   }
 
+  /** Named layouts follow the main diagram of the same artifact. */
+  const layouts = (artifact: Extract<Artifact, { kind: "data-model" | "flow" | "deployment" }>, environment?: { id: string; name: string }) => {
+    for (const view of named(Object.values(document.presentation.engineeringViews ?? {}).filter(({ artifactId }) => artifactId === artifact.id), ({ name }) => name)) {
+      diagram([artifact.title, environment?.name, view.name].filter(Boolean).join(" "), `${view.id}${environment ? `|${environment.id}` : ""}`, () => graphScene(document, artifact, style, project.name, environment?.id, view.id));
+    }
+  };
   const details = (artifact: Artifact) => {
     const say = (name: string, text: string | undefined) => { if (text?.trim()) paragraph(`${name}: ${text}`); };
     switch (artifact.kind) {
@@ -84,13 +90,25 @@ export function buildReport(document: ArchitectureDocument, project: { name: str
           channel.publishers.map((ref) => traceRefLabel(document, ref)).join(", "), channel.subscribers.map((ref) => traceRefLabel(document, ref)).join(", "), channel.delivery ?? "Not stated"]));
         break;
       case "data-model":
-        if (artifact.body.entities.length) { diagram(artifact.title, artifact.id, () => graphScene(document, artifact, style, project.name)); blocks.push({ kind: "mermaid", text: erMermaid(artifact, report) }); }
+        if (artifact.body.entities.length) { diagram(artifact.title, artifact.id, () => graphScene(document, artifact, style, project.name)); layouts(artifact); blocks.push({ kind: "mermaid", text: erMermaid(artifact, report) }); }
         for (const entity of artifact.body.entities) table([`Attribute of ${entity.name}`, "Type", "Nullable", "Classification", "Description"], entity.attributes.map((attribute) => [attribute.name, attribute.type, attribute.nullable ? "Yes" : "No", attribute.classification, attribute.description]));
-        table(["Mapping", "Shape", "Columns"], artifact.body.mappings.map((mapping) => [mapping.name, mapping.shape, mapping.columns.map((column) => `${column.name} ${column.type}`).join(", ")]));
+        table(["Mapping", "Shape", "Columns"], artifact.body.mappings.map((mapping) => [mapping.name, mapping.shape, mapping.columns.map((column) => `${column.name} ${column.type}${column.nullable ? "" : " required"}${column.default ? ` default ${column.default.kind === "null" ? "null" : column.default.value}` : ""}`).join(", ")]));
+        for (const mapping of artifact.body.mappings) {
+          const names = (ids: string[], owner = mapping) => ids.map((id) => owner.columns.find((column) => column.id === id)?.name).join(", ");
+          table([`Rule of ${mapping.name}`, "Type", "Fields", "Detail"], [
+            ...mapping.indexes.map((index) => [index.name, index.unique ? "Unique" : "Index", names(index.columnIds), ""]),
+            ...mapping.foreignKeys.map((key) => {
+              const target = artifact.body.mappings.find(({ id }) => id === key.targetMappingId);
+              return [key.name, "Foreign key", names(key.columnIds), [`${target?.name} (${target ? names(key.targetColumnIds, target) : ""})`, key.onDelete && `on delete ${key.onDelete}`, key.onUpdate && `on update ${key.onUpdate}`].filter(Boolean).join(" · ")];
+            }),
+            ...(mapping.constraints ?? []).map((constraint) => [constraint.name, constraint.kind === "check" ? "Check" : "Other rule", names(constraint.columnIds), constraint.expression]),
+          ]);
+        }
         break;
       case "flow": {
         if (!artifact.body.steps.length) break;
         diagram(artifact.title, artifact.id, () => graphScene(document, artifact, style, project.name));
+        layouts(artifact);
         blocks.push({ kind: "mermaid", text: flowMermaid(document, artifact) });
         const sequence = sequenceMermaid(document, artifact, report);
         if (sequence) blocks.push({ kind: "mermaid", text: sequence });
@@ -101,6 +119,7 @@ export function buildReport(document: ArchitectureDocument, project: { name: str
           heading(4, environment.name);
           paragraph(environment.description);
           if (environment.resources.length + environment.instances.length) diagram(`${artifact.title} ${environment.name}`, environment.id, () => graphScene(document, artifact, style, project.name, environment.id));
+          if (environment.resources.length + environment.instances.length) layouts(artifact, environment);
           table(["Instance", "Component", "Resource", "Replicas"], environment.instances.map((instance) => [instance.name, label(instance.componentId), environment.resources.find(({ id }) => id === instance.resourceId)?.name ?? "", String(instance.replicas)]));
         }
         break;

@@ -188,6 +188,14 @@ export function validateDocument(input: unknown): DocumentValidation {
     const a=document.semantic.artifacts?.[id];
     if(!a||Object.keys(positions).some(node=>!engineeringLayoutIds(a).includes(node)))report("missing_reference",["presentation","engineeringLayouts",id],"Engineering layout refers to a missing graph node.");
   }
+  for (const [id, view] of Object.entries(document.presentation.engineeringViews ?? {})) {
+    const artifact = document.semantic.artifacts?.[view.artifactId], path = ["presentation", "engineeringViews", id];
+    if (id !== view.id) report("id_mismatch", path, "Diagram layout ID must match its map key.");
+    if (allIds.has(id) || document.presentation.views?.[id]) report("duplicate_id", path, "Diagram layout ID is already in use.");
+    allIds.add(id);
+    const nodes = new Set(artifact ? engineeringLayoutIds(artifact) : []);
+    if (!artifact || Object.keys(view.layoutByNodeId).some((node) => !nodes.has(node))) report("missing_reference", path, "Diagram layout refers to a missing artifact or node.");
+  }
   for (const [id, view] of Object.entries(document.presentation.views ?? {})) {
     const issue = (code: IntegrityIssue["code"], path: string[], message: string) =>
       issues.push({ kind: "integrity", code, path: ["presentation", "views", id, ...path], message });

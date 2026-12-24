@@ -80,11 +80,11 @@ function dropReferences(entries: Entry[], omitIds: ReadonlySet<string>, definiti
     changed = false;
     const next: Entry[] = [];
     for (const entry of kept) {
-      if (entry.collection === "engineeringLayouts" && missing.has(entry.id)) { changed = true; continue; }
+      if (entry.collection === "engineeringLayouts" && missing.has(entry.id) || entry.collection === "engineeringViews" && missing.has(String(entry.value.artifactId))) { changed = true; continue; }
       const refs = [...mentionedIds(entry.value)].filter((id) => missing.has(id));
       if (!refs.length) { next.push(entry); continue; }
       changed = true;
-      if (entry.collection === "engineeringLayouts" || entry.collection === "views") {
+      if (["engineeringLayouts", "engineeringViews", "views"].includes(entry.collection)) {
         const prune = (value: unknown): unknown => isPlainObject(value)
           ? Object.fromEntries(Object.entries(value).filter(([key]) => !missing.has(key)).map(([key, item]) => [key, prune(item)])) : value;
         next.push({ ...entry, value: prune(entry.value) as Record<string, unknown> });
@@ -180,6 +180,7 @@ export function captureBlueprint(document: ArchitectureDocument, selection: Blue
         return [{ ...entry, value: { ...value, body: rest } }];
       }
       case "engineeringLayouts": return artifacts.has(id) ? [entry] : [];
+      case "engineeringViews": return artifacts.has(String(value.artifactId)) ? [entry] : [];
       case "views": {
         if (!views.has(id) || !scopes.has(String(value.scopeId))) return [];
         const routes = Object.fromEntries(Object.entries(value.routeByRelationshipId as object ?? {}).filter(([edge]) => {

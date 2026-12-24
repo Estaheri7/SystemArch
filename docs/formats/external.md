@@ -33,13 +33,13 @@ Channels, messages, payloads, headers and the correlation location are kept. The
 
 ## DBML
 
-Reads and writes tables, columns, primary keys, unique and plain indexes, notes on columns, and references. Each table becomes an entity with a relational mapping. A reference always becomes a relationship. It also becomes a foreign key if the target columns are unique and the types match.
+Reads and writes tables, columns, primary keys, unique and plain indexes, column defaults, checks, notes on columns, and references with their update and delete actions. Each table becomes an entity with a relational mapping. A reference always becomes a relationship. It also becomes a foreign key if the target columns are unique and the types match.
 
-Defaults, increments, enums, checks, partial tables, table groups, expression indexes and update or delete actions are reported.
+Increments, enums, partial tables, table groups, and expression indexes are reported.
 
 ## SQL drafts
 
-Export only, for PostgreSQL, SQLite and generic SQL. SystemArch never runs SQL or connects to a database. The draft holds `CREATE TABLE`, primary keys, unique constraints, foreign keys and plain indexes. Names are always quoted. Known types are translated; any other type becomes text and is reported. Mappings that are not relational are left out.
+Export only, for PostgreSQL, SQLite and generic SQL. SystemArch never runs SQL or connects to a database. The draft holds `CREATE TABLE`, primary keys, unique constraints, defaults, checks, foreign keys with their actions, and plain indexes. Rules that are not written as an SQL condition stay in the model and are reported. Names are always quoted. Known types are translated; any other type becomes text and is reported. Mappings that are not relational are left out.
 
 ## CALM
 

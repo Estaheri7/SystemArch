@@ -1,4 +1,4 @@
-import { engineeringBlockers } from "@systemarch/domain";
+import { RemovalDialog } from "./RemovalDialog.js";
 import { tagsSchema, scopePath } from "@systemarch/domain";
 import type { ArchitectureDocument, Component, Group, View } from "@systemarch/domain";
 import { useState } from "react";
@@ -83,7 +83,7 @@ export function GroupManager({groups,components,view,scopeId,commands,blocked,se
         {view.groupStateById?.[g.id]?.collapsed?"Expand in view":"Collapse in view"}</button>}
       <button type="button" disabled={blocked} onClick={()=>setEditing(g.id)}>Edit</button>
       <button type="button" disabled={blocked} onClick={()=>setRemoving(g.id)}>Remove</button>
-      {removing===g.id&&<><p>Remove annotation only? Components and relationships remain.</p>{engineeringBlockers(commands.working.state,[{kind:"group",id:g.id}]).map((ref,i)=><p key={i} role="status">{ref}</p>)}<button disabled={blocked||!!engineeringBlockers(commands.working.state,[{kind:"group",id:g.id}]).length} onClick={async()=>{if(await commands.dispatch({kind:"group.delete",payload:{id:g.id}}))setRemoving("");}}>Confirm remove</button><button onClick={()=>setRemoving("")}>Cancel</button></>}
+      {removing===g.id&&<RemovalDialog target={{kind:"group",id:g.id}} commands={commands} blocked={blocked} close={()=>setRemoving("")}/>}
     </div>)}
     {(group||editing==="new")&&<GroupForm key={group?.id??"new"} group={group} components={components} selection={selectedIds} scopeId={scopeId}
       commands={commands} blocked={blocked} close={()=>setEditing(undefined)}/>}

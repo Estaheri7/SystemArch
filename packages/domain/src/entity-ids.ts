@@ -15,6 +15,7 @@ export function ownedEntities(document: ArchitectureDocument) {
     if (scenario.kind === "load") for (const fault of scenario.faults) owned.set(fault.id, { kind: "fault", label: scenario.name });
   }
   for (const view of Object.values(presentation.views ?? {})) owned.set(view.id, { kind: "view", label: view.name });
+  for (const view of Object.values(presentation.engineeringViews ?? {})) owned.set(view.id, { kind: "diagram-layout", label: view.name });
   return owned;
 }
 

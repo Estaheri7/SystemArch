@@ -24,12 +24,16 @@ export type { Endpoint, Port, Relationship, RelationshipVocabulary } from "./lin
 export { portRelationships, relationshipNotices } from "./links.js";
 export { interiorBlocker, previewScopeDelete, scopePath } from "./scopes.js";
 export { completeViewLayout, nextStructuralPosition, nextWorldPosition } from "./views.js";
-export type { StructuralView, WorldView, View, WorldPosition, Route, Group } from "./schema.js";
+export type { StructuralView, WorldView, View, EngineeringView, WorldPosition, Route, Group } from "./schema.js";
 
 export { childScopeOf, isComposite, mappingIssue, mappingParents, mappingImpact, mappingNotices, resolveEndpointPath, resolveRelationshipPaths } from "./boundaries.js";
 export type { EndpointPath } from "./boundaries.js";
 
 export { previewUpgrade } from "./upgrade.js";
+export { planRemoval } from "./cascade.js";
+export type { RemovalItem, RemovalPlan, RemovalTarget } from "./cascade.js";
+export { planReplacement, suggestReplacement } from "./replacement.js";
+export type { ReplacementChoices, ReplacementPlan } from "./replacement.js";
 
 export { captureComposite,validateCompositeDefinition } from "./composites.js";
 
@@ -45,7 +49,7 @@ export { contractProtocols,schemaFieldTypes,schemaFieldSchema } from "./artifact
 export type { SchemaField } from "./artifact-schema.js";
 export { architectureScope,contractBindingIssue,contractNotices,schemaFieldsIssue } from "./artifacts.js";
 
-export {dataClassifications,dataShapes} from "./artifact-schema.js";
+export {columnDefaultKinds,constraintKinds,dataClassifications,dataShapes,referentialActions} from "./artifact-schema.js";
 
 export {flowStepKinds,flowEdgeKinds} from "./artifact-schema.js";
 export {flowReadiness} from "./artifacts.js";

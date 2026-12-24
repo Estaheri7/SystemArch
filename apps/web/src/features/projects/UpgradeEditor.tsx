@@ -3,6 +3,7 @@ import { previewUpgrade,propertyValuesSchema } from "@systemarch/domain";
 import type { Component } from "@systemarch/domain";
 import { useEffect,useState } from "react";
 import { readCatalog,errorMessage } from "./api.js";
+import { ReplacementEditor } from "./ReplacementEditor.js";
 import type { useBranchCommands } from "./useBranchCommands.js";
 import styles from "./projects.module.css";
 export function UpgradeEditor({component,commands,blocked}:{component:Component;commands:ReturnType<typeof useBranchCommands>;blocked:boolean}){
@@ -13,16 +14,16 @@ export function UpgradeEditor({component,commands,blocked}:{component:Component;
   const candidate=catalog.find(p=>p.definition.id+"@"+p.definition.version===target);
   const plan=candidate&&preview?.key===target&&preview.version===commands.working.workingVersion?previewUpgrade(commands.working.state,component.id,candidate):undefined;
   const source=commands.working.state.semantic.definitions?.find(p=>p.definition.id===component.definitionRef.definitionId&&p.definition.version===component.definitionRef.version)?.definition;
-  const composite=!!(source?.composite||candidate?.definition.composite||source?.kind==="composite"||candidate?.definition.kind==="composite");
+  const composite=!!(source?.composite||candidate?.definition.composite||source?.kind==="composite"||Object.values(commands.working.state.semantic.scopes).some(s=>s.ownerComponentId===component.id)||candidate?.definition.kind==="composite");
   const current=component.definitionRef.definitionId+"@"+component.definitionRef.version;
   return <section className={styles.managementPanel}><h3>Definition version</h3><small>{current}</small>
     <button type="button" onClick={()=>setOpen(!open)}>{open?"Close":"Compare / upgrade"}</button>
     {open&&<><label>Target version<select value={target} onChange={e=>{setTarget(e.target.value);setPreview(undefined);setConfirm(false);}}><option value="">Select a definition</option>{catalog.filter(p=>p.definition.id+"@"+p.definition.version!==current).map(p=><option key={p.definition.id+"@"+p.definition.version} value={p.definition.id+"@"+p.definition.version}>{p.definition.name} · {p.definition.version}</option>)}</select></label>
     <button type="button" disabled={!candidate} onClick={()=>{if(!candidate)return;const p=previewUpgrade(commands.working.state,component.id,candidate);if(p){setPreview({version:commands.working.workingVersion,key:target});setValues(JSON.stringify(p.values,null,2));setConfirm(false);}}}>Preview upgrade</button>
-    {plan&&candidate&&<form className={styles.scopeForm} onSubmit={async e=>{e.preventDefault();try{const initial=propertyValuesSchema.parse(JSON.parse(values));
+    {preview&&candidate?.definition.composite?<ReplacementEditor key={target} component={component} pin={candidate} catalog={catalog} commands={commands} blocked={blocked} done={()=>{setOpen(false);setPreview(undefined);}}/>:plan&&candidate&&<form className={styles.scopeForm} onSubmit={async e=>{e.preventDefault();try{const initial=propertyValuesSchema.parse(JSON.parse(values));
       if(await commands.dispatch({kind:"component.upgrade",payload:{id:component.id,target:{definitionId:candidate.definition.id,version:candidate.definition.version},previewVersion:preview!.version,values:initial,removeRelationshipIds:plan.removedEdges.map(e=>e.id),confirm:true}})){setOpen(false);setPreview(undefined);}
     }catch(e){setError(errorMessage(e));}}}>
-      {composite&&<p role="status">Composite comparison: {source?.composite?.dependencies.length??0} to {candidate.definition.composite?.dependencies.length??0} pinned dependencies; {source?.defaultInterfaces.length??0} to {candidate.definition.defaultInterfaces.length} public interface templates. In-place structural merge is not supported. Instantiate the target separately and review wiring before replacing the old instance.</p>}
+      {composite&&<p role="status">This component has an interior, so it can only change to a definition that brings its own interior.</p>}
       <p>Removed or incompatible values: {JSON.stringify(plan.removed)}</p><p>Required inputs: {plan.missing.join(", ")||"None"}</p>
       <p>Removed ports: {plan.removedPorts.map(p=>p.name).join(", ")||"None"}</p><p>New ports: {plan.added.map(p=>p.label).join(", ")||"None"}</p>
       <p>Relationships to remove: {plan.removedEdges.map(e=>(e.label||e.kind)+" ("+e.id+")").join(", ")||"None"}</p>
@@ -32,6 +33,6 @@ export function UpgradeEditor({component,commands,blocked}:{component:Component;
       <label className={styles.checkbox}><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)}/>I approve the listed removals and target configuration.</label>
       <button disabled={blocked||!confirm||plan.mappings.length>0||!!plan.engineeringReferences.length||composite}>Apply to this instance</button>
       </form>}
-      {preview&&!plan&&<p>Preview expired. Compare again.</p>}{error&&<p role="alert">{error}</p>}</>}
+      {preview&&!plan&&!candidate?.definition.composite&&<p>Preview expired. Compare again.</p>}{error&&<p role="alert">{error}</p>}</>}
   </section>;
 }

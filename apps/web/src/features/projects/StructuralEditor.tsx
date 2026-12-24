@@ -8,9 +8,9 @@ import { UpgradeEditor } from "./UpgradeEditor.js";
 import { Background, BackgroundVariant, BaseEdge, Handle, MarkerType, MiniMap, NodeChangeset, Position, ReactFlow, useNodesState, ViewportPortal } from "@xyflow/react";
 import type { Edge, EdgeProps, Node, XYPosition, NodeProps, ReactFlowInstance, OnNodesChange } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { completeViewLayout, nextStructuralPosition, parentArtifact, previewComponentDelete, propertyMatches, scopePath } from "@systemarch/domain";
-import type { ArchitectureDocument, Component, Definition, Property, PropertyValue, PropertyValues, Relationship, StructuralView, View } from "@systemarch/domain";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { completeViewLayout, nextStructuralPosition, parentArtifact, resolveTraceRef, propertyMatches, scopePath } from "@systemarch/domain";
+import type { RemovalTarget, ArchitectureDocument, Component, Definition, Property, PropertyValue, PropertyValues, Relationship, StructuralView, View } from "@systemarch/domain";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { formatValue, parseValue } from "./property-values.js";
 import type { VisualEntry } from "@systemarch/local-http";
@@ -21,7 +21,8 @@ import { RelationshipEditor, relationshipName } from "./RelationshipEditor.js";
 import { QuickConnect, connectionRelationship, defaultConnectionPort, oppositeDirection } from "./QuickConnect.js";
 import type { ConnectionDraft, ConnectionGesture, ConnectionPoint } from "./QuickConnect.js";
 import { CatalogBrowser } from "./CatalogBrowser.js";
-import { InteriorAction, ScopeDeletion } from "./ScopeActions.js";
+import { InteriorAction } from "./ScopeActions.js";
+import { RemovalDialog } from "./RemovalDialog.js";
 import { ScopeBreadcrumb, ScopeNavigator } from "./ScopeNavigator.js";
 import { ViewManager } from "./ViewManager.js";
 import type { useBranchCommands } from "./useBranchCommands.js";
@@ -63,7 +64,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
   const [trail, setTrail] = useState<string[]>([]);
   const [viewChoices, setViewChoices] = useState<Record<string, string | null>>({});
   const [selection, setSelection] = useState<Record<string, string>>({});
-  const [deleteTargetId, setDeleteTargetId] = useState<string>();
+  const [deleteChoice, setDeleteChoice] = useState<RemovalTarget>();
   const [edgeSelection, setEdgeSelection] = useState<Record<string, string>>({});
   // Undo or deletion can remove the open scope. Fall back to its nearest surviving ancestor.
   const scopeId = trail.findLast((id) => Object.hasOwn(scopes, id)) ?? rootScopeId;
@@ -80,7 +81,23 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     (status.kind === "error" && status.retryable);
   const components = useMemo(()=>Object.values(document.semantic.components).filter(entry=>entry.scopeId===scopeId),[document.semantic.components,scopeId]);
   const selected = components.find(({ id }) => id === selectedId);
-  const deleteTarget = deleteTargetId ? document.semantic.components[deleteTargetId] : undefined;
+  const deleteTarget = deleteChoice && resolveTraceRef(document, deleteChoice) ? deleteChoice : undefined;
+  const stage = useRef<HTMLElement>(null);
+  const deletable: RemovalTarget | undefined = blocked || engineering || tool || deleteTarget ? undefined
+    : rightPanel === "links" && document.semantic.relationships?.[openedEdge] ? { kind: "relationship", id: openedEdge } : rightPanel === "component" && selected ? { kind: "component", id: selected.id } : undefined;
+  useEffect(() => {
+    if (!deletable) return;
+    // Delete asks first, and only while the canvas has the focus, so typing and other panels are never affected.
+    const key = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (event.key !== "Delete" || event.defaultPrevented || event.repeat || !(target instanceof HTMLElement)) return;
+      if (target !== window.document.body && !stage.current?.contains(target) || target.closest("input, textarea, select, [contenteditable], dialog")) return;
+      event.preventDefault();
+      setDeleteChoice(deletable);
+    };
+    window.document.addEventListener("keydown", key);
+    return () => window.document.removeEventListener("keydown", key);
+  }, [deletable?.kind, deletable?.id]);
   const definition = document.semantic.definitions?.find(({ definition: entry }) =>
     entry.id === selected?.definitionRef.definitionId && entry.version === selected?.definitionRef.version)?.definition;
   const groups=useMemo(()=>Object.values(document.semantic.groups??{}).filter(g=>g.scopeId===scopeId),[document.semantic.groups,scopeId]);
@@ -204,7 +221,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     <button type="button" title="Connect" aria-label="Connect" aria-pressed={!!activeConnection} disabled={blocked||!view||visible.length===0} onClick={()=>{if(activeConnection){setConnection(undefined);return;}if(selected&&visible.some(c=>c.id===selected.id))beginConnection(selected.id);else {setPlacement(undefined);selectEdge("new");}}}><UiIcon name="link" size={17}/></button>
     <button type="button" title="Delete selected component" aria-label="Delete selected component"
       disabled={blocked || rightPanel !== "component" || !visible.some(({ id }) => id === selectedId)}
-      onClick={() => setDeleteTargetId(selectedId)}><UiIcon name="trash" size={16}/></button>
+      onClick={() => setDeleteChoice({ kind: "component", id: selectedId })}><UiIcon name="trash" size={16}/></button>
     <span className={styles.toolDivider} aria-hidden="true"/>
     <button type="button" title="Enter component" aria-label="Enter component" disabled={!selectedInterior} onClick={()=>selectedInterior&&enter(selectedInterior.id)}><UiIcon name="box" size={16}/></button>
     <button type="button" title="Parent scope" aria-label="Parent scope" disabled={!parentScope} onClick={()=>parentScope&&enter(parentScope)}><UiIcon name="arrowUp" size={16}/></button>
@@ -238,12 +255,12 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
             <SearchAndFilters document={document} components={components} filters={filters} setFilters={changeFilters} reveal={revealSearch}/>
             <ScopeNavigator document={document} scopeId={scopeId} selectedId={selected?.id} enter={enter}
               select={component=>{enter(component.scopeId);setRightCollapsed(false);setRightPanel("component");setSelection(previous=>({...previous,[component.scopeId]:component.id}));}}/>
-            {scopeId!==rootScopeId&&<ScopeDeletion key={scopeId} scope={scope} commands={commands} blocked={blocked}/>}
+            {scopeId!==rootScopeId&&<button type="button" className={styles.dangerAction} disabled={blocked} onClick={()=>setDeleteChoice({kind:"scope",id:scopeId})}>Delete this interior…</button>}
           </div>
         </div>
         <div className={styles.railFooter} hidden={leftCollapsed}>{view?.kind==="world"?"Choose a component and place it on the grid.":"Select a catalog definition to inspect its details."}</div>
       </aside>
-      <section className={styles.centerStage} inert={!!engineering||!!tool} aria-label="Architecture canvas">
+      <section ref={stage} className={styles.centerStage} inert={!!engineering||!!tool} aria-label="Architecture canvas">
         <div className={styles.sceneHeader}>
           <ScopeBreadcrumb document={document} scopeId={scopeId} enter={enter}/>
           <div className={styles.sceneTabs} role="group" aria-label="Representation">
@@ -308,7 +325,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
         <div className={styles.railScroll} hidden={rightCollapsed}>
           <div hidden={rightPanel!=="component"}>
             <InteriorBoundary document={document} scopeId={scopeId} select={select}/>
-            {selected ? <ComponentInspector key={selected.id} component={selected} definition={definition} view={view} commands={commands} blocked={blocked} enter={enter} portFocus={portFocus} openArtifact={id=>openEngineering({id})} showConnections={()=>setRightPanel("links")} onDelete={()=>setDeleteTargetId(selected.id)} onCatalogSaved={()=>{setCatalogRevision(n=>n+1);setLeftPanel("catalog");}}/>
+            {selected ? <ComponentInspector key={selected.id} component={selected} definition={definition} view={view} commands={commands} blocked={blocked} enter={enter} portFocus={portFocus} openArtifact={id=>openEngineering({id})} showConnections={()=>setRightPanel("links")} onDelete={()=>setDeleteChoice({kind:"component",id:selected.id})} onCatalogSaved={()=>{setCatalogRevision(n=>n+1);setLeftPanel("catalog");}}/>
               :<div className={styles.inspectorEmpty}><span aria-hidden="true">◈</span><h3>No component selected</h3><p>Select a building on the canvas or a component in Navigator to inspect its properties, ports and layout.</p></div>}
           </div>
           <div hidden={rightPanel!=="links"}>
@@ -323,11 +340,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
         </div>
       </aside>
       <div className={styles.statusBar}><span>{components.length} components · {connections} relationships</span><span>{view?.name??"No active view"} · {mode==="explore"?"Read-only":"Build"}</span><span>Working v{working.workingVersion}</span></div>
-      {deleteTarget && <ComponentDeleteDialog key={deleteTarget.id} component={deleteTarget} document={document}
-        blocked={blocked} close={() => setDeleteTargetId(undefined)} confirm={() => {
-          setDeleteTargetId(undefined);
-          void dispatch({ kind: "component.delete", payload: { id: deleteTarget.id } });
-        }} />}
+      {deleteTarget && <RemovalDialog key={`${deleteTarget.kind}:${deleteTarget.id}`} target={deleteTarget} commands={commands} blocked={blocked} close={() => setDeleteChoice(undefined)} />}
       {tool?.(navigateEngineering)}
       {engineering&&<EngineeringWorkspace key={engineering.id??engineering.owner?.id??"all"} focus={engineering} commands={commands} blocked={blocked} mode={mode} setMode={setMode} scopeId={scopeId} close={()=>{if(mayDiscardDraft())setEngineering(undefined);}} navigate={navigateEngineering}/>}
     </div>
@@ -591,7 +604,7 @@ function StructuralCanvas({ marks, toolbar, view, components, selectedId, select
           </svg>{entry.label}
         </li>)}
       </ul>
-      <details className={styles.canvasHelp}><summary title="Diagram keyboard shortcuts"><UiIcon name="help" size={16}/> Controls</summary><div>Wheel: zoom · Drag background: pan · {connection?"Click another component to connect":build?(layoutReadOnly?"Layout read-only · Right-click: connect":"Drag node: move · Right-click: connect"):"Click: inspect"} · Double-click: enter interior · Esc: cancel</div></details>
+      <details className={styles.canvasHelp}><summary title="Diagram keyboard shortcuts"><UiIcon name="help" size={16}/> Controls</summary><div>Wheel: zoom · Drag background: pan · {connection?"Click another component to connect":build?(layoutReadOnly?"Layout read-only · Right-click: connect":"Drag node: move · Right-click: connect"):"Click: inspect"} · Double-click: enter interior · Delete: delete the selection · Esc: cancel</div></details>
     </section>
   );
 }
@@ -684,40 +697,6 @@ function ComponentInspector({ component, definition, view, commands, blocked, en
 
     </section>
   );
-}
-
-
-function ComponentDeleteDialog({ component, document, blocked, close, confirm }: {
-  component: Component; document: ArchitectureDocument; blocked: boolean; close: () => void; confirm: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  const { blockers, relationships } = previewComponentDelete(document, component.id);
-
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    return () => element?.close();
-  }, []);
-
-  return <dialog ref={dialog} className={styles.componentDeleteDialog} aria-labelledby={titleId}
-    onCancel={(event) => { event.preventDefault(); close(); }}>
-    <h3 id={titleId}>Delete {component.name}?</h3>
-    {blockers.length > 0 ? <>
-      <p>Resolve these references before deleting the component.</p>
-      <ul>{blockers.map((blocker, index) => <li key={index}>{blocker}</li>)}</ul>
-    </> : <>
-      <p>This removes the component, its ports, placements, and group memberships. You can undo this deletion.</p>
-      {relationships.length > 0 && <p>
-        This also removes {relationships.length} incoming or outgoing {relationships.length === 1 ? "connection" : "connections"}.
-      </p>}
-    </>}
-    <div className={styles.editorActions}>
-      <button type="button" onClick={close}>Cancel</button>
-      <button className={styles.dangerAction} type="button" disabled={blocked || blockers.length > 0}
-        onClick={confirm}>Delete component</button>
-    </div>
-  </dialog>;
 }
 
 function PositionEditor({ componentId, view, commands, blocked }: {

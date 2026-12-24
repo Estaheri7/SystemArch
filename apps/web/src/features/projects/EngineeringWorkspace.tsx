@@ -8,10 +8,11 @@ import { EventContractEditor } from "./EventContractEditor.js";
 import { ContractEditor } from "./ContractsEditor.js";
 import { RequirementEditor } from "./RequirementsEditor.js";
 import { RequirementCoverage } from "./RequirementsEditor.js";
-import { artifactInputSchema, artifactStatuses, artifactChildren,artifactReferenceEdges, artifactDeleteRefs, isArchitectureRef, parentArtifact, requirementCoverage, engineeringBlockers, relatedTraces, sameTraceRef, traceKinds, traceRefs, traceRefLabel } from "@systemarch/domain";
+import { artifactInputSchema, artifactStatuses, artifactChildren,artifactReferenceEdges, isArchitectureRef, parentArtifact, requirementCoverage, relatedTraces, sameTraceRef, traceKinds, traceRefs, traceRefLabel } from "@systemarch/domain";
 import type { ArchitectureDocument, Artifact, ArtifactInput, TraceRef, TraceLink } from "@systemarch/domain";
 import { DocumentationEditor,GeneratedDocumentation } from "./DocumentationEditor.js";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { RemovalDialog } from "./RemovalDialog.js";
 import type { useBranchCommands } from "./useBranchCommands.js";
 import styles from "./projects.module.css";
 import { mayDiscardDraft, useUnsavedDraft } from "./unsaved-draft.js";
@@ -51,7 +52,7 @@ export function ReferencePicker({document,value,change,label,allowArtifact=true,
     <legend>{label}</legend>
     <div className={styles.engineeringTwo}>
       <label>Kind<select value={kind} onChange={e=>{setKind(e.target.value as TraceRef["kind"]);setQuery("");change(undefined);}}>
-        {(["scope","component","interface","relationship","group","artifact","decision-option","deployment-capacity","deployment-route","deployment-instance","deployment-resource","deployment-zone","environment","flow-edge","flow-step","data-fk","data-index","data-column","data-mapping","data-relation","data-attribute","data-entity","channel","message","schema-field","operation","criterion"] as const).filter(k=>(allowArtifact||isArchitectureRef({kind:k,id:""} as TraceRef))&&(!allowedKinds||allowedKinds.includes(k))).map(k=><option key={k}>{k}</option>)}
+        {(["scope","component","interface","relationship","group","artifact","decision-option","deployment-capacity","deployment-route","deployment-instance","deployment-resource","deployment-zone","environment","flow-edge","flow-step","data-fk","data-index","data-constraint","data-column","data-mapping","data-relation","data-attribute","data-entity","channel","message","schema-field","operation","criterion"] as const).filter(k=>(allowArtifact||isArchitectureRef({kind:k,id:""} as TraceRef))&&(!allowedKinds||allowedKinds.includes(k))).map(k=><option key={k}>{k}</option>)}
       </select></label>
       <label>Find<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name or ID"/></label>
     </div>
@@ -156,7 +157,6 @@ function ArtifactEditor({initial,saved,commands,blocked,navigate,onSave,onDelete
   const document=commands.working.state,[draft,setDraft]=useState(initial),[tags,setTags]=useState(initial.tags.join(", ")),[error,setError]=useState(""),[deleting,setDeleting]=useState(false);
   const [tab,setTab]=useState<"details"|"traces"|"projection"|"verification">("details");
   useUnsavedDraft(tags!==initial.tags.join(", ")||JSON.stringify(draft)!==JSON.stringify(initial));
-  const blockers=saved?engineeringBlockers(document,artifactDeleteRefs(saved)):[];
   const refs=saved?[artifactRef(saved.id),...artifactChildren(saved).map(c=>c.ref)]:[];
   const linked=new Map<string,TraceRef>();
   const add=(ref:TraceRef)=>{if(!refs.some(r=>sameTraceRef(ref,r)))linked.set(keyOf(ref),ref);};
@@ -212,10 +212,7 @@ function ArtifactEditor({initial,saved,commands,blocked,navigate,onSave,onDelete
         </details>
         <details className={styles.editorDisclosure}><summary>Delete artifact</summary>
           <button type="button" className={styles.dangerAction} disabled={blocked} onClick={()=>setDeleting(!deleting)}>Preview artifact deletion</button>
-          {deleting&&<><p>{blockers.length?"Remove or repair these references before deleting:":"Delete “"+saved.title+"”? This can be undone."}</p>
-            {!!blockers.length&&<ul>{blockers.map((b,i)=><li key={i}>{b}</li>)}</ul>}
-            <button type="button" disabled={blocked||!!blockers.length} onClick={async()=>{if(await commands.dispatch({kind:"artifact.delete",payload:{id:saved.id}}))onDelete();}}>Delete artifact</button>
-            <button type="button" onClick={()=>setDeleting(false)}>Cancel</button></>}
+          {deleting&&<RemovalDialog target={{kind:"artifact",id:saved.id}} commands={commands} blocked={blocked} close={()=>setDeleting(false)} onRemoved={onDelete}/>}
         </details>
       </div>
       <div hidden={tab!=="traces"}><TraceEditor document={document} id={saved.id} commands={commands} blocked={blocked} navigate={navigate}/></div>

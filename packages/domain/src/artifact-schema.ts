@@ -24,6 +24,7 @@ export const traceRefSchema = z.discriminatedUnion("kind",[
   z.strictObject({kind:z.literal("flow-step"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("data-fk"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("data-index"),id:entityIdSchema}),
+  z.strictObject({kind:z.literal("data-constraint"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("data-column"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("data-mapping"),id:entityIdSchema}),
   z.strictObject({kind:z.literal("data-relation"),id:entityIdSchema}),
@@ -83,10 +84,17 @@ const attribute=z.strictObject({id:entityIdSchema,name:artifactTitle,type:artifa
 const dataEntity=z.strictObject({id:entityIdSchema,name:artifactTitle,classification:z.enum(dataClassifications),ownerRef:traceRefSchema.optional(),attributes:z.array(attribute).max(256),primaryKeyIds:z.array(entityIdSchema).max(256)});
 const cardinality=z.strictObject({min:z.union([z.literal(0),z.literal(1)]),max:z.union([z.literal(1),z.literal("many")])});
 const dataRelation=z.strictObject({id:entityIdSchema,name:artifactTitle,fromId:entityIdSchema,toId:entityIdSchema,from:cardinality,to:cardinality});
+/** Values are kept as text so that large numbers and engine expressions are never rounded or evaluated. */
+export const columnDefaultKinds=["text","number","boolean","null","expression"] as const;
+export const constraintKinds=["check","other"] as const;
+export const referentialActions=["no action","restrict","cascade","set null","set default"] as const;
+const columnDefault=z.strictObject({kind:z.enum(columnDefaultKinds),value:artifactText});
 const dataMapping=z.strictObject({id:entityIdSchema,name:artifactTitle,shape:z.enum(dataShapes),dialect:artifactText,entityId:entityIdSchema.optional(),ownerRef:traceRefSchema.optional(),partition:artifactText,consistency:artifactText,
-columns:z.array(z.strictObject({id:entityIdSchema,name:artifactTitle,type:artifactTitle,attributeId:entityIdSchema.optional(),nullable:z.boolean()})).max(256),
+columns:z.array(z.strictObject({id:entityIdSchema,name:artifactTitle,type:artifactTitle,attributeId:entityIdSchema.optional(),nullable:z.boolean(),default:columnDefault.optional()})).max(256),
 indexes:z.array(z.strictObject({id:entityIdSchema,name:artifactTitle,columnIds:z.array(entityIdSchema).min(1).max(256),unique:z.boolean()})).max(100),
-foreignKeys:z.array(z.strictObject({id:entityIdSchema,name:artifactTitle,columnIds:z.array(entityIdSchema).min(1).max(256),targetMappingId:entityIdSchema,targetColumnIds:z.array(entityIdSchema).min(1).max(256)})).max(100)});
+foreignKeys:z.array(z.strictObject({id:entityIdSchema,name:artifactTitle,columnIds:z.array(entityIdSchema).min(1).max(256),targetMappingId:entityIdSchema,targetColumnIds:z.array(entityIdSchema).min(1).max(256),
+onDelete:z.enum(referentialActions).optional(),onUpdate:z.enum(referentialActions).optional()})).max(100),
+constraints:z.array(z.strictObject({id:entityIdSchema,name:artifactTitle,kind:z.enum(constraintKinds),expression:artifactText,columnIds:z.array(entityIdSchema).max(256)})).max(100).optional()});
 export const dataModelFields={...artifactFields,kind:z.literal("data-model"),body:z.strictObject({entities:z.array(dataEntity).max(200),relations:z.array(dataRelation).max(1000),mappings:z.array(dataMapping).max(200)})};
 
 
