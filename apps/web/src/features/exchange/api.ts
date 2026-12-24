@@ -2,11 +2,11 @@ import { blueprintSchema } from "@systemarch/domain";
 import type { Blueprint, BlueprintSelection, InstantiateOptions } from "@systemarch/domain";
 import { writeZip } from "@systemarch/interchange/zip";
 import {
-  archiveMime, blueprintDetailsSchema, branchStateSchema, importPath, importPreviewPath, importPreviewSchema, importResultSchema, interopFileSchema, interopPreviewSchema, omittedSchema,
+  archiveMime, backupPreviewPath, backupPreviewSchema, backupRestorePath, blueprintDetailsSchema, branchStateSchema, importPath, importPreviewPath, importPreviewSchema, importResultSchema, interopFileSchema, interopPreviewSchema, omittedSchema,
   packListSchema, packPath, packPreviewSchema, packSchema, packsPath, projectSchema, visualListSchema, visualsPath,
 } from "@systemarch/local-http";
 import type { BuildPack, InteropExportFormat, InteropImport } from "@systemarch/local-http";
-import { branchPath, request } from "../projects/api.js";
+import { branchPath, projectPath, request } from "../projects/api.js";
 
 const post = (body: object | Blob) => ({ method: "POST" as const, body });
 const archive = (file: Blob) => post(new Blob([file], { type: archiveMime }));
@@ -66,3 +66,8 @@ export function saveBlob(blob: Blob, filename: string) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
+
+export const backupUrl = (projectId: string) => `${projectPath(projectId)}/backup`;
+export const previewBackup = (file: Blob) => request(backupPreviewPath, backupPreviewSchema, undefined, archive(file));
+export const restoreBackup = (file: Blob, fingerprint: string, mode: "original" | "copy", preferences: boolean) =>
+  request(`${backupRestorePath}?${new URLSearchParams({ fingerprint, mode, preferences: String(preferences) }).toString()}`, importResultSchema, undefined, archive(file));

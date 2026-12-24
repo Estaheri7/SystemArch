@@ -33,7 +33,7 @@ export function parseWith<T>(schema: z.ZodType<T>, value: unknown, path: string)
 
 export const entriesSchema = z.array(z.strictObject({
   path: z.string().max(512), sha256: hashSchema, bytes: z.int().nonnegative(),
-})).max(5_000);
+})).max(20_000);
 
 export function listEntries(files: FileMap) {
   return [...files].sort(([a], [b]) => a < b ? -1 : 1).map(([path, bytes]) => ({ path, sha256: sha256(bytes), bytes: bytes.length }));

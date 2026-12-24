@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { installExample, instantiateProject } from "../exchange/api.js";
 import { ImportForm } from "../exchange/ImportForm.js";
+import { RestoreForm } from "../exchange/RestoreForm.js";
 import { createProject, errorMessage, listProjects, projectPage, savePreferences } from "./api.js";
 import styles from "./projects.module.css";
 
@@ -118,6 +119,7 @@ export function ProjectList() {
             <button type="button" disabled={busy} onClick={() => void createExample()}>Create the example project</button>
           </div>
           <details><summary>Import a project</summary><ImportForm /></details>
+          <details><summary>Restore a full backup</summary><RestoreForm /></details>
           {busy && <p role="status">Saving…</p>}
         </>
       )}

@@ -8,3 +8,5 @@ export type { NativeProject, ProjectFile } from "./native.js";
 export { buildPack, checkDefinitions, packInfoSchema, packKinds, packManifestSchema, readPack, silhouettes, visualHash, visualSchema } from "./packs.js";
 export type { Pack, PackContent, PackInfo, PackManifest, Visual } from "./packs.js";
 export * from "./external/index.js";
+export { backupFiles, backupLimits, readBackup } from "./backup.js";
+export type { BackupBranch, BackupContent, BackupRevision, BackupRun } from "./backup.js";

@@ -1,6 +1,6 @@
 # Project files
 
-SystemArch writes one branch state in two layouts. Both hold the model, layouts, pinned definitions and used images. Neither holds revision history, other branches or simulation results.
+SystemArch writes one branch state in two layouts. Both hold the model, layouts, pinned definitions and used images. Neither holds revision history, other branches or simulation results. A [full backup](backups.md) does.
 
 | Layout | Use | `format` in the manifest |
 | --- | --- | --- |
@@ -42,7 +42,7 @@ SystemArch never runs Git. Unpack the folder where you want it and commit it you
 | --- | --- |
 | `formatVersion` | Currently `1`. Other versions are refused without changing the file. |
 | `schemaVersion` | Model version, currently `1`. |
-| `exportKind` | `working` for one branch state. |
+| `exportKind` | `working` for one branch state, `full-backup` for a [full backup](backups.md). |
 | `createdByVersion` | The SystemArch version that wrote the file. |
 | `entries` | Path, SHA-256 and size of every other file. |
 | `requiredFeatures` | Features a reader must support. Any unknown entry stops the import. |

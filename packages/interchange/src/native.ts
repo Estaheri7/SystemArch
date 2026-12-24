@@ -41,7 +41,7 @@ export function referencedAssets(document: ArchitectureDocument, available: Iter
   return [...available].filter((hash) => text.includes(hash)).sort();
 }
 
-function finish(format: z.infer<typeof manifestSchema>["format"], exportKind: "working" | "full-backup", projectId: string, version: string, files: Map<string, Uint8Array>) {
+export function finish(format: z.infer<typeof manifestSchema>["format"], exportKind: "working" | "full-backup", projectId: string, version: string, files: Map<string, Uint8Array>) {
   const manifest = manifestSchema.parse({
     format, formatVersion: 1, projectId, exportKind, schemaVersion: 1, createdByVersion: version, entries: listEntries(files), requiredFeatures: [],
   });
@@ -84,7 +84,7 @@ export function projectDirectoryFiles(input: NativeProject, version: string): Ma
   return finish(directoryFormat, "working", input.project.id, version, files);
 }
 
-function take(files: Map<string, Uint8Array>, path: string) {
+export function take(files: Map<string, Uint8Array>, path: string) {
   const bytes = files.get(path);
   if (!bytes) throw new InterchangeError(`${path} is missing.`);
   files.delete(path);
