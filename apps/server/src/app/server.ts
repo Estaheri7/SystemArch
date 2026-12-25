@@ -10,6 +10,7 @@ import {
 } from "@systemarch/local-http";
 import type { HealthResponse, SessionResponse } from "@systemarch/local-http";
 import Fastify from "fastify";
+import { registerAgents } from "../features/agents/routes.js";
 import { registerProjects } from "../features/projects/routes.js";
 import { LimitsProblem } from "../infra/db/limits.js";
 import { openStorage } from "../infra/db/storage.js";
@@ -84,6 +85,7 @@ export async function createServer({ host, origin, version, webDist, workspaceRo
   });
   if (storage) app.addHook("onClose", async () => { storage.close(); });
   registerProjects(app, storage);
+  registerAgents(app, storage, { host, workspaceRoot });
   app.get(catalogPath, (_request, reply) => {
     if (!storage) return sendError(reply, 503, "storage_unavailable", "Local catalog storage is unavailable.");
     return storage.catalog.list();

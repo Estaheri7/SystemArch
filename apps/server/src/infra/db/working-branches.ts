@@ -5,6 +5,7 @@ import { commandResponseSchema } from "@systemarch/local-http";
 import type { BranchState, CommandResponse } from "@systemarch/local-http";
 import type Database from "better-sqlite3";
 import { assetRepository } from "./assets.js";
+import { changeJournal } from "./change-journal.js";
 import { checkLimits } from "./limits.js";
 import type { Limits } from "./limits.js";
 import { ProjectProblem } from "./project-problem.js";
@@ -40,6 +41,8 @@ export function workingBranches(db: Database.Database, resolve: Parameters<typeo
   const maxHistoryBytes = limits.undoMiB * 1024 * 1024, maxHistoryEntries = limits.undoSteps;
   const maxReceipts = limits.commandReceipts, receiptAge = limits.commandReceiptDays * 24 * 60 * 60 * 1_000;
   const assets=assetRepository(db);
+  const journal = changeJournal(db);
+  const versionOf = db.prepare<[string, string], { working_version: number }>("SELECT working_version FROM branches WHERE project_id = ? AND id = ?");
   const state = db.prepare<[string, string], StateRow>(`
     SELECT working_version, schema_version, semantic_json, presentation_json,
       EXISTS(SELECT 1 FROM undo_entries WHERE branch_id = branches.id AND undone = 0) AS can_undo,
@@ -90,6 +93,13 @@ export function workingBranches(db: Database.Database, resolve: Parameters<typeo
       ) WHERE count > ? OR bytes > ?
     )
   `);
+
+  /** The version alone, without reading the model. */
+  function version(projectId: string, branchId: string): number {
+    const row = versionOf.get(projectId, branchId);
+    if (!row) throw new ProjectProblem(404, "branch_not_found", "This branch could not be found in the project.");
+    return row.working_version;
+  }
 
   function readState(projectId: string, branchId: string): BranchState {
     const row = state.get(projectId, branchId);
@@ -203,6 +213,7 @@ export function workingBranches(db: Database.Database, resolve: Parameters<typeo
     if (write.changes !== 1) {
       throw new ProjectProblem(409, "working_version_conflict", "The branch changed. Load the latest version before trying again.");
     }
+    journal.record(branchId, nextVersion, current.state, candidate.document, now);
 
     const outcome: CommandResponse = { ...readState(projectId, branchId), commandId: command.commandId, notices: [] };
     removeExpired.run(expiresBefore);
@@ -229,6 +240,7 @@ export function workingBranches(db: Database.Database, resolve: Parameters<typeo
     }
     update.run(expectedVersion + 1, candidate.document.schemaVersion, candidate.semantic, candidate.presentation,
       projectId, branchId, expectedVersion);
+    journal.record(branchId, expectedVersion + 1, current.state, candidate.document, Date.now());
     return readState(projectId, branchId);
   }
 
@@ -238,5 +250,5 @@ export function workingBranches(db: Database.Database, resolve: Parameters<typeo
     db.prepare("DELETE FROM undo_entries WHERE branch_id = ?").run(branchId);
   }
 
-  return { readState, scopeDeletionPreview, renderCandidate, replaceState, clearHistory, execute: execute.immediate };
+  return { version, changes: journal.since, readState, scopeDeletionPreview, renderCandidate, replaceState, clearHistory, execute: execute.immediate };
 }

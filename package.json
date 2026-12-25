@@ -12,10 +12,12 @@
   ],
   "scripts": {
     "dev": "concurrently --kill-others-on-fail --names api,web \"npm run dev -w @systemarch/server\" \"npm run dev -w @systemarch/web\"",
-    "build": "npm run build -w @systemarch/domain && npm run build -w @systemarch/catalog && npm run build -w @systemarch/interchange && npm run build -w @systemarch/analysis && npm run build -w @systemarch/simulation && npm run build -w @systemarch/cli && npm run build -w @systemarch/local-http && npm run build -w @systemarch/web && npm run build -w @systemarch/server",
+    "build": "npm run build -w @systemarch/domain && npm run build -w @systemarch/catalog && npm run build -w @systemarch/interchange && npm run build -w @systemarch/analysis && npm run build -w @systemarch/simulation && npm run build -w @systemarch/cli && npm run build -w @systemarch/local-http && npm run build -w @systemarch/mcp && npm run build -w @systemarch/web && npm run build -w @systemarch/server",
     "start": "npm run start -w @systemarch/server",
     "cli": "node packages/cli/dist/main.js",
-    "typecheck": "npm run typecheck --workspaces"
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm run test -w @systemarch/server && npm run test -w @systemarch/mcp && npm run test -w @systemarch/web",
+    "bench": "npm run bench -w @systemarch/mcp"
   },
   "devDependencies": {
     "@types/node": "24.19.5",

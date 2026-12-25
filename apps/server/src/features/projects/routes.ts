@@ -108,6 +108,11 @@ export function registerProjects(app: FastifyInstance, storage: Storage | undefi
       const { pid, bid } = parse(branchParamsSchema, request.params);
       return store().readState(pid, bid);
     });
+    // A small answer for open pages that wait for edits made elsewhere.
+    routes.get(`${one}/branches/:bid/version`, async (request) => {
+      const { pid, bid } = parse(branchParamsSchema, request.params);
+      return { workingVersion: store().working.version(pid, bid) };
+    });
     routes.post(`${one}/branches/:bid/scope-delete-preview`, async (request) => {
       const { pid, bid } = parse(branchParamsSchema, request.params);
       const { id } = parse(scopeDeletePreviewInput, request.body);

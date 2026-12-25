@@ -1,6 +1,7 @@
 import { lstat, mkdir, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import Database from "better-sqlite3";
+import { agentRepository } from "./agents.js";
 import { backupRepository } from "./backup.js";
 import { catalogRepository } from "./catalog.js";
 import { readLimits } from "./limits.js";
@@ -48,7 +49,7 @@ export async function openStorage(workspaceRoot: string, dataDirectory: string |
     const catalog = catalogRepository(db);
     const repository = projectRepository(db, catalog.resolve, limits);
     const packs = packRepository(db, catalog);
-    return { version, directory, created: !existing, repository, catalog, packs, runs: runRepository(db), backups: backupRepository(db, repository, catalog, packs, version), close: () => db.close() };
+    return { version, directory, created: !existing, repository, catalog, packs, runs: runRepository(db), agents: agentRepository(db), backups: backupRepository(db, repository, catalog, packs, version), close: () => db.close() };
   } catch (error) {
     db.close();
     throw error;

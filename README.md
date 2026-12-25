@@ -45,6 +45,18 @@ To set stricter limits, create `limits.json` in the data folder and restart. Lea
 
 The server listens on `127.0.0.1` only. Other programs that run on your computer can reach it, because it has no sign-in.
 
+## Connect a coding agent
+
+An agent on the same computer, such as Claude Code or Codex, can read a design and propose changes. This is off by default. SystemArch itself never calls a model, but your agent may send what it reads to its own provider.
+
+1. In a project, open **Settings → Manage agents** and turn external agents on.
+2. Create a connection. It can only read, unless you choose more. SystemArch shows its token once.
+3. Follow the commands on that page. They save the token in a private file and add SystemArch to your agent.
+
+Changes wait under **Proposals** until you approve exactly what is listed there. You can also let a connection add new items without a review. Revoke a connection at any time.
+
+A connection limits what the agent does through SystemArch. It does not limit the files and programs that the agent can use on your computer.
+
 ## Your data
 
 All projects are in one SQLite database in the data folder. Stop SystemArch before you copy that folder.
