@@ -12,7 +12,7 @@ Change whatever you like. To get everything back, open **History**, choose the r
 | **Analyze** | A few findings that were left in on purpose | Fix the finding about the keyboard requirement |
 | **Simulate** | Nine scenarios, finished runs and checks | Compare the runs with a different number of tries |
 | **History** | Revisions, a merge and three branches | Compare **main** with **idea/team-server** |
-| **Library** | Reusable parts and two blueprints | Look inside **Local-first server** |
+| **Library** | Reusable components, their looks and a blueprint | Look inside **Local-first server** |
 | **Files** | Project files, backups, pictures and other formats | Export the API contract as OpenAPI |
 
 ---

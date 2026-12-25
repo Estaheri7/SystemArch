@@ -7,7 +7,7 @@ import { EmptyState, ToolShell } from "../../components/ToolShell.js";
 import { UiIcon } from "../../components/UiIcon.js";
 import styles from "../projects/projects.module.css";
 import type { useBranchCommands } from "../projects/useBranchCommands.js";
-import { importPack, installExample, previewPack, readPacks } from "./api.js";
+import { importPack, previewPack, readPacks } from "./api.js";
 import { BlueprintCapture } from "./BlueprintCapture.js";
 import { BlueprintInstance } from "./BlueprintInstance.js";
 import { DefinitionPackForm, VisualPackForm } from "./PackForms.js";
@@ -105,8 +105,8 @@ export function LibraryPanel({ project, branch, commands, close }: {
           {pack.kind === "blueprint" && <BlueprintInstance key={selected} pack={pack} project={project} branch={branch} commands={commands} />}
         </section>
       ) : packs.length ? <EmptyState icon="box" title="Select something from your library">You can look inside before adding it to a project.</EmptyState>
-        : <EmptyState icon="layers" title="Start with an example" action={<button type="button" className={styles.primaryAction} disabled={busy} onClick={() => void run(async () => added(await installExample()))}>Add the example blueprint</button>}>
-          A blueprint is a ready-made group of connected components that you can drop into any project.</EmptyState>)}
+        : <EmptyState icon="layers" title="Your library is empty" action={<button type="button" className={styles.primaryAction} onClick={() => setPage("blueprint")}>Make a blueprint</button>}>
+          A blueprint is a group of connected components that you can drop into any project. Make one from this project, or add a pack file.</EmptyState>)}
       {page === "blueprint" && <BlueprintCapture project={project} branch={branch} working={commands.working} added={added} />}
       {page === "definitions" && <DefinitionPackForm added={added} />}
       {page === "visual" && <VisualPackForm added={added} />}

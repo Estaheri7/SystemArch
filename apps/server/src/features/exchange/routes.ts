@@ -46,7 +46,6 @@ export function registerExchange(routes: FastifyInstance, one: string, storage: 
     const query = parse(packImportQuerySchema, request.query);
     return reply.code(201).send(service.importPack(uploaded(request), query.fingerprint, query.fork));
   });
-  routes.post(`${packsPath}/example`, async (_request, reply) => reply.code(201).send(service.installExample()));
   const onePack = `${packsPath}/:namespace/:name/:version`;
   routes.get(`${onePack}/download`, (request, reply) => {
     const { namespace, name, version } = parse(packParamsSchema, request.params);

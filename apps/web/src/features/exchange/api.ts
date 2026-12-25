@@ -13,7 +13,6 @@ const archive = (file: Blob) => post(new Blob([file], { type: archiveMime }));
 
 export const readPacks = (signal?: AbortSignal) => request(packsPath, packListSchema, signal);
 export const readVisuals = (signal?: AbortSignal) => request(visualsPath, visualListSchema, signal);
-export const installExample = () => request(`${packsPath}/example`, packSchema, undefined, { method: "POST" });
 export const createPack = (pack: BuildPack) => request(packsPath, packSchema, undefined, post(pack));
 export const previewPack = (file: Blob) => request(`${packsPath}/preview`, packPreviewSchema, undefined, archive(file));
 export const importPack = (file: Blob, fingerprint: string, fork?: string) =>

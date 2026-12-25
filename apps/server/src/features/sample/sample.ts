@@ -8,7 +8,6 @@ import { sweepParameters } from "@systemarch/simulation";
 import { createHash } from "node:crypto";
 import type { openStorage } from "../../infra/db/storage.js";
 import type { simulationRunner } from "../simulation/runner.js";
-import { exchange } from "../exchange/exchange.js";
 import { backgroundRuns, interiors, outline, teamServer } from "./architecture.js";
 import { id, SampleBuilder } from "./builder.js";
 import { completeEngineering, engineering, runDocuments } from "./engineering.js";
@@ -28,14 +27,13 @@ function installPack({ packs }: Storage, info: PackInfo, content: PackContent) {
 }
 
 /** Write the project step by step, the way a person would, so that its history is real. */
-function writeProject(storage: Storage, version: string) {
+function writeProject(storage: Storage) {
   const { repository, catalog } = storage, { revisions, working } = repository;
   const bytes = readFileSync(new URL("../../../assets/sample-overview.png", import.meta.url)), hash = createHash("sha256").update(bytes).digest("hex");
   const picture: Picture = { hash, mime: "image/png", size: bytes.length, alt: "The outside view of SystemArch in 3D, exported from this project" };
 
   installPack(storage, visualPack, { kind: "visual", visuals, icons: new Map() });
   installPack(storage, definitionPack, { kind: "definition", definitions: definitions(catalog.resolve) });
-  exchange(storage, version).installExample();
 
   const design = SampleBuilder.create(catalog.resolve, "root", name, "The outside view. Open a part to see what is inside.");
   outline(design);
@@ -112,7 +110,7 @@ function startRuns(runner: Runner, { complete, sketched, document }: ReturnType<
 export function openSample(storage: Storage, runner: Runner) {
   const { repository } = storage;
   if (!repository.exists(sampleProjectId)) {
-    const written = repository.transact(() => writeProject(storage, storage.version));
+    const written = repository.transact(() => writeProject(storage));
     // The project is complete without its runs, so a full queue must not stop it from opening.
     try { startRuns(runner, written); } catch (error) { console.error(`The sample project has no finished simulations yet. ${error instanceof Error ? error.message : ""}`); }
   }
