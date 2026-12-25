@@ -3,6 +3,9 @@ import { z } from "zod";
 
 export const projectsPath = "/api/v1/projects";
 export const preferencesPath = "/api/v1/preferences";
+export const samplePath = "/api/v1/sample";
+/** The built-in sample has the same ID on every computer. */
+export const sampleProjectId = "977a20b6-4204-4fe1-ab0b-fdccd6693d50";
 
 const projectName = z.string().trim().min(1).max(256);
 const description = z.string().max(65_536).refine(

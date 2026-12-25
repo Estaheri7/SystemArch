@@ -33,7 +33,7 @@ export function RunsPage(props: SimulationProps & { selected: string | undefined
       {error && <p role="alert">{error}</p>}
       {!runs.length && <EmptyState icon="play" title="No runs yet">Open a scenario that sends many requests, then press Run.</EmptyState>}
       {runs.length > 0 && (
-        <table className={styles.engineeringTable}>
+        <table className={`${styles.engineeringTable} ${styles.runTable}`}>
           <thead><tr><th>Compare</th><th>Run</th><th>Status</th><th>Revision</th><th>Started</th><th></th></tr></thead>
           <tbody>{runs.map((entry) => (
             <tr key={entry.id}>

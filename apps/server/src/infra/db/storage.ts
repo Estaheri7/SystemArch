@@ -48,7 +48,7 @@ export async function openStorage(workspaceRoot: string, dataDirectory: string |
     const catalog = catalogRepository(db);
     const repository = projectRepository(db, catalog.resolve, limits);
     const packs = packRepository(db, catalog);
-    return { version, directory, repository, catalog, packs, runs: runRepository(db), backups: backupRepository(db, repository, catalog, packs, version), close: () => db.close() };
+    return { version, directory, created: !existing, repository, catalog, packs, runs: runRepository(db), backups: backupRepository(db, repository, catalog, packs, version), close: () => db.close() };
   } catch (error) {
     db.close();
     throw error;

@@ -1,10 +1,10 @@
+import { sampleProjectId } from "@systemarch/local-http";
 import type { Preferences, Project } from "@systemarch/local-http";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { installExample, instantiateProject } from "../exchange/api.js";
 import { ImportForm } from "../exchange/ImportForm.js";
 import { RestoreForm } from "../exchange/RestoreForm.js";
-import { createProject, errorMessage, listProjects, projectPage, savePreferences } from "./api.js";
+import { createProject, errorMessage, listProjects, openSampleProject, projectPage, savePreferences } from "./api.js";
 import { skinOf } from "@systemarch/interchange/render";
 import { skinImage } from "../../components/ComponentArt.js";
 import { UiIcon } from "../../components/UiIcon.js";
@@ -47,14 +47,12 @@ export function ProjectList() {
     }
   }
 
-  async function createExample() {
+  async function openSample() {
     if (busy) return;
     setBusy(true);
     setError("");
     try {
-      const { packId, version, name: exampleName } = await installExample();
-      const project = await instantiateProject({ packId, version, name: exampleName, bindings: {}, omitIds: [], values: {} });
-      window.location.assign(projectPage(project.id));
+      window.location.assign(projectPage((await openSampleProject()).id));
     } catch (cause) {
       setError(errorMessage(cause));
       setBusy(false);
@@ -83,18 +81,18 @@ export function ProjectList() {
   if (state.kind === "error") return <div className={styles.offline}><p role="alert">{state.message}</p>
     <button type="button" onClick={() => { setState({ kind: "loading" }); setAttempt((current) => current + 1); }}>Retry</button></div>;
 
-  const archived = state.projects.filter((project) => project.archived).length, first = !state.projects.length, creating = panel === "create" || first && !panel;
+  const archived = state.projects.filter((project) => project.archived).length, empty = !state.projects.length, first = state.projects.every(({ id }) => id === sampleProjectId), creating = panel === "create" || empty && !panel;
   const toggle = (next: "create" | "open") => setPanel(panel === next ? "none" : next);
   return (
     <section aria-labelledby="projects-heading">
       <div className={styles.hero}>
         <div>
           <h1 id="projects-heading">{first ? "Design your first system" : "Your projects"}</h1>
-          <p>{first ? "Build an architecture from ready-made components, in 3D or as a diagram. Everything stays on this computer." : "Everything here stays on this computer."}</p>
+          <p>{!first ? "Everything here stays on this computer." : `${empty ? "" : "Look around in the sample below, or start your own. "}Build an architecture from ready-made components, in 3D or as a diagram. Everything stays on this computer.`}</p>
         </div>
         <div className={styles.actions}>
-          <button type="button" className={styles.primary} aria-expanded={creating} onClick={() => first && !panel ? setPanel("none") : toggle("create")}><UiIcon name="plus" size={16} /> New project</button>
-          <button type="button" disabled={busy} onClick={() => void createExample()}><UiIcon name="box" size={16} /> Try the example</button>
+          <button type="button" className={styles.primary} aria-expanded={creating} onClick={() => empty && !panel ? setPanel("none") : toggle("create")}><UiIcon name="plus" size={16} /> New project</button>
+          <button type="button" disabled={busy} onClick={() => void openSample()}><UiIcon name="box" size={16} /> Open the sample</button>
           <button type="button" aria-expanded={panel === "open"} onClick={() => toggle("open")}><UiIcon name="upload" size={16} /> Open a file</button>
         </div>
       </div>
@@ -113,14 +111,14 @@ export function ProjectList() {
           <div className={styles.card}><h2>Restore a backup</h2><p>Brings back a project with its whole history. Nothing here is replaced.</p><RestoreForm /></div>
         </div>
       )}
-      {!first && !visible.length && <p>All projects are archived.</p>}
+      {!empty && !visible.length && <p>All projects are archived.</p>}
       <ul className={styles.grid}>
         {visible.map((project) => (
           <li key={project.id}>
             <a className={styles.project} href={projectPage(project.id)}>
               <span className={styles.art} aria-hidden="true">{pictures(project.id).map((slug) => <img key={slug} src={skinImage(skinOf({ category: "", definitionId: `systemarch.core/${slug}` }))} alt="" width={78} height={78} />)}</span>
               <span className={styles.copy}><strong>{project.name}</strong><small>{project.description || "No description"}</small></span>
-              {project.archived && <span className={styles.tag}>Archived</span>}
+              {(project.archived || project.id === sampleProjectId) && <span className={styles.tag}>{project.archived ? "Archived" : "Sample"}</span>}
             </a>
           </li>
         ))}
@@ -135,4 +133,4 @@ export function ProjectList() {
 
 const sets = [["web-client", "service", "relational-db"], ["mobile-client", "api-gateway", "cache"], ["queue", "worker", "object-store"], ["python-service", "vector-search", "modeled-agent"], ["cdn", "node-service", "search"], ["identity-provider", "vault", "firewall"]];
 /** Every project keeps its own picture. It only helps to recognize the project and says nothing about its content. */
-const pictures = (id: string) => sets[[...id].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % sets.length]!;
+const pictures = (id: string) => id === sampleProjectId ? ["web-client", "node-service", "sqlite"] : sets[[...id].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % sets.length]!;

@@ -2,11 +2,15 @@ import { UiIcon } from "../../components/UiIcon.js";
 import type { UiIconName } from "../../components/UiIcon.js";
 import type { EngineeringFocus } from "./EngineeringWorkspace.js";
 import { mayDiscardDraft } from "./unsaved-draft.js";
+import { sampleProjectId } from "@systemarch/local-http";
 import type { Project } from "@systemarch/local-http";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { archiveProject, duplicateProject, errorMessage, openProject, projectPage, readProject, updateProject } from "./api.js";
+import { SampleGuide } from "./SampleGuide.js";
+import { SampleTour } from "./SampleTour.js";
 import { StructuralEditor } from "./StructuralEditor.js";
+import { localGet, localSet } from "./VisualManagement.js";
 import { ScopeEditor } from "./ScopeEditor.js";
 import { useBranchCommands } from "./useBranchCommands.js";
 import { AnalysisPanel } from "../analysis/AnalysisPanel.js";
@@ -131,6 +135,11 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
     refresh: () => revision?Promise.resolve(undefined):branchCommands.refresh(),
   };
   const { working } = commands;
+  const sample=project.id===sampleProjectId;
+  const [tips,setTips]=useState(()=>localGet("systemarch.sample-tips",true,(value):value is boolean=>typeof value==="boolean"));
+  const showTips=(shown:boolean)=>{setTips(shown);localSet("systemarch.sample-tips",shown);};
+  const tour=sample?Object.values(working.state.semantic.artifacts??{}).find((artifact)=>artifact.kind==="documentation"&&artifact.tags.includes("start here")):undefined;
+  const [touring,setTouring]=useState(false);
   const ToolPanel = tool && toolPanels[tool];
   return (
     <>
@@ -149,9 +158,13 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
         </nav>
         <div className={styles.headerActions}>
           <span className={styles.saveIndicator} data-status={commands.status.kind} role="status">{commands.status.kind==="saving"?"Saving…":commands.status.kind==="loading"?"Loading…":commands.status.kind==="error"||commands.status.kind==="conflict"?"Review required":"Saved"} <span>v{working.workingVersion}</span></span>
+          {sample&&!tips&&<button className={styles.iconButton} type="button" title="Show sample tips" aria-label="Show sample tips" onClick={()=>showTips(true)}><UiIcon name="info"/></button>}
           <button className={styles.iconButton} type="button" title="Settings" aria-label="Settings" aria-expanded={drawer} aria-controls="project-settings-drawer" onClick={()=>setDrawer(!drawer)}><UiIcon name="gear"/></button>
         </div>
       </header>
+      {sample&&tips&&<SampleGuide page={engineering?"engineering":tool??"architecture"} hide={()=>showTips(false)}
+        openTour={tour?()=>setTouring(true):undefined}/>}
+      {touring&&tour?.kind==="documentation"&&<SampleTour title={tour.title} text={tour.body.markdown} close={()=>setTouring(false)}/>}
       <StructuralEditor commands={commands} mode={mode} setMode={setMode} engineering={engineering} setEngineering={(focus)=>{setTool(undefined);setEngineering(focus);}}
         overlay={overlay} clearOverlay={()=>setOverlay(undefined)}
         tool={ToolPanel&&((navigate)=><ToolPanel project={project} branch={branch} commands={branchCommands} close={()=>openTool(undefined)} navigate={navigate}
