@@ -139,6 +139,81 @@ const migrations = [
     ) STRICT;
     CREATE INDEX simulation_runs_by_project ON simulation_runs(project_id, created_at);
   `,
+  `
+    CREATE TABLE branch_changes (
+      branch_id TEXT NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+      version INTEGER NOT NULL CHECK (version > 0),
+      changes_json TEXT CHECK (changes_json IS NULL OR json_valid(changes_json)),
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (branch_id, version)
+    ) STRICT;
+    CREATE TABLE agent_settings (
+      singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+      enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
+    ) STRICT;
+    INSERT INTO agent_settings VALUES (1, 0);
+    CREATE TABLE agent_grants (
+      id TEXT PRIMARY KEY NOT NULL,
+      label TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE CHECK (length(token_hash) = 64),
+      mode TEXT NOT NULL CHECK (mode IN ('read', 'review', 'auto')),
+      generation INTEGER NOT NULL CHECK (generation > 0),
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      revoked_at INTEGER,
+      last_used_at INTEGER
+    ) STRICT;
+    CREATE TABLE agent_grant_contexts (
+      grant_id TEXT NOT NULL REFERENCES agent_grants(id) ON DELETE CASCADE,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      branch_id TEXT NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+      PRIMARY KEY (grant_id, branch_id)
+    ) STRICT;
+    CREATE TABLE agent_proposals (
+      id TEXT PRIMARY KEY NOT NULL,
+      grant_id TEXT NOT NULL REFERENCES agent_grants(id) ON DELETE CASCADE,
+      generation INTEGER NOT NULL,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      branch_id TEXT NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+      base_version INTEGER NOT NULL CHECK (base_version >= 0),
+      client_request_id TEXT NOT NULL,
+      request_hash TEXT NOT NULL CHECK (length(request_hash) = 64),
+      state TEXT NOT NULL CHECK (state IN ('pending_review', 'eligible_auto', 'approved', 'denied', 'applied')),
+      bytes INTEGER NOT NULL CHECK (bytes >= 0),
+      operations_json TEXT NOT NULL CHECK (json_valid(operations_json)),
+      summary_json TEXT NOT NULL CHECK (json_valid(summary_json)),
+      digest TEXT NOT NULL CHECK (length(digest) = 64),
+      policy TEXT NOT NULL,
+      reason TEXT,
+      decision_note TEXT,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      decided_at INTEGER,
+      idempotency_key TEXT,
+      receipt_json TEXT CHECK (receipt_json IS NULL OR json_valid(receipt_json)),
+      -- The large values come last, so that lists never read them.
+      aliases_json TEXT NOT NULL CHECK (json_valid(aliases_json)),
+      commands_json TEXT NOT NULL CHECK (json_valid(commands_json)),
+      diff_json TEXT NOT NULL CHECK (json_valid(diff_json)),
+      UNIQUE (grant_id, client_request_id),
+      UNIQUE (grant_id, idempotency_key)
+    ) STRICT;
+    CREATE INDEX agent_proposals_by_branch ON agent_proposals(branch_id, created_at);
+    CREATE INDEX agent_proposals_by_age ON agent_proposals(created_at, id, bytes, state, expires_at);
+    CREATE INDEX agent_proposals_by_expiry ON agent_proposals(expires_at, state, grant_id, branch_id, base_version);
+    CREATE TABLE agent_audit (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      at INTEGER NOT NULL,
+      event TEXT NOT NULL,
+      outcome TEXT NOT NULL,
+      grant_id TEXT,
+      grant_label TEXT,
+      project_id TEXT,
+      branch_id TEXT,
+      proposal_id TEXT,
+      detail TEXT NOT NULL
+    ) STRICT;
+  `,
 ];
 
 function checkDatabase(db: Database.Database) {

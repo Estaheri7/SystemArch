@@ -10,8 +10,8 @@ import type { Storage } from "./exchange.js";
 
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 
-/** IDs follow from the branch, its version and the file, so applying gives exactly the previewed IDs. */
-function stableIds(seed: string) {
+/** IDs follow from the seed, so applying gives exactly the previewed IDs. */
+export function stableIds(seed: string) {
   let count = 0;
   return () => {
     const hex = digest(`${seed}:${count++}`);

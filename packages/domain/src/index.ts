@@ -77,3 +77,5 @@ export { compareValues, isQuantity } from "./quantities.js";
 export type { Quantity } from "./quantities.js";
 export { profileKinds, scenarioIssue, scenarioLimits, scenarioSchema, stepOutcomes } from "./scenario-schema.js";
 export type { BehaviorScenario, CallPolicy, Duration, Fault, LoadScenario, Profile, Scenario, ScenarioInput, ServiceTime } from "./scenario-schema.js";
+export { artifactPartLists, artifactParts, partKindOf } from "./artifact-parts.js";
+export type { ArtifactPart } from "./artifact-parts.js";

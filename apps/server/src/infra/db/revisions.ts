@@ -188,6 +188,7 @@ export function revisionRepository(db: Database.Database, working: ReturnType<ty
     pin, isDirty, requireRevision, capture, replaceWithRecovery, decode, content,
     rows: (projectId: string) => all.all(projectId),
     list: (projectId: string) => all.all(projectId).map(decode),
+    head: (projectId: string, branchId: string) => requireBranch(projectId, branchId).head_revision_id,
     read: (projectId: string, revisionId: string) => {
       const row = requireRevision(projectId, revisionId);
       return { revision: decode(row), state: document(row) };
