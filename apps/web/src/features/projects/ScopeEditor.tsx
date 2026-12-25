@@ -68,10 +68,10 @@ export function ScopeEditor({ commands, readOnly=false }: { commands: ReturnType
 
   return (
     <section className={styles.surface} aria-labelledby="root-editor-heading">
-      <h2 id="root-editor-heading">Root scope</h2>
+      <h2 id="root-editor-heading">Top level</h2>
       <form className={styles.scopeForm} onSubmit={apply}>
         <label>
-          Scope name
+          Name
           <input required maxLength={256} value={draft.name} disabled={readOnly || busy || retryable}
             onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
         </label>
@@ -84,8 +84,8 @@ export function ScopeEditor({ commands, readOnly=false }: { commands: ReturnType
         </label>
         {descriptionTooLarge && <p id="scope-description-error">Limit the description to 64 KiB of UTF-8.</p>}
         <div className={styles.editorActions}>
-          <button type="submit" disabled={blocked || !dirty || !draft.name.trim() || descriptionTooLarge}>Apply scope edit</button>
-          <button type="button" disabled={blocked || !dirty} onClick={() => setDraft(undefined)}>Discard draft</button>
+          <button type="submit" disabled={blocked || !dirty || !draft.name.trim() || descriptionTooLarge}>Save</button>
+          <button type="button" disabled={blocked || !dirty} onClick={() => setDraft(undefined)}>Discard</button>
           <button type="button" disabled={blocked || dirty || !working.history.canUndo} onClick={() => { void history("undo"); }}>Undo</button>
           <button type="button" disabled={blocked || dirty || !working.history.canRedo} onClick={() => { void history("redo"); }}>Redo</button>
         </div>
@@ -99,7 +99,7 @@ export function ScopeEditor({ commands, readOnly=false }: { commands: ReturnType
       )}
       {(conflicted || retryable) && (
         <div className={styles.editorActions}>
-          {retryable && <button type="button" disabled={readOnly} onClick={() => { void retryEdit(); }}>Retry same command</button>}
+          {retryable && <button type="button" disabled={readOnly} onClick={() => { void retryEdit(); }}>Try again</button>}
           {dirty && <button type="button" onClick={() => { void loadLatest(true); }}>Load latest and keep draft</button>}
           <button type="button" onClick={() => { void loadLatest(false); }}>
             {dirty ? "Load latest and discard draft" : "Load latest"}

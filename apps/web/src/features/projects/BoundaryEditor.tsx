@@ -1,3 +1,4 @@
+import { uniqueNames } from "./names.js";
 import { childScopeOf,isComposite,mappingImpact,mappingNotices,resolveEndpointPath } from "@systemarch/domain";
 import type { ArchitectureDocument, Port } from "@systemarch/domain";
 import { useState } from "react";
@@ -16,19 +17,20 @@ export function PublicPortMapping({port,commands,blocked}:{port:Port;commands:Co
   if(!eligible)return null;
   const saved=port.mapping?.interfaceId??"";
   const candidates=Object.values(document.semantic.interfaces??{}).filter(p=>scope&&document.semantic.components[p.ownerComponentId]?.scopeId===scope.id);
+  const names=uniqueNames(candidates.map(p=>({id:p.id,name:portLabel(document,p)+" · "+p.direction})));
   const impact=mappingImpact(document,port.id);
   const currentPreview=preview===commands.working.workingVersion;
   const path=resolveEndpointPath(document,{componentId:port.ownerComponentId,interfaceId:port.id});
-  return <section aria-label="Public boundary mapping">
-    <h4>Public boundary mapping</h4>
-    <p>{path.status==="resolved"?"Resolved: "+path.path.map(p=>document.semantic.components[p.componentId]?.name).join(" → "):path.reason}</p>
+  return <section aria-label="Link to the inside">
+    <h4>Link to the inside</h4>
+    <p>{path.status==="resolved"?"Leads to: "+path.path.map(p=>document.semantic.components[p.componentId]?.name).join(" → "):path.reason}</p>
     {mappingNotices(document.semantic,port).map(notice=><p key={notice} role="status">{notice}</p>)}
-    {!scope?<p>Create an interior before mapping this port.</p>:<>
+    {!scope?<p>This component has no interior yet. Create one to link this port to something inside.</p>:<>
       <label>Internal port <select disabled={blocked} value={target} onChange={e=>{setTarget(e.target.value);setPreview(undefined);}}>
-        <option value="">Unmapped</option>{candidates.map(p=><option key={p.id} value={p.id}>{portLabel(document,p)} · {p.direction} · {p.id.slice(0,8)}</option>)}
+        <option value="">Not linked</option>{candidates.map(p=><option key={p.id} value={p.id}>{names.get(p.id)}</option>)}
       </select></label>
-      <button type="button" disabled={blocked||target===saved} onClick={()=>setPreview(commands.working.workingVersion)}>Preview mapping change</button>
-      {preview!==undefined&&!currentPreview&&<p role="status">Saved branch changed; refresh the preview.</p>}
+      <button type="button" disabled={blocked||target===saved} onClick={()=>setPreview(commands.working.workingVersion)}>Check this change</button>
+      {preview!==undefined&&!currentPreview&&<p role="status">The project changed. Check again.</p>}
       {currentPreview&&<section aria-label="Mapping dependency preview">
         <p>{target?"Replace or assign this public mapping.":"Unmap this public interface. The public port and existing links will remain; affected paths become unresolved."}</p>
         <p>{impact.parents.length} upstream public mappings and {impact.relationships.length} relationships may be affected.</p>
@@ -47,12 +49,12 @@ export function InteriorBoundary({document,scopeId,select}:{document:Architectur
   if(!owner)return null;
   const ports=Object.values(document.semantic.interfaces??{}).filter(p=>p.ownerComponentId===owner);
   return <section className={styles.boundaryPanel} aria-label="Interior public boundary">
-    <h3>Public boundary · {document.semantic.components[owner]?.name}</h3>
-    {!ports.length&&<p>No public ports declared on the owning composite.</p>}
+    <h3>Inputs and outputs of {document.semantic.components[owner]?.name}</h3>
+    {!ports.length&&<p>This component has no public ports yet.</p>}
     {ports.map(p=>{
       const target=p.mapping&&document.semantic.interfaces?.[p.mapping.interfaceId];
-      return <div key={p.id}><strong>{p.name} · {p.direction}</strong> <code>{p.id.slice(0,8)}</code>
-        {target?<button type="button" onClick={()=>select(target.ownerComponentId)}>Mapped to {portLabel(document,target)}</button>:<span role="status"> Unmapped</span>}
+      return <div key={p.id}><strong title={p.id}>{p.name} <small>{p.direction}</small></strong>
+        {target?<button type="button" onClick={()=>select(target.ownerComponentId)}>Connected to {portLabel(document,target)}</button>:<span role="status"> Not connected inside</span>}
       </div>;
     })}
   </section>;

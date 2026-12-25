@@ -17,7 +17,7 @@ export function DataModelEditor({draft,change,disabled,document}:{draft:Model;ch
  const selector=(label:string,value:string|undefined,items:{id:string;name:string}[],set:(id:string)=>void)=><label>{label}<select value={value??""} onChange={e=>set(e.target.value)}><option value="">None</option>{options(items)}</select></label>;
  const multi=(label:string,value:string[],items:{id:string;name:string}[],set:(ids:string[])=>void)=><label>{label}<select multiple value={value} onChange={e=>set(Array.from(e.target.selectedOptions,o=>o.value))}>{options(items)}</select></label>;
  return <fieldset className={styles.engineeringFields} disabled={disabled}>
- <h3>Conceptual and logical entities</h3>
+ <h3>Entities</h3>
  {b.entities.map(e=>{const blockers=refBlock([{kind:"data-entity",id:e.id},...e.attributes.map(a=>({kind:"data-attribute" as const,id:a.id}))]);const internal=[...b.relations.filter(r=>r.fromId===e.id||r.toId===e.id).map(r=>r.name),...b.mappings.filter(m=>m.entityId===e.id).map(m=>m.name)];return <details key={e.id} open className={styles.engineeringSection}><summary>{e.name} · {e.attributes.length} attributes</summary>
  <label>Name<input value={e.name} onChange={x=>ent(e.id,{name:x.target.value})}/></label>
  <label>Classification<select value={e.classification} onChange={x=>ent(e.id,{classification:x.target.value as Entity["classification"]})}>{dataClassifications.map(k=><option key={k}>{k}</option>)}</select></label>
@@ -28,14 +28,14 @@ export function DataModelEditor({draft,change,disabled,document}:{draft:Model;ch
  <label><input type="checkbox" checked={e.primaryKeyIds.includes(a.id)} onChange={x=>ent(e.id,{primaryKeyIds:x.target.checked?[...e.primaryKeyIds,a.id]:e.primaryKeyIds.filter(id=>id!==a.id)})}/> Primary key</label>
  <label>Description<input value={a.description} onChange={x=>edit({description:x.target.value})}/></label><button type="button" disabled={used} onClick={()=>ent(e.id,{attributes:e.attributes.filter(x=>x.id!==a.id)})}>Remove attribute</button></fieldset>;})}
  <button type="button" onClick={()=>ent(e.id,{attributes:[...e.attributes,{id:uid(),name:"attribute",type:"string",nullable:false,classification:"internal",description:""}]})}>+ Attribute</button>
- <p>{[...internal,...blockers].length? "Deletion references: "+[...internal,...blockers].join("; "):"No deletion references."}</p><button type="button" disabled={!!(internal.length+blockers.length)} onClick={()=>update({entities:b.entities.filter(x=>x.id!==e.id)})}>Remove entity</button></details>;})}
+ <p>{[...internal,...blockers].length? "Still used by: "+[...internal,...blockers].join("; "):""}</p><button type="button" disabled={!!(internal.length+blockers.length)} onClick={()=>update({entities:b.entities.filter(x=>x.id!==e.id)})}>Remove entity</button></details>;})}
  <button type="button" onClick={()=>update({entities:[...b.entities,{id:uid(),name:"Entity",classification:"internal",attributes:[],primaryKeyIds:[]}]})}>+ Entity</button>
- <h3>Cardinalities</h3>
+ <h3>Relations</h3>
  {b.relations.map(r=>{const edit=(d:Partial<typeof r>)=>update({relations:b.relations.map(x=>x.id===r.id?{...x,...d}:x)});return <fieldset className={styles.engineeringPicker} key={r.id}><label>Name<input value={r.name} onChange={x=>edit({name:x.target.value})}/></label>{selector("From",r.fromId,b.entities,fromId=>edit({fromId}))}{selector("To",r.toId,b.entities,toId=>edit({toId}))}
  {(["from","to"] as const).map(k=><div key={k} className={styles.engineeringTwo}><label>{k} min<select value={r[k].min} onChange={x=>edit({[k]:{...r[k],min:Number(x.target.value) as 0|1}})}><option>0</option><option>1</option></select></label><label>{k} max<select value={r[k].max} onChange={x=>edit({[k]:{...r[k],max:x.target.value==="many"?"many":1}})}><option>1</option><option>many</option></select></label></div>)}
  <button type="button" disabled={!!refBlock([{kind:"data-relation",id:r.id}]).length} onClick={()=>update({relations:b.relations.filter(x=>x.id!==r.id)})}>Remove relation</button></fieldset>;})}
  <button type="button" disabled={!b.entities.length} onClick={()=>update({relations:[...b.relations,{id:uid(),name:"Relation",fromId:b.entities[0]!.id,toId:(b.entities[1]??b.entities[0])!.id,from:{min:1,max:1},to:{min:0,max:"many"}}]})}>+ Relationship</button>
- <h3>Physical mappings</h3>
+ <h3>Tables and storage</h3>
  {b.mappings.map(m=>{const e=b.entities.find(e=>e.id===m.entityId);const referenced=b.mappings.some(x=>x.foreignKeys.some(f=>f.targetMappingId===m.id));const blockers=refBlock([{kind:"data-mapping",id:m.id},...m.columns.map(c=>({kind:"data-column" as const,id:c.id})),...m.indexes.map(i=>({kind:"data-index" as const,id:i.id})),...m.foreignKeys.map(f=>({kind:"data-fk" as const,id:f.id})),...(m.constraints??[]).map(c=>({kind:"data-constraint" as const,id:c.id}))]);return <details key={m.id} open className={styles.engineeringSection}><summary>{m.name} · {m.shape}</summary>
  <label>Table / collection / resource name<input value={m.name} onChange={x=>mapping(m.id,{name:x.target.value})}/></label><label>Shape<select value={m.shape} onChange={x=>mapping(m.id,{shape:x.target.value as Mapping["shape"]})}>{dataShapes.map(s=><option key={s}>{s}</option>)}</select></label>
  {(["dialect","partition","consistency"] as const).map(k=><label key={k}>{k}<input value={m[k]} onChange={x=>mapping(m.id,{[k]:x.target.value})}/></label>)}

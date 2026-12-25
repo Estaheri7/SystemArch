@@ -3,7 +3,7 @@ import { assetMetaSchema,validateDocument } from "@systemarch/domain";
 import type { BranchCommand } from "@systemarch/domain";
 import {
   branchListSchema, branchStateSchema, commandResponseSchema, preferencesPath, preferencesSchema, projectListSchema,
-  projectSchema, projectsPath, revisionStateSchema, sessionHeader, sessionPath, sessionResponse,
+  projectSchema, projectsPath, revisionStateSchema, samplePath, sessionHeader, sessionPath, sessionResponse,
 } from "@systemarch/local-http";
 import type { Preferences } from "@systemarch/local-http";
 
@@ -69,6 +69,9 @@ export function listProjects(signal: AbortSignal) {
     request(preferencesPath, preferencesSchema, signal),
   ]);
 }
+
+/** Creates the sample when this computer does not have it yet. */
+export const openSampleProject = () => request(samplePath, projectSchema, undefined, { method: "POST" });
 
 export async function openProject(id: string, signal: AbortSignal, requested: { branchId?: string; revisionId?: string } = {}) {
   const path = projectPath(id);

@@ -24,7 +24,7 @@ export function LoadEditor({ draft, change, flow, ready, project, branch, comman
   const { arrivals } = draft;
   return (
     <>
-      <h3>Workload</h3>
+      <h3>Requests</h3>
       <div className={styles.engineeringTwo}>
         <label>Arrivals<select value={arrivals.kind} onChange={(event) => change({ ...draft, arrivals: event.target.value === "times" ? { kind: "times", times: [ms(0)] }
           : event.target.value === "poisson" ? { kind: "poisson", start: ms(0), meanInterval: ms(1), count: 100 } : { kind: "interval", start: ms(0), interval: ms(1), count: 3 } })}>
@@ -33,10 +33,12 @@ export function LoadEditor({ draft, change, flow, ready, project, branch, comman
         {arrivals.kind !== "times" && <DurationField label="First arrival" value={arrivals.start} change={(start) => change({ ...draft, arrivals: { ...arrivals, start } })} />}
         {arrivals.kind === "interval" && <DurationField label="Time between arrivals" value={arrivals.interval} change={(interval) => change({ ...draft, arrivals: { ...arrivals, interval } })} />}
         {arrivals.kind === "poisson" && <DurationField label="Mean time between arrivals" value={arrivals.meanInterval} change={(meanInterval) => change({ ...draft, arrivals: { ...arrivals, meanInterval } })} />}
-        {arrivals.kind !== "times" && <NumberField label="Requests" value={arrivals.count} min={1} max={100_000} change={(count) => change({ ...draft, arrivals: { ...arrivals, count } })} />}
+        {arrivals.kind !== "times" && <NumberField label="How many" value={arrivals.count} min={1} max={100_000} change={(count) => change({ ...draft, arrivals: { ...arrivals, count } })} />}
         {arrivals.kind === "times" && <TimesField key="times" times={arrivals.times} change={(times) => change({ ...draft, arrivals: { kind: "times", times } })} />}
         <DurationField label="Run duration" value={draft.duration} change={(duration) => change({ ...draft, duration })} />
-        <NumberField label="Seed" value={draft.seed} max={0xffff_ffff} change={(seed) => change({ ...draft, seed })} />
+      </div>
+      <details className={styles.moreFilters}><summary>More options</summary><div className={styles.engineeringTwo}>
+        <NumberField label="Seed (same seed, same result)" value={draft.seed} max={0xffff_ffff} change={(seed) => change({ ...draft, seed })} />
         <NumberField label="Different keys (for caches)" value={draft.keys} min={1} max={1_000_000} change={(keys) => change({ ...draft, keys })} />
         <label>Environment<select value={draft.environmentId ?? ""} onChange={(event) => change(withOptional(draft, "environmentId", event.target.value || undefined))}>
           <option value="">None: one replica each</option>{environments.map(({ id, name: label }) => <option key={id} value={id}>{label}</option>)}
@@ -44,7 +46,7 @@ export function LoadEditor({ draft, change, flow, ready, project, branch, comman
         <LoopFields flow={flow} loops={draft.loops} change={(loops) => change({ ...draft, loops })} />
         <NumberField label="Most events" value={draft.limits.events} min={1} max={1_000_000} change={(events) => change({ ...draft, limits: { ...draft.limits, events } })} />
         <NumberField label="Trace events kept" value={draft.limits.trace} max={100_000} change={(trace) => change({ ...draft, limits: { ...draft.limits, trace } })} />
-      </div>
+      </div></details>
       <h3>Components</h3>
       {!reached.length && <p>No step in this flow calls a component yet.</p>}
       {[...reached, ...unused].map((id) => (
@@ -58,7 +60,7 @@ export function LoadEditor({ draft, change, flow, ready, project, branch, comman
           }} />
         </div>
       ))}
-      <h3>Calls</h3>
+      <details className={styles.moreFilters} open={Object.keys(draft.calls).length > 0}><summary>Delays, timeouts and retries</summary>
       {flow.body.steps.filter(({ kind }) => kind === "action" || kind === "send").map((step) => (
         <CallFields key={step.id} name={step.name} policy={draft.calls[step.id]} change={(policy) => {
           const calls = { ...draft.calls };
@@ -67,17 +69,18 @@ export function LoadEditor({ draft, change, flow, ready, project, branch, comman
           change({ ...draft, calls });
         }} />
       ))}
-      <h3>Faults</h3>
+      </details>
+      <details className={styles.moreFilters} open={draft.faults.length > 0}><summary>Faults: what if a component breaks?</summary>
       {draft.faults.map((fault) => (
         <FaultFields key={fault.id} fault={fault} name={name} components={reached} change={(next) => change({ ...draft, faults: next ? draft.faults.map((entry) => entry.id === fault.id ? next : entry) : draft.faults.filter(({ id }) => id !== fault.id) })} />
       ))}
-      <button type="button" disabled={!reached.length || draft.faults.length >= 100} onClick={() => change({ ...draft, faults: [...draft.faults, { id: crypto.randomUUID(), componentId: reached[0]!, start: ms(0), effect: { kind: "disable", inflight: "finish" } }] })}>Add fault</button>
+      <button type="button" disabled={!reached.length || draft.faults.length >= 100} onClick={() => change({ ...draft, faults: [...draft.faults, { id: crypto.randomUUID(), componentId: reached[0]!, start: ms(0), effect: { kind: "disable", inflight: "finish" } }] })}>Add fault</button></details>
       <h3>Before running</h3>
-      <p role="status">{plan ? "Ready to run." : "Blocked. Fix the problems below."}</p>
+      <p role="status">{plan ? "Ready to run." : "A few things are missing."}</p>
       {diagnostics.length > 0 && <ul>{diagnostics.map(({ severity, message, ref }, index) => (
         <li key={index}><strong>{severity === "error" ? "Problem" : "Note"}</strong>: {message} {ref && <button type="button" onClick={() => navigate(ref)}>Open</button>}</li>
       ))}</ul>}
-      {plan && <details><summary>Inputs in microseconds</summary><pre>{JSON.stringify(plan, null, 2)}</pre></details>}
+      {plan && <details><summary>Exact inputs (microseconds)</summary><pre>{JSON.stringify(plan, null, 2)}</pre></details>}
       <RunControls {...{ draft, project, branch, working, reload, openRun }} document={document} enabled={ready && !!plan} />
     </>
   );

@@ -1,5 +1,6 @@
 import type { Branch, MergePreview, MergeRequest, Revision } from "@systemarch/local-http";
 import { useState } from "react";
+import { EmptyState } from "../../components/ToolShell.js";
 import { errorMessage } from "../projects/api.js";
 import styles from "../projects/projects.module.css";
 import { applyMerge, previewMerge } from "./api.js";
@@ -54,7 +55,7 @@ export function MergeForm({ projectId, target, branches, revisions, merged }: {
       await merged();
       setPlan(undefined);
       setResolutions({});
-      setMessage({ error: false, text: `Merged into ${target.name}. The source branch is unchanged.` });
+      setMessage({ error: false, text: `Merged into ${target.name}. The other branch is unchanged.` });
     } catch (error) {
       setMessage({ error: true, text: errorMessage(error) });
     } finally {
@@ -62,11 +63,12 @@ export function MergeForm({ projectId, target, branches, revisions, merged }: {
     }
   }
 
+  if (branches.length < 2) return <EmptyState icon="branch" title="Nothing to merge yet">There is only one branch. Open Revisions, select one, and start a new branch from it to try an idea. Bring it back here when you like it.</EmptyState>;
+
   return (
-    <div className={styles.engineeringDetail}>
-      <h2>Merge into {target.name}</h2>
-      <p>Both branches need a saved revision that matches their current state.</p>
-      <label>Source branch
+    <div className={`${styles.toolCard} ${styles.mergeCard}`}>
+      <p>The changes go into <strong>{target.name}</strong>. Save a revision on both branches first.</p>
+      <label>Bring in the changes from
         <select value={sourceId} disabled={busy} onChange={(event) => {
           setSourceId(event.target.value);
           setPlan(undefined);
@@ -78,10 +80,10 @@ export function MergeForm({ projectId, target, branches, revisions, merged }: {
             <option key={id} value={id}>{name}{dirty ? " · needs a revision" : ""}</option>)}
         </select>
       </label>
-      <button type="button" disabled={!sourceId || busy} onClick={() => void review(resolutions)}>Preview merge</button>
+      <button type="button" disabled={!sourceId || busy} onClick={() => void review(resolutions)}>See what would change</button>
       {message && <p role={message.error ? "alert" : "status"}>{message.text}</p>}
       {plan && !plan.baseRevisionId && (
-        <label>Several common revisions exist. Choose the one to compare from
+        <label>These branches share several revisions. Choose the one to compare from
           <select value="" disabled={busy} onChange={(event) => {
             setBase(event.target.value);
             void review({}, event.target.value);
@@ -93,8 +95,8 @@ export function MergeForm({ projectId, target, branches, revisions, merged }: {
       )}
       {plan?.baseRevisionId && (
         <>
-          <p>Compared from “{revisionName(plan.baseRevisionId)}”. {plan.combined.length} changes combine without a conflict;{" "}
-            {plan.conflicts.filter(({ resolved }) => !resolved).length} of {plan.conflicts.length} conflicts need a choice.</p>
+          <p>Compared from “{revisionName(plan.baseRevisionId)}”. {plan.combined.length} {plan.combined.length === 1 ? "change fits" : "changes fit"} together.{" "}
+            {plan.conflicts.length ? `${plan.conflicts.filter(({ resolved }) => !resolved).length} of ${plan.conflicts.length} conflicts need your choice.` : "There are no conflicts."}</p>
           {plan.conflicts.map((conflict) => (
             <ConflictEditor key={conflict.pointer} conflict={conflict} target={target.name} source={source?.name ?? "source"} busy={busy}
               choice={resolutions[conflict.pointer]?.choice}
@@ -102,18 +104,18 @@ export function MergeForm({ projectId, target, branches, revisions, merged }: {
           ))}
           {!!plan.issues.length && (
             <section className={styles.engineeringSection}>
-              <h3>Reference problems</h3>
+              <h3>Something does not fit</h3>
               <p>The combined model is not valid yet. Change a choice above, or edit a branch and save a new revision.</p>
               <ul>{plan.issues.slice(0, 100).map((issue, index) => <li key={index}><code>{issue.path}</code> {issue.message}</li>)}</ul>
             </section>
           )}
           <details>
-            <summary>Changes combined without a conflict</summary>
+            <summary>Show the changes that fit together</summary>
             <ul>{plan.combined.slice(0, 500).map(({ pointer, label: name, side }) =>
               <li key={pointer}>{name} · from {side === "ours" ? target.name : source?.name}</li>)}</ul>
             {plan.combined.length > 500 && <p>Showing 500 of {plan.combined.length}.</p>}
           </details>
-          <label>Merge revision name<input value={label} maxLength={256} placeholder={`Merge ${source?.name ?? ""}`} onChange={(event) => setLabel(event.target.value)} /></label>
+          <label>Name (optional)<input value={label} maxLength={256} placeholder={`Merge ${source?.name ?? ""}`} onChange={(event) => setLabel(event.target.value)} /></label>
           <button type="button" className={styles.primaryAction} disabled={!plan.ready || busy} onClick={() => void apply()}>Merge into {target.name}</button>
         </>
       )}
@@ -140,7 +142,7 @@ function ConflictEditor({ conflict, target, source, choice, busy, resolve }: {
         <button type="button" disabled={busy} aria-pressed={choice === "theirs"} onClick={() => resolve({ choice: "theirs" })}>Use {source}</button>
       </div>
       <details>
-        <summary>Common value and manual edit</summary>
+        <summary>See the original value, or write your own</summary>
         <pre>{show(conflict.base)}</pre>
         <label>Manual value (JSON)<textarea rows={6} value={draft} onChange={(event) => setDraft(event.target.value)} /></label>
         <button type="button" disabled={busy} aria-pressed={choice === "value"} onClick={() => {

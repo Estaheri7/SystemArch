@@ -16,7 +16,7 @@ export function LoopFields({ flow, loops, change }: { flow: Flow; loops: Record<
     : <NumberField key={step.id} label={`Repeats of ${step.name}`} value={loops[step.id]!} max={10_000} change={(count) => change({ ...loops, [step.id]: count })} />);
 }
 
-export function BehaviorEditor({ draft, change, flow, commands: { working }, semanticHash, navigate, showOverlay }: SimulationProps & { draft: Behavior; change: (next: Behavior) => void; flow: Flow }) {
+export function BehaviorEditor({ draft, change, flow, commands: { working }, navigate, showOverlay }: SimulationProps & { draft: Behavior; change: (next: Behavior) => void; flow: Flow }) {
   const document = working.state, { steps, edges } = flow.body;
   const result = useMemo(() => interpretFlow(document, { ...draft, version: 1 }), [document, draft]);
   const [position, setPosition] = useState<number>();
@@ -60,10 +60,9 @@ export function BehaviorEditor({ draft, change, flow, commands: { working }, sem
         ))}
         <NumberField label="Stop after this many steps" value={draft.maxSteps} min={1} max={10_000} change={(maxSteps) => change({ ...draft, maxSteps })} />
       </div>
-      <h3>Trace</h3>
+      <h3>What happens</h3>
       <p role="status">
         {result.status === "completed" ? `The flow ends with ${result.outcome}.` : result.status === "truncated" ? "Stopped at the step limit. The flow did not end." : "Incomplete: the scenario or flow leaves something open."}
-        {" "}Model {semanticHash.slice(0, 12)}.
       </p>
       {result.gaps.length > 0 && <ul>{result.gaps.map(({ stepId, message }) => <li key={stepId + message}>{message}</li>)}</ul>}
       <div className={styles.editorActions}>

@@ -4,6 +4,7 @@ import { relationshipKinds, relationshipNotices, relationshipPropertiesSchema, r
 import type { ArchitectureDocument, Component, Endpoint, Relationship } from "@systemarch/domain";
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { uniqueNames } from "./names.js";
 import type { useBranchCommands } from "./useBranchCommands.js";
 import styles from "./projects.module.css";
 
@@ -23,15 +24,16 @@ export function RelationshipEditor({ scopeId, commands, components, selectedId, 
   const selected = edges.find(({ id }) => id === openedEdge);
   return (
     <section aria-labelledby="relationship-editor-heading">
-      <h3 id="relationship-editor-heading">Relationships</h3>
+      <h3 id="relationship-editor-heading">Connections</h3>
+      {!edges.length && <p className={styles.worldHint}>No connections yet. Right-click a component, then click the one to connect to.</p>}
       <button type="button" disabled={blocked || !components.length} onClick={() => setOpenedEdge("new")}>
-        Add relationship
+        Add connection
       </button>
-      {edges.length > 0 && <ul>
+      {edges.length > 0 && <ul className={styles.connectionList}>
         {edges.map((edge) => <li key={edge.id}>
           <button type="button" aria-pressed={openedEdge === edge.id} onClick={() => setOpenedEdge(edge.id)}>
-            {state.semantic.components[edge.source.componentId]?.name} → {state.semantic.components[edge.target.componentId]?.name}
-            {" · "}{relationshipName(state, edge)}{edge.label && ` · ${edge.label}`}
+            <strong>{state.semantic.components[edge.source.componentId]?.name} → {state.semantic.components[edge.target.componentId]?.name}</strong>
+            <small>{relationshipName(state, edge)}{edge.label && ` · ${edge.label}`}</small>
           </button>
         </li>)}
       </ul>}
@@ -47,24 +49,25 @@ function EndpointFields({ label, endpoint, change, context, components }: {
   label: string; endpoint: Endpoint; change: (value: Endpoint) => void; context: ArchitectureDocument; components: Component[];
 }) {
   const ports = Object.values(context.semantic.interfaces ?? {}).filter(({ ownerComponentId }) => ownerComponentId === endpoint.componentId);
+  const names = uniqueNames(components);
   return (
     <fieldset className={styles.form}>
       <legend>{label}</legend>
       <label>Component
         <select required value={endpoint.componentId} onChange={(event) => change({ componentId: event.target.value })}>
           <option value="">Select a component</option>
-          {components.map(({ id, name }) => <option value={id} key={id}>{name} · {id.slice(0, 8)}</option>)}
+          {components.map(({ id }) => <option value={id} key={id}>{names.get(id)}</option>)}
         </select>
       </label>
-      <label>Port
+      {(ports.length > 0 || endpoint.interfaceId) && <label>Port
         <select value={endpoint.interfaceId ?? ""} onChange={(event) => {
           const interfaceId = event.target.value;
           change({ componentId: endpoint.componentId, ...(interfaceId && { interfaceId }) });
         }}>
-          <option value="">No port selected</option>
+          <option value="">The component itself</option>
           {ports.map(({ id, name, direction }) => <option value={id} key={id}>{name} · {direction}</option>)}
         </select>
-      </label>
+      </label>}
     </fieldset>
   );
 }
@@ -103,28 +106,14 @@ function RelationshipForm({ edge, context, components, selectedId, commands, blo
 
   return (
     <>
-      {edge && <div>
-        <p>Relationship ID <code>{edge.id}</code></p>
-        {paths&&(["source","target"] as const).map(side=><p key={side}>{side==="source"?"Source":"Target"} path: {paths[side].path.map(ref=>{
-          const name=context.semantic.components[ref.componentId]?.name??"Unknown";
-          const port=ref.interfaceId&&context.semantic.interfaces?.[ref.interfaceId]?.name;
-          return port?`${name}/${port}`:name;
-        }).join(" → ")}{paths[side].status==="unresolved"&&` · Unresolved: ${paths[side].reason}`}</p>)}
-        {([["Source", edge.source], ["Target", edge.target]] as const).map(([title, ref]) => {
-          return <div key={title}>
-            <button type="button" onClick={() => selectComponent(ref.componentId)}>
-              {title} · {context.semantic.components[ref.componentId]?.name}
-            </button>
-            <p><code>{ref.componentId}</code>{ref.interfaceId && <>
-              {" · "}{context.semantic.interfaces?.[ref.interfaceId]?.name} <code>{ref.interfaceId}</code>
-            </>}</p>
-          </div>;
-        })}
+      {edge && <div className={styles.connectionEnds}>
+        {([["From", edge.source], ["To", edge.target]] as const).map(([title, ref]) => <button key={title} type="button" onClick={() => selectComponent(ref.componentId)}>
+          <small>{title}</small>{context.semantic.components[ref.componentId]?.name}</button>)}
       </div>}
       <form className={styles.scopeForm} onSubmit={save}>
-        <EndpointFields label="Source endpoint" endpoint={source} change={setSource} context={context} components={components} />
-        <EndpointFields label="Target endpoint" endpoint={target} change={setTarget} context={context} components={components} />
-        <label>Relationship kind
+        <EndpointFields label="From" endpoint={source} change={setSource} context={context} components={components} />
+        <EndpointFields label="To" endpoint={target} change={setTarget} context={context} components={components} />
+        <label>Connection type
           <select value={kind} onChange={(event) => setKind(event.target.value)}>
             <optgroup label="Built-in">
               {relationshipKinds.filter((entry) => entry !== "custom").map((entry) => <option key={entry}>{entry}</option>)}
@@ -137,8 +126,8 @@ function RelationshipForm({ edge, context, components, selectedId, commands, blo
         {!builtIn && vocabulary[kind] && <p>{vocabulary[kind].directionMeaning}</p>}
         <label>Label <input value={label} maxLength={256} onChange={(event) => setLabel(event.target.value)} /></label>
         <fieldset className={styles.engineeringPicker}>
-          <legend>Properties</legend>
-          {!facts.length && <p>Record facts such as a timeout, a retry rule or a data class.</p>}
+          <legend>Extra facts</legend>
+          {!facts.length && <p>For example a timeout, a retry rule or a data class.</p>}
           {facts.map((fact, index) => {
             const change = (next: Partial<typeof fact>) => setFacts(facts.map((entry, position) => position === index ? { ...entry, ...next } : entry));
             return <div key={index} className={styles.rowFields}>
@@ -150,21 +139,28 @@ function RelationshipForm({ edge, context, components, selectedId, commands, blo
               <button type="button" aria-label={`Remove property ${index + 1}`} onClick={() => setFacts(facts.filter((_, position) => position !== index))}>Remove</button>
             </div>;
           })}
-          <button type="button" disabled={facts.length >= 50} onClick={() => setFacts([...facts, { name: "", type: "string", text: "" }])}>Add property</button>
+          <button type="button" disabled={facts.length >= 50} onClick={() => setFacts([...facts, { name: "", type: "string", text: "" }])}>Add fact</button>
         </fieldset>
         {problem && <p role="alert">{problem}</p>}
-        {notices.length > 0 && <div role="status"><p>Compatibility notices</p>
+        {notices.length > 0 && <div role="status"><p>Things to check</p>
           <ul>{notices.map((notice) => <li key={notice}>{notice}</li>)}</ul>
         </div>}
         <div className={styles.editorActions}>
-          <button type="submit" disabled={blocked || !source.componentId || !target.componentId}>
-            {edge ? "Save relationship" : "Create relationship"}
+          <button type="submit" className={styles.primaryAction} disabled={blocked || !source.componentId || !target.componentId}>
+            {edge ? "Save changes" : "Connect"}
           </button>
-          <button type="button" onClick={() => open("")}>Close relationship editor</button>
-          {edge && <button type="button" disabled={blocked} onClick={() => setDeleting(!deleting)}>Preview relationship deletion</button>}
+          <button type="button" onClick={() => open("")}>Close</button>
+          {edge && <button type="button" disabled={blocked} onClick={() => setDeleting(!deleting)}>Delete…</button>}
         </div>
       </form>
       {edge&&<ContractBinding commands={commands} target="relationship" id={edge.id} blocked={blocked} openArtifact={openArtifact}/>}
+      {edge && paths && <details className={styles.editorDisclosure}><summary>Technical details</summary>
+        <p>ID <code>{edge.id}</code></p>
+        {(["source", "target"] as const).map((side) => <p key={side}>{side === "source" ? "Starts at" : "Ends at"}: {paths[side].path.map((ref) => {
+          const name = context.semantic.components[ref.componentId]?.name ?? "Unknown", port = ref.interfaceId && context.semantic.interfaces?.[ref.interfaceId]?.name;
+          return port ? `${name}/${port}` : name;
+        }).join(" → ")}{paths[side].status === "unresolved" && ` · Not resolved: ${paths[side].reason}`}</p>)}
+      </details>}
       {edge && deleting && <RemovalDialog target={{ kind: "relationship", id: edge.id }} commands={commands} blocked={blocked} close={() => setDeleting(false)} onRemoved={() => open("")} />}
     </>
   );
@@ -175,7 +171,7 @@ function VocabularyEditor({ commands, blocked }: { commands: Commands; blocked: 
   const [direction, setDirection] = useState("");
   return (
     <details>
-      <summary>Custom relationship kinds</summary>
+      <summary>Your own connection types</summary>
       <ul>{Object.values(commands.working.state.semantic.relationshipKinds ?? {}).map((entry) => <li key={entry.id}>
         <strong>{entry.name}</strong> · {entry.directionMeaning}
       </li>)}</ul>
@@ -185,11 +181,11 @@ function VocabularyEditor({ commands, blocked }: { commands: Commands; blocked: 
           id: crypto.randomUUID(), name: name.trim(), directionMeaning: direction.trim(),
         } })) { setName(""); setDirection(""); }
       }}>
-        <label>Kind name <input required maxLength={256} value={name} onChange={(event) => setName(event.target.value)} /></label>
-        <label>Meaning from source to target
+        <label>Name <input required maxLength={256} value={name} onChange={(event) => setName(event.target.value)} /></label>
+        <label>What it means, from first to second
           <input required maxLength={1024} value={direction} onChange={(event) => setDirection(event.target.value)} />
         </label>
-        <button type="submit" disabled={blocked || !name.trim() || !direction.trim()}>Add relationship kind</button>
+        <button type="submit" disabled={blocked || !name.trim() || !direction.trim()}>Add type</button>
       </form>
     </details>
   );

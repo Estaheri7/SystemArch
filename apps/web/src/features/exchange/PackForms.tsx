@@ -3,8 +3,11 @@ import type { BuildPack, PackSummary } from "@systemarch/local-http";
 import { useEffect, useState } from "react";
 import { errorMessage, readCatalog } from "../projects/api.js";
 import { visualCategories } from "../projects/DefinitionStudio.js";
+import { skinOf } from "@systemarch/interchange/render";
+import { skinImage } from "../../components/ComponentArt.js";
 import styles from "../projects/projects.module.css";
 import { createPack } from "./api.js";
+import { visualColors } from "./visuals.js";
 
 type Info = Pick<BuildPack, "packId" | "version" | "name" | "description" | "license" | "author" | "provenance">;
 const emptyInfo = (group: string): Info => ({
@@ -24,7 +27,7 @@ export function PackInfoForm({ group, action, disabled, build, added, children }
       onChange={(event) => setInfo({ ...info, [key]: event.target.value })} /></label>
   );
   return (
-    <form className={styles.form} onSubmit={(event) => {
+    <form className={`${styles.form} ${styles.toolCard}`} onSubmit={(event) => {
       event.preventDefault();
       if (busy || disabled) return;
       setBusy(true);
@@ -34,11 +37,13 @@ export function PackInfoForm({ group, action, disabled, build, added, children }
     }}>
       {children}
       <div className={styles.engineeringTwo}>
-        {field("name", "Name")}{field("author", "Author")}{field("license", "License")}{field("version", "Version")}
-        {field("packId", "Pack ID (namespace/name)")}{field("provenance", "Provenance", false)}
+        {field("name", "Name")}{field("author", "Your name or team")}
       </div>
-      {field("description", "Description", false)}
-      <small>A saved ID and version never changes. Use a new version for later edits.</small>
+      {field("description", "Description (optional)", false)}
+      <details><summary>Version, license and ID</summary>
+        <div className={styles.engineeringTwo}>{field("version", "Version", false)}{field("license", "License", false)}{field("packId", "ID (namespace/name)", false)}{field("provenance", "Source (optional)", false)}</div>
+        <small>A saved version never changes. Use a new version number for later edits.</small>
+      </details>
       <button type="submit" className={styles.primaryAction} disabled={busy || disabled}>{busy ? "Saving…" : action}</button>
       {error && <p role="alert">{error}</p>}
     </form>
@@ -59,15 +64,14 @@ export function DefinitionPackForm({ added }: { added: (pack: PackSummary) => Pr
   const keyOf = ({ definition }: Catalog[number]) => `${definition.id}@${definition.version}`;
   return (
     <>
-      <h2>New definition pack</h2>
       {error && <p role="alert">{error}</p>}
-      {custom && !custom.length && <p>Create a custom component definition in the catalog first.</p>}
-      <PackInfoForm group="definitions" action="Create definition pack" disabled={!chosen.length} added={added} build={(info) => ({
+      {custom && !custom.length && <p>Create a component of your own first: open Architecture and choose Create your own component.</p>}
+      <PackInfoForm group="definitions" action="Create pack" disabled={!chosen.length} added={added} build={(info) => ({
         ...info, kind: "definition", definitions: (custom ?? []).filter((entry) => chosen.includes(keyOf(entry)))
           .map(({ definition }) => ({ definitionId: definition.id, version: definition.version })),
       })}>
         <fieldset>
-          <legend>Definitions</legend>
+          <legend>Components</legend>
           {custom?.map((entry) => (
             <label key={keyOf(entry)} className={styles.checkbox}>
               <input type="checkbox" checked={chosen.includes(keyOf(entry))}
@@ -88,14 +92,13 @@ export function VisualPackForm({ added }: { added: (pack: PackSummary) => Promis
   const [icon, setIcon] = useState<File>();
   return (
     <>
-      <h2>New visual</h2>
-      <p>Choose a building shape, its colors and an optional icon. Components use it once a definition selects it in the component studio.</p>
-      <PackInfoForm group="visuals" action="Create visual" added={added} build={async (info) => {
+      <PackInfoForm group="visuals" action="Create look" added={added} build={async (info) => {
         if (icon && icon.size > 256 * 1024) throw new Error("Choose an icon of at most 256 KiB.");
         const bytes = icon && new Uint8Array(await icon.arrayBuffer());
         const iconBase64 = bytes && btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""));
         return { ...info, kind: "visual", silhouette, colors, ...(iconBase64 && { iconBase64 }) };
       }}>
+        <div className={styles.lookPreview}><img src={skinImage(skinOf({ category: silhouette, visual: { silhouette, colors: visualColors({ colors }) } }))} alt="Preview of the look" width={150} height={150} /></div>
         <label>Shape<select value={silhouette} onChange={(event) => setSilhouette(event.target.value)}>
           {visualCategories.map((name) => <option key={name}>{name}</option>)}
         </select></label>

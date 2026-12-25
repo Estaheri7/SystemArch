@@ -36,7 +36,7 @@ export type { RemovalItem, RemovalPlan, RemovalTarget } from "./cascade.js";
 export { planReplacement, suggestReplacement } from "./replacement.js";
 export type { ReplacementChoices, ReplacementPlan } from "./replacement.js";
 
-export { captureComposite,validateCompositeDefinition } from "./composites.js";
+export { captureComposite,instantiateComposite,validateCompositeDefinition } from "./composites.js";
 
 export { artifactInputSchema,artifactSchema,traceRefSchema,traceLinkSchema,artifactStatuses,traceKinds } from "./artifact-schema.js";
 export type { Artifact,ArtifactInput,TraceRef,TraceLink } from "./artifact-schema.js";

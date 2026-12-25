@@ -32,7 +32,7 @@ export const visualKey = (ref: { id: string; version: string }) => `${ref.id}@${
 export const iconUrl = (hash: string) => `${visualsPath}/icons/${hash}`;
 
 const number = (color: string) => Number.parseInt(color.slice(1), 16);
-export const visualColors = ({ colors }: VisualEntry) =>
+export const visualColors = ({ colors }: Pick<VisualEntry, "colors">) =>
   ({ top: number(colors.top), left: number(colors.left), right: number(colors.right), accent: number(colors.accent) });
 
 const icons = new Map<string, Promise<HTMLImageElement>>();

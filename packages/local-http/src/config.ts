@@ -39,6 +39,8 @@ export function localResponseHeaders(development = false) {
       "script-src 'self'",
       // Vite injects CSS modules as style elements in development.
       development ? "style-src 'self' 'unsafe-inline'" : "style-src 'self'",
+      // Component pictures are drawn in the page as data images.
+      "img-src 'self' data:",
       "object-src 'none'",
       "base-uri 'none'",
       "frame-ancestors 'none'",

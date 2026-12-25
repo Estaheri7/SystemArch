@@ -21,7 +21,7 @@ export function boundaryMarkers(document: ArchitectureDocument, view: View, show
   const placed = Object.entries(view.layoutByEntityId).filter(([id]) => shown.has(id)).map(([, { x, y }]) => world ? { x, y } : { x: x + 92, y: y + 35 });
   if (!owner || !placed.length) return [];
   const left = Math.min(...placed.map(({ x }) => x)), right = Math.max(...placed.map(({ x }) => x)), center = (Math.min(...placed.map(({ y }) => y)) + Math.max(...placed.map(({ y }) => y))) / 2;
-  const [gap, step] = world ? [3, 1.5] : [260, 60];
+  const [gap, step] = world ? [3, 3] : [260, 60];
   const ports = Object.values(semantic.interfaces ?? {}).filter(({ ownerComponentId }) => ownerComponentId === owner).map((port) => {
     const inner = port.mapping && semantic.interfaces?.[port.mapping.interfaceId], target = inner && shown.has(inner.ownerComponentId) ? inner.ownerComponentId : undefined;
     return { port, inner, target, height: target ? view.layoutByEntityId[target]?.y ?? Infinity : Infinity };

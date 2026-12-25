@@ -1,474 +1,839 @@
-import "pixi.js/unsafe-eval";
-import { Application, Container, Graphics, Sprite, Text, Texture } from "pixi.js";
-import { building } from "./art.js";
-import { clampZoom, inverse, project, toScene, toTile } from "./geometry.js";
-import { drawLink } from "./routes.js";
-import type { WorldLink } from "./routes.js";
 import type { WorldPosition } from "@systemarch/domain";
-import { interpolate } from "@systemarch/interchange/render";
-import type { BoundaryMarker } from "@systemarch/interchange/render";
+import { relationshipStyle } from "@systemarch/interchange/render";
+import type { BoundaryMarker, Point, Skin } from "@systemarch/interchange/render";
+import {
+  Box3, BoxGeometry, BufferAttribute, BufferGeometry, Color, DirectionalLight, Fog, Group, HemisphereLight, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial,
+  MeshStandardMaterial, PCFShadowMap, PlaneGeometry, Ray, Raycaster, RingGeometry, Scene as Stage, Vector2, Vector3, WebGLRenderer,
+} from "three";
+import type { Object3D } from "three";
+import { loadIcon } from "../../exchange/visuals.js";
 import { markColors } from "../canvas-overlay.js";
 import type { CanvasMark } from "../canvas-overlay.js";
-import type { VisualEntry } from "@systemarch/local-http";
-import { loadIcon, visualColors } from "../../exchange/visuals.js";
-import type { Camera, Point } from "./geometry.js";
 import type { ConnectionGesture, ConnectionPoint } from "../QuickConnect.js";
-export type WorldObject = { id: string; name: string; category: string; position: WorldPosition; interior:boolean; publicPorts:number; unmapped:number; visual?:VisualEntry; mark?:CanvasMark };
-export type WorldGroup={id:string;name:string;collapsed:boolean;positions:Point[]};
-export type Scene = { objects: WorldObject[]; selectedId: string; multi:string[]; groups:WorldGroup[]; boundary:BoundaryMarker[]; links:WorldLink[]; selectedEdge:string;
-  build:boolean; editable:boolean; workingVersion:number; connection?:ConnectionGesture; snap:boolean; placement?:{name:string;category:string}; };
-export type Interaction = { select:(id:string,additive?:boolean)=>void; selectArea:(ids:string[],additive:boolean)=>void; move:(positions:ReadonlyMap<string,WorldPosition>)=>Promise<boolean>;
-  place:(position:Point)=>void; cancel:()=>void; enter:(id:string)=>void;
-  beginConnection:(id:string,point:ConnectionPoint)=>void; pickConnectionTarget:(id:string,point:ConnectionPoint)=>void; };
+import { ModelShop } from "./models.js";
+import { halfway, linkGeometry, linkPath } from "./routes.js";
+import type { WorldLink } from "./routes.js";
+import { presets, Viewpoint } from "./view.js";
+import type { Pose, Preset } from "./view.js";
 
+export type WorldObject = { id: string; name: string; kind: string; skin: Skin; position: WorldPosition; interior: boolean; publicPorts: number; unmapped: number; iconHash?: string; mark?: CanvasMark };
+export type WorldGroup = { id: string; name: string; collapsed: boolean; positions: Point[] };
+export type Scene = {
+  objects: WorldObject[]; selectedId: string; multi: string[]; groups: WorldGroup[]; boundary: BoundaryMarker[]; links: WorldLink[]; selectedEdge: string;
+  build: boolean; editable: boolean; workingVersion: number; connection?: ConnectionGesture; snap: boolean; placement?: { name: string; skin: Skin };
+};
+export type Interaction = {
+  select: (id: string, additive?: boolean) => void; selectArea: (ids: string[], additive: boolean) => void; selectEdge: (id: string) => void;
+  move: (positions: ReadonlyMap<string, WorldPosition>) => Promise<boolean>; place: (position: Point) => void; cancel: () => void; enter: (id: string) => void;
+  beginConnection: (id: string, point: ConnectionPoint) => void; pickConnectionTarget: (id: string, point: ConnectionPoint) => void;
+};
+
+type Box = { left: number; top: number; right: number; bottom: number };
+type Drag = { id: number; start: Point; last: Point; action: "turn" | "pan" | "area" | "object" | "click"; button: number; moved: boolean; object?: WorldObject; ground?: Point };
+
+const teal = 0x5eead4, sky = 0x9fd8ff, amber = 0xffe6a1, background = 0x121419;
+const css = (color: number, alpha = 1) => `rgba(${color >> 16},${color >> 8 & 255},${color & 255},${alpha})`;
+const font = '"Inter","Segoe UI",Arial,sans-serif';
+const short = (text: string, length = 26) => text.length > length ? text.slice(0, length - 1) + "…" : text;
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+const clash = (a: Box, b: Box) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+/** Views stay where the user left them while the page is open. */
+const remembered = new Map<string, { pose: Pose; flat: boolean }>();
+
+/** The 3D world. It draws only when something changes, and never edits the model itself. */
 export class WorldAdapter {
-  private app = new Application();
-  private world = new Container();
-  private grid = new Graphics();
-  private gridSize="";
-  private platform = new Graphics();
-  private tileGrid = new Graphics();
-  private objects = new Container();
-  private routes = new Container();
-  private groupLayer = new Container();
-  private boundaryLayer = new Container();
-  private boundaryKey="";
-  private connectionWire = new Graphics();
-  private connectionPointer?:Point;
-  /** Drawn on their own layers, so neither one rebuilds a building. */
-  private lasso = new Graphics();
-  private hover = new Graphics();
-  private hoverId?:string;
-  private routeNodes=new Map<string,{key:string,node:Container}>();
-  private groupKey="";
-  private miniBounds?:{x:number;y:number;scale:number};
-  private ghost = new Container();
-  private preview?: ReadonlyMap<string,WorldPosition>;
-  private pending?: {positions:ReadonlyMap<string,WorldPosition>;workingVersion:number};
-  private ghostPoint?:Point;
-  private nodes = new Map<string, { container: Container; outline: Graphics; label:Text; badge:Graphics; detail:Text; marker?:Text; key: string }>();
-  private scene: Scene = { objects: [], selectedId: "",multi:[],groups:[],boundary:[], links:[], selectedEdge:"",build:false,editable:false,workingVersion:0,snap:true };
-  private camera: Camera = { x: 0, y: 0, zoom: 1 };
-  private width = 1;
-  private height = 1;
-  private ready = false;
-  private disposed = false;
-  private observer?: ResizeObserver;
-  private drag?: { start: Point; camera: Camera; pan: boolean; id: number; object?:WorldObject; moved?:boolean };
+  private renderer?: WebGLRenderer;
+  private readonly stage = new Stage();
+  private readonly shop = new ModelShop();
+  private readonly view = new Viewpoint();
+  private goal: Pose = this.view.pose;
+  private readonly overlay = document.createElement("canvas");
+  private readonly sun = new DirectionalLight(0xffffff, 2.5);
+  private readonly base = new Group();
+  private readonly plates = new Group();
+  private readonly wires = new Group();
+  private readonly frames = new Group();
+  private readonly models = new Group();
+  private readonly ghost = new Group();
+  private readonly nodes = new Map<string, { key: string; group: Group }>();
+  private readonly links = new Map<string, { key: string; mesh: Mesh; path: Vector3[] }>();
+  private readonly paints = new Map<string, MeshBasicMaterial>();
+  private readonly icons = new Map<string, HTMLImageElement | null>();
+  private readonly frameShape = new RingGeometry(.755, .81, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2);
+  private readonly fillShape = new PlaneGeometry(1.08, 1.08).rotateX(-Math.PI / 2);
+  private readonly ray = new Raycaster();
+  private readonly motion = matchMedia("(prefers-reduced-motion: reduce)");
+  private scene: Scene = { objects: [], selectedId: "", multi: [], groups: [], boundary: [], links: [], selectedEdge: "", build: false, editable: false, workingVersion: 0, snap: true };
+  private labels: { id: string; box: Box }[] = [];
+  private baseKey = "";
+  private plateKey = "";
+  private area = { left: -3.5, right: 3.5, top: -3.5, bottom: 3.5 };
+  private preview?: ReadonlyMap<string, WorldPosition>;
+  private pending?: { positions: ReadonlyMap<string, WorldPosition>; workingVersion: number };
+  private drag?: Drag;
+  private readonly fingers = new Map<number, Point>();
+  private pointer?: Point;
+  private ghostPoint?: Point;
+  private hoverId?: string;
+  private hoverEdge?: string;
   private space = false;
   private frame = 0;
-  private reportedZoom=0;
-  constructor(private host: HTMLElement,private mini:HTMLCanvasElement|null, private actions: Interaction, private fail: () => void,private reportZoom?:(percent:number)=>void) {}
-  async mount() {
+  private last = 0;
+  private reported = 0;
+  private miniMap?: { x: number; y: number; scale: number };
+  private gizmoDrag?: { id: number; last: Point; moved: boolean };
+  private gizmoTips: { x: number; y: number; yaw: number; pitch: number }[] = [];
+  private observer?: ResizeObserver;
+  private disposed = false;
+
+  constructor(
+    private readonly host: HTMLElement, private readonly parts: { mini: HTMLCanvasElement | null; gizmo: HTMLCanvasElement | null; viewId: string },
+    private readonly actions: Interaction, private readonly fail: () => void, private readonly reportZoom?: (percent: number) => void,
+  ) {}
+
+  mount() {
     try {
-      await this.app.init({ preference: ["webgl"], width: 1, height: 1, background: 0x121419,
-        antialias: true, resolution: Math.min(devicePixelRatio || 1, 2), autoDensity: true, autoStart: false });
-      this.ready = true;
-      if (this.disposed) { this.cleanup(); return; }
-      this.host.appendChild(this.app.canvas);
-      this.app.stage.addChild(this.grid,this.world,this.lasso);
-      this.world.addChild(this.platform,this.tileGrid,this.groupLayer, this.routes, this.connectionWire, this.hover, this.objects, this.boundaryLayer, this.ghost);
-      this.mini?.addEventListener("click", this.miniClick);
-      const canvas = this.app.canvas;
-      canvas.addEventListener("pointerdown", this.down);
-      canvas.addEventListener("dblclick", this.double);
-      canvas.addEventListener("contextmenu", this.contextMenu);
-      canvas.addEventListener("pointerleave", this.pointerLeave);
-      canvas.addEventListener("pointermove", this.move);
-      canvas.addEventListener("pointerup", this.up);
-      canvas.addEventListener("pointercancel", this.cancel);
-      canvas.addEventListener("wheel", this.wheel, { passive: false });
-      canvas.addEventListener("webglcontextlost", this.contextLost);
-      this.host.addEventListener("keydown", this.keyDown);
-      this.host.addEventListener("keyup", this.keyUp);
-      this.host.addEventListener("blur", this.blur);
+      const renderer = this.renderer = new WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+      renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+      renderer.setClearColor(background);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = PCFShadowMap;
+      renderer.shadowMap.autoUpdate = false;
+      this.stage.fog = new Fog(background, 20, 60);
+      const sky = new HemisphereLight(0xeaf2ff, 0x39404e, 2.1);
+      this.sun.castShadow = true;
+      this.sun.shadow.mapSize.set(2048, 2048);
+      this.sun.shadow.normalBias = .025;
+      this.sun.shadow.intensity = .7;
+      this.stage.add(sky, this.sun, this.sun.target, this.base, this.plates, this.wires, this.frames, this.models, this.ghost);
+      Object.assign(this.overlay.style, { position: "absolute", inset: "0", pointerEvents: "none" });
+      this.host.append(renderer.domElement, this.overlay);
+      this.listen(true);
       this.observer = new ResizeObserver(() => this.resize());
       this.observer.observe(this.host);
-      this.resize(); this.sync(); this.fit();
+      this.resize();
+      this.sync();
+      const known = remembered.get(this.parts.viewId);
+      if (known) { this.view.flat = known.flat; this.goal = this.view.pose = known.pose; } else { this.fit(); this.view.pose = this.goal; }
+      this.invalidate();
     } catch { if (!this.disposed) this.fail(); this.destroy(); }
   }
+  private listen(on: boolean) {
+    const canvas = this.renderer?.domElement, change = (target: EventTarget | null | undefined, name: string, listener: (event: never) => void, options?: AddEventListenerOptions) =>
+      on ? target?.addEventListener(name, listener as EventListener, options) : target?.removeEventListener(name, listener as EventListener);
+    change(canvas, "pointerdown", this.down); change(canvas, "pointermove", this.move); change(canvas, "pointerup", this.up);
+    change(canvas, "pointercancel", this.stop); change(canvas, "pointerleave", this.leave); change(canvas, "dblclick", this.double);
+    change(canvas, "contextmenu", this.contextMenu); change(canvas, "wheel", this.wheel, { passive: false }); change(canvas, "webglcontextlost", this.contextLost);
+    change(this.host, "keydown", this.keyDown); change(this.host, "keyup", this.keyUp); change(this.host, "blur", this.blur);
+    change(this.parts.mini, "click", this.miniClick);
+    const { gizmo } = this.parts;
+    change(gizmo, "pointerdown", this.gizmoDown); change(gizmo, "pointermove", this.gizmoMove); change(gizmo, "pointerup", this.gizmoUp); change(gizmo, "pointercancel", this.gizmoUp);
+  }
+
   update(scene: Scene) {
-    if(!scene.editable&&this.scene.editable){this.preview=undefined;if(!this.drag?.pan)this.drag=undefined;}
-    // A confirmed branch response is authoritative. Until it arrives keep the
-    // dropped visual at its preview coordinate rather than flashing back.
-    if(this.pending&&(scene.workingVersion!==this.pending.workingVersion||![...this.pending.positions.keys()].every(id=>scene.objects.some(o=>o.id===id))))this.pending=undefined;
-    if(!scene.placement)this.ghostPoint=undefined;
-    if(scene.connection?.phase!==this.scene.connection?.phase||scene.connection?.originId!==this.scene.connection?.originId)this.connectionPointer=undefined;
-    if(scene.connection&&!this.scene.connection){this.preview=undefined;if(!this.drag?.pan)this.drag=undefined;}
-    this.scene = scene; if (this.ready && !this.disposed) this.sync(); }
+    const before = this.scene;
+    if (!scene.editable && before.editable) this.dropObject();
+    // The server's answer decides. Until it arrives, a moved component stays where it was dropped.
+    if (this.pending && (scene.workingVersion !== this.pending.workingVersion || ![...this.pending.positions.keys()].every((id) => scene.objects.some((object) => object.id === id)))) this.pending = undefined;
+    if (!scene.placement) this.ghostPoint = undefined;
+    if (scene.connection && !before.connection) this.dropObject();
+    this.scene = scene;
+    if (this.renderer) this.sync();
+  }
+  private dropObject() { this.preview = undefined; if (this.drag?.action === "object") this.drag = undefined; }
+
   private resize() {
-    if (!this.ready || this.disposed) return;
-    const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight);
-    if(w===this.width&&h===this.height)return;
-    this.camera.x += (w-this.width)/2; this.camera.y += (h-this.height)/2;
-    this.width = w; this.height = h; this.app.renderer.resize(w,h); this.invalidate();
+    if (!this.renderer) return;
+    const width = Math.max(1, this.host.clientWidth), height = Math.max(1, this.host.clientHeight), ratio = this.renderer.getPixelRatio();
+    if (width === this.view.width && height === this.view.height) return;
+    this.view.width = width; this.view.height = height;
+    this.renderer.setSize(width, height);
+    this.overlay.width = Math.round(width * ratio); this.overlay.height = Math.round(height * ratio);
+    this.overlay.style.width = `${width}px`; this.overlay.style.height = `${height}px`;
+    this.invalidate();
   }
-  private sorted() {
-    const moving=this.preview??this.pending?.positions;
-    return this.scene.objects.map(o=>{const position=moving?.get(o.id);return position?{...o,position}:o;}).sort((a,b) => a.position.x+a.position.y-b.position.x-b.position.y || a.id.localeCompare(b.id));
+
+  /** Objects at the place where they are drawn now, also during a move. */
+  private placed() {
+    const moving = this.preview ?? this.pending?.positions;
+    return moving ? this.scene.objects.map((object) => { const position = moving.get(object.id); return position ? { ...object, position } : object; }) : this.scene.objects;
   }
+  private paint(color: number, opacity = 1) {
+    const key = `${color}/${opacity}`;
+    let material = this.paints.get(key);
+    if (!material) this.paints.set(key, material = new MeshBasicMaterial({ color, ...(opacity < 1 && { transparent: true, opacity, depthWrite: false }) }));
+    return material;
+  }
+
   private sync() {
-    const ids = new Set(this.scene.objects.map(o => o.id));
-    for (const [id,node] of this.nodes) if (!ids.has(id)) { node.container.destroy({children:true}); this.nodes.delete(id); }
-    for (const o of this.sorted()) {
-      const key = JSON.stringify([o.name,o.category,o.position.rotation??0,o.interior,o.publicPorts,o.unmapped,o.visual?.id,o.visual?.version,o.mark]);
-      let node = this.nodes.get(o.id);
+    const objects = this.placed(), places = new Map(objects.map(({ id, position }) => [id, position])), { selectedId, multi, connection } = this.scene, fine = objects.length <= 150;
+    for (const [id, { group }] of this.nodes) if (!places.has(id)) { group.removeFromParent(); this.nodes.delete(id); }
+    this.frames.clear();
+    for (const { id, skin, position, mark } of objects) {
+      const key = `${skin.id}/${mark === "dimmed"}/${fine}`;
+      let node = this.nodes.get(id);
       if (node?.key !== key) {
-        node?.container.destroy({children:true});
-        const container = new Container();
-        const outline = new Graphics().poly([0,-29,52,0,0,29,-52,0]).stroke({width:7,color:0x5eead4,alpha:.16}).poly([0,-26,48,0,0,26,-48,0]).stroke({width:2.4,color:0x5eead4});
-        const label = new Text({text:o.name.length > 23 ? o.name.slice(0,22)+"…" : o.name,
-          style:{fontFamily:"Inter, Arial, sans-serif",fontSize:12,fontWeight:"600",fill:0xe8ecf2}});
-        label.anchor.set(.5,0); label.position.set(0,27);
-        const labelWidth=Math.max(50,label.width+15);
-        const badge=new Graphics().roundRect(-labelWidth/2,24,labelWidth,21,5)
-          .fill({color:0x181a1f,alpha:.96}).stroke({color:0x424a56,width:.75});
-        const detail=new Text({text:o.category,style:{fontSize:10,fill:0xc2dcf7,stroke:{color:0x08121e,width:3}}});
-        detail.anchor.set(.5,0); detail.position.set(0,43);
-        container.addChild(outline, building(o.visual?.silhouette??o.category,o.position.rotation,o.name,o.visual&&visualColors(o.visual)), badge,label,detail);
-        if(o.visual?.iconHash)void loadIcon(o.visual.iconHash).then(image=>{
-          if(container.destroyed)return;
-          const icon=new Sprite(Texture.from(image));
-          icon.anchor.set(.5,1);icon.setSize(24,24);icon.position.set(0,-62);
-          container.addChild(icon);this.invalidate();
-        }).catch(()=>undefined);
-        container.alpha=o.mark==="dimmed"?.28:1;
-        if(o.mark&&o.mark!=="dimmed")container.addChildAt(new Graphics().poly([0,-32,57,0,0,32,-57,0]).stroke({width:4,color:markColors[o.mark]}),0);
-        let marker:Text|undefined;
-        if(o.interior){
-          marker=new Text({text:`↳ ${o.publicPorts} public${o.unmapped?" · "+o.unmapped+" unmapped":""}`,style:{fontSize:10,fill:0xffe6a1,stroke:{color:0x08121e,width:3}}});
-          marker.anchor.set(.5,0);marker.position.set(0,56);container.addChild(marker);
-        }
-        node = {container,outline,label,badge,detail,marker,key}; this.nodes.set(o.id,node);
+        node?.group.removeFromParent();
+        node = { key, group: this.shop.build(skin, mark === "dimmed", fine) };
+        this.nodes.set(id, node);
+        this.models.add(node.group);
       }
-      node.outline.visible = o.id === this.scene.selectedId||this.scene.multi.includes(o.id)||o.id===this.scene.connection?.originId||o.id===this.scene.connection?.targetId;
-      const p = project(o.position); node.container.position.set(p.x,p.y);
-      this.objects.addChild(node.container);
+      node.group.position.set(position.x, this.preview?.has(id) ? .14 : 0, position.y);
+      node.group.rotation.y = -(position.rotation ?? 0) * Math.PI / 180;
+      if (mark && mark !== "dimmed") this.outline(position, markColors[mark], .22, 1.12);
+      if (id === selectedId || multi.includes(id) || id === connection?.originId || id === connection?.targetId) this.outline(position, teal, .2);
+      else if (id === this.hoverId) this.outline(position, sky, .12);
     }
-    this.syncGroups(); this.syncBoundary(); this.syncGhost(); this.invalidate();
+    this.syncBase(objects);
+    this.syncPlates(places);
+    this.syncLinks(places);
+    this.syncGhost();
+    if (this.renderer) this.renderer.shadowMap.needsUpdate = true;
+    this.invalidate();
   }
-  /** Public ports of the open interior, with a line to the building each one leads to. */
-  private syncBoundary(){
-    const positions=new Map(this.sorted().map(o=>[o.id,o.position]));
-    const key=JSON.stringify(this.scene.boundary.map(m=>[m,m.target&&positions.get(m.target)]));
-    if(key===this.boundaryKey)return;this.boundaryKey=key;
-    for(const child of this.boundaryLayer.removeChildren())child.destroy({children:true});
-    for(const marker of this.scene.boundary){
-      const at=project(marker.position),target=marker.target?positions.get(marker.target):undefined,color=target?0xffe6a1:0x9aa5b5,g=new Graphics();
-      if(target){
-        const inner=project(target),length=Math.hypot(inner.x-at.x,inner.y-at.y)||1,end=interpolate(inner,at,Math.min(.45,50/length));
-        const step=Math.max(10,length/200),distance=Math.hypot(end.x-at.x,end.y-at.y)||1;
-        for(let d=0;d<distance;d+=step){const f=interpolate(at,end,d/distance),t=interpolate(at,end,Math.min(1,(d+step*.55)/distance));g.moveTo(f.x,f.y).lineTo(t.x,t.y);}
-        g.stroke({color,width:1.6,alpha:.85});
-        // The arrow stands in the middle, because the marker and the building cover the ends.
-        const tip=interpolate(at,end,.5),angle=Math.atan2(end.y-at.y,end.x-at.x)+(marker.inbound?0:Math.PI);
-        g.poly([tip.x,tip.y,tip.x-Math.cos(angle-.48)*11,tip.y-Math.sin(angle-.48)*11,tip.x-Math.cos(angle+.48)*11,tip.y-Math.sin(angle+.48)*11]).fill(color);
+  private outline({ x, y }: Point, color: number, fill: number, scale = 1) {
+    const frame = new Mesh(this.frameShape, this.paint(color)), inside = new Mesh(this.fillShape, this.paint(color, fill));
+    frame.position.set(x, .014, y); inside.position.set(x, .009, y); frame.scale.setScalar(scale); inside.scale.setScalar(scale);
+    this.frames.add(frame, inside);
+  }
+
+  /** The ground slab follows the content. It is decoration, not a limit for placement. */
+  private syncBase(objects: WorldObject[]) {
+    const points: Point[] = [...objects.map(({ position }) => position), ...this.scene.groups.flatMap(({ positions }) => positions),
+      ...this.scene.links.flatMap(({ route }) => route?.waypoints ?? []), ...this.scene.boundary.map(({ position }) => position)];
+    let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+    for (const { x, y } of points) { left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y); }
+    const side = (low: number, high: number) => {
+      if (low > high) return [-3.5, 3.5] as const;
+      const center = (low + high) / 2, half = Math.max(2.5, (high - low) / 2 + 1.5);
+      return [Math.floor(center - half) + .5, Math.ceil(center + half) - .5] as const;
+    };
+    const [x0, x1] = side(left, right), [z0, z1] = side(top, bottom), key = [x0, x1, z0, z1].join();
+    if (key === this.baseKey) return;
+    this.baseKey = key;
+    this.area = { left: x0, right: x1, top: z0, bottom: z1 };
+    clear(this.base);
+    const width = x1 - x0, depth = z1 - z0, span = this.view.span = Math.max(width, depth), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    const slab = new Mesh(new BoxGeometry(width, .3, depth), new MeshStandardMaterial({ color: 0x272d37, roughness: .95 }));
+    slab.position.set(cx, -.16, cz);
+    slab.receiveShadow = true;
+    const lines = (from: number[], to: number[], step: number, y: number, color: number, opacity: number) => {
+      const list: number[] = [], [ax, az] = from as [number, number], [bx, bz] = to as [number, number];
+      for (let x = ax; x <= bx + .001; x += step) list.push(x, y, az, x, y, bz);
+      for (let z = az; z <= bz + .001; z += step) list.push(ax, y, z, bx, y, z);
+      const geometry = new BufferGeometry().setAttribute("position", new BufferAttribute(new Float32Array(list), 3));
+      return new LineSegments(geometry, new LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
+    };
+    // Very large areas get wider steps, so the number of lines stays small.
+    const step = Math.max(1, Math.ceil(span / 160)), far = Math.ceil((span * 1.5 + 30) / step) * step;
+    this.base.add(slab, lines([x0, z0], [x1, z1], step, -.004, 0x7c8899, .34), lines([x0 - far, z0 - far], [x1 + far, z1 + far], step * 2, -.312, 0x5a6473, .22));
+    const reach = span / 2 + 2, camera = this.sun.shadow.camera;
+    this.sun.position.set(cx - reach * .55, reach * 1.7 + 4, cz + reach * .85);
+    this.sun.target.position.set(cx, 0, cz);
+    Object.assign(camera, { left: -reach * 1.45, right: reach * 1.45, top: reach * 1.45, bottom: -reach * 1.45, near: .1, far: reach * 5 + 12 });
+    camera.updateProjectionMatrix();
+    // Shadows over a very wide area would be too coarse to help.
+    this.sun.castShadow = span <= 70;
+  }
+
+  /** Group areas and the public ports of an open interior. */
+  private syncPlates(places: ReadonlyMap<string, Point>) {
+    const { groups, boundary } = this.scene, key = JSON.stringify([groups, boundary.map((marker) => [marker, marker.target && places.get(marker.target)])]);
+    if (key === this.plateKey) return;
+    this.plateKey = key;
+    for (const child of this.plates.children) if (child.userData.own) (child as Mesh).geometry.dispose();
+    this.plates.clear();
+    const add = (geometry: BufferGeometry, color: number, opacity: number, x: number, y: number, z: number) => {
+      const mesh = new Mesh(geometry, this.paint(color, opacity));
+      mesh.userData.own = true;
+      mesh.position.set(x, y, z);
+      this.plates.add(mesh);
+    };
+    for (const group of groups) {
+      const area = groupArea(group);
+      if (!area) continue;
+      const { left, right, top, bottom } = area, width = right - left, depth = bottom - top, x = (left + right) / 2, z = (top + bottom) / 2;
+      add(new BoxGeometry(width, .008, depth), 0x6fa3dc, group.collapsed ? .34 : .13, x, .002, z);
+      for (const [w, d, dx, dz] of [[width, .035, 0, -depth / 2], [width, .035, 0, depth / 2], [.035, depth, -width / 2, 0], [.035, depth, width / 2, 0]] as const) add(new BoxGeometry(w, .012, d), 0x8fbdf0, .8, x + dx, .004, z + dz);
+    }
+    for (const { position, target, inbound } of boundary) {
+      const inner = target && places.get(target);
+      if (!inner) continue;
+      const path = linkPath(inbound ? position : inner, inbound ? inner : position, undefined, 0);
+      add(linkGeometry(path, "dash", .02), amber, .95, path[0]!.x, path[0]!.y, path[0]!.z);
+    }
+  }
+
+  private syncLinks(places: ReadonlyMap<string, Point>) {
+    const seen = new Map<string, number>(), kept = new Set<string>();
+    for (const link of this.scene.links) {
+      const from = places.get(link.source), to = places.get(link.target);
+      if (!from || !to) continue;
+      kept.add(link.id);
+      const forward = link.source < link.target, pair = forward ? `${link.source} ${link.target}` : `${link.target} ${link.source}`, count = seen.get(pair) ?? 0;
+      seen.set(pair, count + 1);
+      const lane = Math.ceil(count / 2) * (count % 2 ? 1 : -1) * (forward ? 1 : -1);
+      const strong = link.id === this.scene.selectedEdge || link.id === this.hoverEdge, { color, pattern } = relationshipStyle(link.kind);
+      const key = JSON.stringify([from.x, from.y, to.x, to.y, link.route, lane, link.kind, strong]);
+      let drawn = this.links.get(link.id);
+      if (drawn?.key !== key) {
+        this.removeLink(link.id);
+        const path = linkPath(from, to, link.route, lane), mesh = new Mesh(linkGeometry(path, pattern, strong ? .042 : .024), this.paint(strong ? new Color(color).lerp(new Color(0xffffff), .45).getHex() : color));
+        mesh.position.copy(path[0]!);
+        drawn = { key, mesh, path };
+        this.links.set(link.id, drawn);
+        this.wires.add(mesh);
       }
-      const name=new Text({text:marker.name.length>23?marker.name.slice(0,22)+"…":marker.name,style:{fontFamily:"Inter, Arial, sans-serif",fontSize:12,fontWeight:"600",fill:color}});
-      const detail=new Text({text:marker.detail,style:{fontFamily:"Inter, Arial, sans-serif",fontSize:9,fill:0xa9b4c2}});
-      const width=Math.max(name.width,detail.width)+22;
-      name.anchor.set(.5,1);name.position.set(at.x,at.y+2);detail.anchor.set(.5,0);detail.position.set(at.x,at.y+2);
-      g.roundRect(at.x-width/2,at.y-17,width,34,17).fill({color:0x181a1f,alpha:.96}).stroke({color,width:1.2});
-      this.boundaryLayer.addChild(g,name,detail);
     }
+    for (const id of this.links.keys()) if (!kept.has(id)) this.removeLink(id);
   }
-  private syncGroups(){
-    const key=JSON.stringify(this.scene.groups);if(key===this.groupKey)return;this.groupKey=key;
-    for(const child of this.groupLayer.removeChildren())child.destroy({children:true});
-    for(const group of this.scene.groups){
-      const ps=group.positions.map(p=>project(p));if(!ps.length)continue;
-      const x=Math.min(...ps.map(p=>p.x))-58,y=Math.min(...ps.map(p=>p.y))-83;
-      const w=Math.max(...ps.map(p=>p.x))-x+58,h=Math.max(...ps.map(p=>p.y))-y+45;
-      const g=new Graphics().rect(x,y,w,h).fill({color:0x365679,alpha:group.collapsed ? .26 : .09}).stroke({color:0x779bc2,width:1.5,alpha:.7});
-      const label=new Text({text:group.name+(group.collapsed?" · collapsed":""),style:{fontSize:12,fill:0xc7e4ff,stroke:{color:0x08121e,width:3}}});
-      label.position.set(x+4,y+2);this.groupLayer.addChild(g,label);
-    }
+  private removeLink(id: string) {
+    const link = this.links.get(id);
+    link?.mesh.removeFromParent();
+    link?.mesh.geometry.dispose();
+    this.links.delete(id);
   }
-  private routesInViewport(){
-    const positions=new Map(this.sorted().map(o=>[o.id,o.position]));
-    const retained=new Set<string>(),{x,y,zoom}=this.camera;
-    for(const edge of this.scene.links){
-      const a=positions.get(edge.source),b=positions.get(edge.target);if(!a||!b)continue;
-      const anchors=[a,...(edge.route?.waypoints??[]),b];
-      const points=anchors.map(p=>project(p));
-      if(edge.route?.style==="orthogonal")for(let i=1;i<anchors.length;i++)points.push(project({x:anchors[i]!.x,y:anchors[i-1]!.y}));
-      const minX=Math.min(...points.map(p=>p.x))-120,maxX=Math.max(...points.map(p=>p.x))+120;
-      const minY=Math.min(...points.map(p=>p.y))-120,maxY=Math.max(...points.map(p=>p.y))+120;
-      if(maxX*zoom+x<0||minX*zoom+x>this.width||maxY*zoom+y<0||minY*zoom+y>this.height)continue;
-      retained.add(edge.id);
-      const key=JSON.stringify([edge,a,b,edge.id===this.scene.selectedEdge]);
-      let cached=this.routeNodes.get(edge.id);
-      if(cached?.key!==key){cached?.node.destroy({children:true});const node=new Container();
-        drawLink(node,edge,a,b,edge.id===this.scene.selectedEdge);this.routes.addChild(node);cached={key,node};this.routeNodes.set(edge.id,cached);}
-      const label=cached.node.children[1];if(label)label.visible=zoom>=.65||edge.id===this.scene.selectedEdge;
-    }
-    for(const [id,cached] of this.routeNodes)if(!retained.has(id)){cached.node.destroy({children:true});this.routeNodes.delete(id);}
+  private syncGhost() {
+    this.ghost.clear();
+    const { placement } = this.scene, at = this.ghostPoint;
+    if (!placement || !at) return;
+    const model = this.shop.build(placement.skin, false, true);
+    model.position.set(at.x, .14, at.y);
+    this.ghost.add(model);
+    this.outline(at, teal, .25);
   }
-  private drawMinimap(){
-    const canvas=this.mini,ctx=canvas?.getContext("2d");if(!canvas||!ctx)return;
-    const ps=this.sorted().map(o=>({id:o.id,...project(o.position)}));
-    const bounds=this.bounds();
-    const left=bounds.minX-72,right=bounds.maxX+72,top=bounds.minY-100,bottom=bounds.maxY+50;
-    const scale=Math.min((canvas.width-12)/(right-left),(canvas.height-12)/(bottom-top));
-    const mx=(canvas.width-(right-left)*scale)/2-left*scale,my=(canvas.height-(bottom-top)*scale)/2-top*scale;
-    this.miniBounds={x:mx,y:my,scale};
-    ctx.clearRect(0,0,canvas.width,canvas.height);ctx.fillStyle="#101114";ctx.fillRect(0,0,canvas.width,canvas.height);
-    const map=new Map(ps.map(p=>[p.id,p]));
-    for(const l of this.scene.links){const a=map.get(l.source),b=map.get(l.target);if(!a||!b)continue;ctx.strokeStyle="#52637a";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(mx+a.x*scale,my+a.y*scale);ctx.lineTo(mx+b.x*scale,my+b.y*scale);ctx.stroke();}
-    for(const p of ps){ctx.fillStyle=p.id===this.scene.selectedId||this.scene.multi.includes(p.id)?"#a0ffdd":"#6495c3";
-      ctx.fillRect(mx+p.x*scale-2,my+p.y*scale-2,4,4);}
-    const {x,y,zoom}=this.camera;
-    ctx.strokeStyle="#83909f";ctx.lineWidth=1.5;ctx.strokeRect(mx-x/zoom*scale,my-y/zoom*scale,this.width/zoom*scale,this.height/zoom*scale);
-  }
-  private miniClick=(event:MouseEvent)=>{
-    const c=this.mini,b=this.miniBounds;if(!c||!b)return;const rect=c.getBoundingClientRect();
-    const x=(event.clientX-rect.left)*c.width/rect.width,y=(event.clientY-rect.top)*c.height/rect.height;
-    this.camera.x=this.width/2-(x-b.x)/b.scale*this.camera.zoom;
-    this.camera.y=this.height/2-(y-b.y)/b.scale*this.camera.zoom;this.invalidate();
-  };
-  private syncGhost(){
-    for(const child of this.ghost.removeChildren())child.destroy({children:true});
-    if(!this.scene.placement||!this.ghostPoint)return;
-    const g=building(this.scene.placement.category,0,this.scene.placement.name);g.alpha=.48;const p=project(this.ghostPoint);
-    g.position.set(p.x,p.y);this.ghost.addChild(g);
-  }
-  private hit(p:Point){const s=toScene(p,this.camera);return this.sorted().reverse().find(o=>{const q=project(o.position);return Math.abs(s.x-q.x)<=48&&s.y>=q.y-95&&s.y<=q.y+25;});}
-  private tile(p:Point):Point{const t=toTile(p,this.camera);return this.scene.snap?{x:Math.round(t.x),y:Math.round(t.y)}:t;}
-  private bounds(ids?:string[]){
-    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
-    const include=(p:Point)=>{const q=project(p);minX=Math.min(minX,q.x);maxX=Math.max(maxX,q.x);minY=Math.min(minY,q.y);maxY=Math.max(maxY,q.y);};
-    const selected=ids&&new Set(ids);
-    for(const o of this.scene.objects)if(!selected||selected.has(o.id))include(o.position);
-    if(!selected)for(const g of this.scene.groups)for(const p of g.positions)include(p);
-    if(!selected)for(const marker of this.scene.boundary)include(marker.position);
-    if(minX===Infinity)return {minX:0,maxX:0,minY:0,maxY:0,empty:true};
-    return {minX,maxX,minY,maxY,empty:false};
-  }
-  // The foundation follows real placed tiles; it is decorative, not a placement boundary.
-  private foundation(){
-    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
-    const include=(p:Point)=>{minX=Math.min(minX,p.x);minY=Math.min(minY,p.y);maxX=Math.max(maxX,p.x);maxY=Math.max(maxY,p.y);};
-    for(const o of this.sorted())include(o.position);
-    for(const g of this.scene.groups)for(const p of g.positions)include(p);
-    for(const l of this.scene.links)for(const p of l.route?.waypoints??[])include(p);
-    for(const marker of this.scene.boundary)include(marker.position);
-    if(minX===Infinity)return {a:-3.5,b:3.5,c:-3.5,d:3.5};
-    const cx=(minX+maxX)/2,cy=(minY+maxY)/2;
-    const rx=Math.max(2.5,(maxX-minX)/2+1.5),ry=Math.max(2.5,(maxY-minY)/2+1.5);
-    return {a:Math.floor(cx-rx)+.5,b:Math.ceil(cx+rx)-.5,c:Math.floor(cy-ry)+.5,d:Math.ceil(cy+ry)-.5};
-  }
-  private drawFoundation(a:number,b:number,c:number,d:number,zoom:number){
-    const bounds=this.foundation(), {a:x0,b:x1,c:y0,d:y1}=bounds;
-    const p=project({x:x0,y:y0}), q=project({x:x1,y:y0}),r=project({x:x1,y:y1}),s=project({x:x0,y:y1});
-    const thickness=14;
-    this.platform.clear();
-    this.platform.poly([p.x+8,p.y+18,q.x+8,q.y+18,r.x+8,r.y+28,s.x+8,s.y+28]).fill({color:0x07080b,alpha:.40});
-    this.platform.poly([s.x,s.y,r.x,r.y,r.x,r.y+thickness,s.x,s.y+thickness]).fill(0x20242d).stroke({color:0x353c47,width:1});
-    this.platform.poly([q.x,q.y,r.x,r.y,r.x,r.y+thickness,q.x,q.y+thickness]).fill(0x171b23).stroke({color:0x2b3038,width:1});
-    this.platform.poly([p.x,p.y,q.x,q.y,r.x,r.y,s.x,s.y]).fill(0x252a32).stroke({color:0x4d5663,width:1.5/zoom});
-    this.tileGrid.clear();
-    // Limit grid generation to the visible area, including at extreme zoom or spread.
-    for(let i=Math.max(x0,Math.floor(a)-.5);i<=Math.min(x1,b);i++){
-      const u=project({x:i,y:Math.max(y0,c)}),v=project({x:i,y:Math.min(y1,d)});
-      if(c<=y1&&d>=y0)this.tileGrid.moveTo(u.x,u.y).lineTo(v.x,v.y);
-    }
-    for(let i=Math.max(y0,Math.floor(c)-.5);i<=Math.min(y1,d);i++){
-      const u=project({x:Math.max(x0,a),y:i}),v=project({x:Math.min(x1,b),y:i});
-      if(a<=x1&&b>=x0)this.tileGrid.moveTo(u.x,u.y).lineTo(v.x,v.y);
-    }
-    this.tileGrid.stroke({width:.9/zoom,color:0x59616e,alpha:.42});
-  }
+
+  // --- Camera -----------------------------------------------------------------------------------------------------
+
+  /** Move the camera so that everything, or the given components, fill the picture. */
   fit(ids?: string[]) {
-    const bounds=this.bounds(ids);
-    if(bounds.empty&&ids){this.invalidate();return;}
-    let minX=bounds.minX-62,maxX=bounds.maxX+62,minY=bounds.minY-100,maxY=bounds.maxY+65;
-    if(!ids){
-      const f=this.foundation();
-      const p=project({x:f.a,y:f.c}),q=project({x:f.b,y:f.c}),r=project({x:f.b,y:f.d}),s=project({x:f.a,y:f.d});
-      minX=Math.min(minX,s.x-18);maxX=Math.max(maxX,q.x+18);
-      minY=Math.min(minY,p.y-18);maxY=Math.max(maxY,r.y+28);
+    const wanted = ids && new Set(ids), points: Vector3[] = [], corner = (x: number, z: number, half: number, height: number) => {
+      for (const dx of [-half, half]) for (const dz of [-half, half]) points.push(new Vector3(x + dx, 0, z + dz), new Vector3(x + dx, height, z + dz));
+    };
+    for (const { id, position, skin } of this.placed()) if (!wanted || wanted.has(id)) corner(position.x, position.y, wanted ? 1.2 : .9, skin.height);
+    if (!wanted) {
+      for (const { positions } of this.scene.groups) for (const { x, y } of positions) corner(x, y, .7, .2);
+      for (const { position } of this.scene.boundary) corner(position.x, position.y, 1.6, .2);
     }
-    const zoom = clampZoom(Math.min(1.6, (this.width-44)/(maxX-minX), (this.height-72)/(maxY-minY)));
-    this.camera = {zoom,x:this.width/2-(minX+maxX)/2*zoom,y:this.height/2-(minY+maxY)/2*zoom};
+    if (!points.length) { if (wanted) return; corner(0, 0, 2.6, .5); }
+    this.goal = this.frameAll(points, this.goal);
     this.invalidate();
   }
-  zoom(factor: number, origin = {x:this.width/2,y:this.height/2}) {
-    const p = toScene(origin,this.camera), zoom = clampZoom(this.camera.zoom*factor);
-    this.camera = {zoom,x:origin.x-p.x*zoom,y:origin.y-p.y*zoom}; this.invalidate();
+  private frameAll(points: Vector3[], { yaw, pitch }: Pose): Pose {
+    const right = new Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), toViewer = new Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)), up = new Vector3().crossVectors(toViewer, right);
+    const half = Math.tan(Math.PI / 12), { width, height } = this.view, tallest = Math.max(.35, (height - 150) / height) * half, widest = Math.max(.35, (width - 150) / width) * half * width / height;
+    const center = new Vector3();
+    for (const point of points) center.add(point);
+    center.divideScalar(points.length).setY(0);
+    let far = 0;
+    for (let round = 0; round < 4; round++) {
+      far = 0;
+      const spots = points.map((point) => { const local = point.clone().sub(center); return { x: local.dot(right), y: local.dot(up), near: this.view.flat ? 0 : local.dot(toViewer) }; });
+      for (const { x, y, near } of spots) far = Math.max(far, Math.abs(x) / widest + near, Math.abs(y) / tallest + near);
+      const spread = (pick: (spot: { x: number; y: number; near: number }) => number) => { const all = spots.map((spot) => pick(spot) / Math.max(.1, far - spot.near)); return (Math.min(...all) + Math.max(...all)) / 2 * far; };
+      const dx = spread(({ x }) => x), dy = spread(({ y }) => y) / Math.max(.3, Math.sin(pitch));
+      center.x += right.x * dx - Math.sin(yaw) * dy; center.z += right.z * dx - Math.cos(yaw) * dy;
+    }
+    return { yaw, pitch, x: center.x, z: center.z, distance: this.view.clamp(Math.max(5.5, far)) };
   }
-  pan(x: number,y: number) { this.camera.x+=x; this.camera.y+=y; this.invalidate(); }
+  zoom(factor: number, origin?: Point) {
+    const spot = origin && this.ground(origin), distance = this.view.clamp(this.goal.distance / factor), share = distance / this.goal.distance;
+    const hold = spot && Math.hypot(spot.x - this.goal.x, spot.y - this.goal.z) < this.goal.distance * 3 ? spot : { x: this.goal.x, y: this.goal.z };
+    this.goal = { ...this.goal, distance, x: hold.x + (this.goal.x - hold.x) * share, z: hold.y + (this.goal.z - hold.y) * share };
+    this.invalidate();
+  }
+  pan(x: number, y: number) { this.steer(() => this.view.slide(x, y)); }
+  turn(yaw: number, pitch = 0) { this.steer(() => this.view.turn(yaw, pitch)); }
+  look(preset: Preset) { this.face(presets[preset].yaw, presets[preset].pitch); this.fit(); }
+  setFlat(flat: boolean) { this.view.flat = flat; this.invalidate(); }
+  /** Turns the shorter way. */
+  private face(yaw: number, pitch: number) {
+    const from = this.goal.yaw, full = Math.PI * 2, way = ((yaw - from) % full + full * 1.5) % full - Math.PI;
+    this.goal = { ...this.goal, yaw: from + way, pitch };
+    this.invalidate();
+  }
+  /** Applies a change to the final position of the camera, and moves there smoothly. */
+  private steer(change: () => void, now = false) {
+    const pose = this.view.pose;
+    this.view.pose = this.goal;
+    change();
+    this.goal = this.view.pose;
+    if (!now) this.view.pose = pose;
+    this.invalidate();
+  }
+
   private invalidate() {
-    if (!this.ready || this.disposed || this.frame) return;
-    this.frame=requestAnimationFrame(() => { this.frame=0; if (!this.disposed) { try { this.draw(); } catch { this.fail(); this.destroy(); } } });
+    if (!this.renderer || this.disposed || this.frame) return;
+    this.frame = requestAnimationFrame((time) => {
+      this.frame = 0;
+      if (this.disposed) return;
+      try { this.step(time); this.draw(); } catch { this.fail(); this.destroy(); }
+    });
   }
+  private step(time: number) {
+    const { pose } = this.view, { goal } = this, passed = Math.min(50, Math.max(8, time - this.last)), share = 1 - Math.exp(-passed / 70);
+    this.last = time;
+    if (pose === goal) return;
+    const mix = (key: keyof Pose) => pose[key] + (goal[key] - pose[key]) * share;
+    const next = { x: mix("x"), z: mix("z"), yaw: mix("yaw"), pitch: mix("pitch"), distance: mix("distance") };
+    const left = Math.max(Math.abs(goal.yaw - next.yaw), Math.abs(goal.pitch - next.pitch), Math.hypot(goal.x - next.x, goal.z - next.z) / goal.distance, Math.abs(goal.distance / next.distance - 1));
+    this.view.pose = this.motion.matches || left < .0015 ? goal : next;
+    if (this.view.pose !== goal) this.invalidate();
+  }
+
   private draw() {
-    const {x,y,zoom} = this.camera;
-    const percent=Math.round(zoom*100);if(percent!==this.reportedZoom){this.reportedZoom=percent;this.reportZoom?.(percent);}
-    this.world.position.set(x,y); this.world.scale.set(zoom);
-    const corners = [{x:0,y:0},{x:this.width,y:0},{x:0,y:this.height},{x:this.width,y:this.height}].map(p=>toTile(p,this.camera));
-    const a = Math.floor(Math.min(...corners.map(p=>p.x)))-1, b = Math.ceil(Math.max(...corners.map(p=>p.x)))+1;
-    const c = Math.floor(Math.min(...corners.map(p=>p.y)))-1, d = Math.ceil(Math.max(...corners.map(p=>p.y)))+1;
-    // A screen-space dotted texture is independent of the model and camera.
-    // Rebuild it only when the renderer size changes.
-    const gridKey=this.width+"x"+this.height;
-    if(gridKey!==this.gridSize){
-      this.gridSize=gridKey;this.grid.clear();
-      for(let gx=10;gx<this.width;gx+=19)for(let gy=10;gy<this.height;gy+=19)this.grid.circle(gx,gy,.7);
-      this.grid.fill({color:0x515969,alpha:.32});
-    }
-    this.drawFoundation(a,b,c,d,zoom);
-    for(const node of this.nodes.values()) {
-      const p=node.container.position;
-      node.container.visible=p.x*zoom+x > -140*zoom && p.x*zoom+x < this.width+140*zoom &&
-        p.y*zoom+y > -60*zoom && p.y*zoom+y < this.height+110*zoom;
-    }
-    for(const node of this.nodes.values()){
-      node.label.visible=zoom>=.48||node.outline.visible;node.badge.visible=node.label.visible;node.detail.visible=zoom>=1.35;
-      if(node.marker)node.marker.visible=zoom>=.8||node.outline.visible;
-    }
-    this.routesInViewport();this.drawConnectionWire();this.drawHover();this.drawMinimap();this.app.render();
+    const renderer = this.renderer!, { view } = this;
+    view.update();
+    const fog = this.stage.fog as Fog;
+    fog.near = view.pose.distance + view.span * .9 + 4;
+    fog.far = fog.near + view.span + 34;
+    if (view.zoom !== this.reported) { this.reported = view.zoom; this.reportZoom?.(view.zoom); }
+    renderer.render(this.stage, view.camera);
+    this.drawOverlay();
+    this.drawGizmo();
+    this.drawMinimap();
   }
-  private double = (e:MouseEvent)=>{if(this.scene.placement||this.scene.connection)return; const o=this.hit(this.point(e));if(o?.interior)this.actions.enter(o.id);};
-  private drawConnectionWire(){
-    const g=this.connectionWire, connection=this.scene.connection;g.clear();
-    if(!connection||connection.phase==="source")return;
-    const origin=this.scene.objects.find(o=>o.id===connection.originId);
-    const target=connection.targetId&&this.scene.objects.find(o=>o.id===connection.targetId);
-    if(!origin)return;
-    const a=project(origin.position,32);
-    const b=connection.phase==="target"&&target?project(target.position,32):this.connectionPointer?toScene(this.connectionPointer,this.camera):undefined;
-    if(!b)return;
-    const from=connection.direction==="out"?a:b,to=connection.direction==="out"?b:a;
-    const dx=to.x-from.x,dy=to.y-from.y,length=Math.hypot(dx,dy);
-    if(length<1)return;
-    const ux=dx/length,uy=dy/length,zoom=this.camera.zoom,dash=9/zoom,gap=5/zoom;
-    // Bound the stroke work for large scenes, even at extreme zoom.
-    const step=Math.max(dash+gap,length/400);
-    for(let offset=0;offset<length;offset+=step){
-      const end=Math.min(length,offset+step*dash/(dash+gap));
-      g.moveTo(from.x+ux*offset,from.y+uy*offset).lineTo(from.x+ux*end,from.y+uy*end);
+
+  // --- Labels and other flat drawing ------------------------------------------------------------------------------
+
+  private screen(x: number, y: number, z: number) {
+    const spot = new Vector3(x, y, z).project(this.view.camera);
+    return { x: (spot.x + 1) / 2 * this.view.width, y: (1 - spot.y) / 2 * this.view.height, depth: spot.z };
+  }
+  private drawOverlay() {
+    const context = this.overlay.getContext("2d");
+    if (!context) return;
+    const { width, height, pose, scale } = this.view, { selectedId, multi, connection, selectedEdge } = this.scene, ratio = this.overlay.width / width;
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    context.clearRect(0, 0, width, height);
+    const taken: Box[] = [], front = { x: Math.sin(pose.yaw) * .66, z: Math.cos(pose.yaw) * .66 };
+    const outside = (x: number, y: number, depth: number) => depth > 1 || depth < -1 || x < -120 || x > width + 120 || y < -60 || y > height + 60;
+    this.labels = [];
+    const spots = this.placed().map((object) => {
+      const { x, y } = object.position, strong = object.id === selectedId || multi.includes(object.id) || object.id === this.hoverId || object.id === connection?.originId || object.id === connection?.targetId;
+      return { object, strong, at: this.screen(x + front.x, 0, y + front.z) };
+    }).filter(({ at }) => !outside(at.x, at.y, at.depth)).sort((a, b) => Number(b.strong) - Number(a.strong) || a.at.depth - b.at.depth);
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    for (const { object, strong, at } of spots) {
+      if (object.iconHash && scale > 34) this.drawIcon(context, object);
+      if (scale < 30 && !strong) continue;
+      const detail = object.kind !== object.name && (scale >= 86 || strong) ? short(object.kind, 32) : "", inside = object.interior && (scale >= 56 || strong) ? `Opens · ${object.publicPorts} public${object.unmapped ? ` · ${object.unmapped} unmapped` : ""}` : "";
+      const lines = [detail, inside].filter(Boolean), name = short(object.name);
+      context.font = `600 12px ${font}`;
+      let wide = context.measureText(name).width;
+      context.font = `10px ${font}`;
+      for (const line of lines) wide = Math.max(wide, context.measureText(line).width);
+      const box = { left: at.x - wide / 2 - 8, right: at.x + wide / 2 + 8, top: at.y + 2, bottom: at.y + 22 + lines.length * 13 };
+      if (!strong && taken.some((other) => clash(box, other))) continue;
+      taken.push(box);
+      this.labels.push({ id: object.id, box });
+      context.globalAlpha = object.mark === "dimmed" && !strong ? .45 : 1;
+      pill(context, box, 6, css(0x171b22, .92), css(strong ? teal : 0x4a5462, strong ? 1 : .8));
+      context.fillStyle = "#eef2f7"; context.font = `600 12px ${font}`;
+      context.fillText(name, at.x, box.top + 10.5);
+      context.font = `10px ${font}`;
+      lines.forEach((line, index) => { context.fillStyle = line === inside ? css(amber) : "#a9b4c2"; context.fillText(line, at.x, box.top + 24 + index * 13); });
+      context.globalAlpha = 1;
     }
-    g.stroke({color:0x9fffe9,width:2.5/zoom,alpha:.95});
-    const arrow=10/zoom;
-    g.poly([to.x,to.y,to.x-ux*arrow-uy*arrow*.45,to.y-uy*arrow+ux*arrow*.45,
-      to.x-ux*arrow+uy*arrow*.45,to.y-uy*arrow-ux*arrow*.45]).fill(0x9fffe9);
+    for (const marker of this.scene.boundary) {
+      const at = this.screen(marker.position.x, .05, marker.position.y), color = css(marker.target ? amber : 0x9aa5b5), name = short(marker.name);
+      if (outside(at.x, at.y, at.depth)) continue;
+      context.font = `600 12px ${font}`;
+      const wide = Math.max(context.measureText(name).width, 108);
+      pill(context, { left: at.x - wide / 2 - 12, right: at.x + wide / 2 + 12, top: at.y - 17, bottom: at.y + 17 }, 17, css(0x171b22, .95), color);
+      context.fillStyle = color; context.fillText(name, at.x, at.y - 5);
+      context.fillStyle = "#a9b4c2"; context.font = `9px ${font}`; context.fillText(marker.detail, at.x, at.y + 8);
+    }
+    for (const group of this.scene.groups) {
+      const area = groupArea(group);
+      if (!area) continue;
+      const corners = [[area.left, area.top], [area.right, area.top], [area.right, area.bottom], [area.left, area.bottom]].map(([x, z]) => this.screen(x!, 0, z!)), at = corners.reduce((high, corner) => corner.y < high.y ? corner : high);
+      if (outside(at.x, at.y, at.depth)) continue;
+      context.font = `600 11px ${font}`;
+      const text = short(group.name + (group.collapsed ? " · collapsed" : ""), 40), wide = context.measureText(text).width;
+      pill(context, { left: at.x - wide / 2 - 8, right: at.x + wide / 2 + 8, top: at.y - 22, bottom: at.y - 4 }, 5, css(0x22364f, .95), css(0x8fbdf0, .8));
+      context.fillStyle = "#d5e7fb"; context.fillText(text, at.x, at.y - 12.5);
+    }
+    for (const link of this.scene.links) {
+      const drawn = this.links.get(link.id), strong = link.id === selectedEdge || link.id === this.hoverEdge;
+      if (!drawn || !link.label || scale < 62 && !strong) continue;
+      const middle = halfway(drawn.path), at = this.screen(middle.x, middle.y + .04, middle.z), text = short(link.label, 30);
+      if (outside(at.x, at.y, at.depth)) continue;
+      context.font = `${strong ? 600 : 500} 10.5px ${font}`;
+      const wide = context.measureText(text).width, box = { left: at.x - wide / 2 - 6, right: at.x + wide / 2 + 6, top: at.y - 9, bottom: at.y + 9 };
+      if (!strong && taken.some((other) => clash(box, other))) continue;
+      taken.push(box);
+      const color = relationshipStyle(link.kind).color;
+      pill(context, box, 9, css(0x171b22, .9), css(color, strong ? 1 : .55));
+      context.fillStyle = css(new Color(color).lerp(new Color(0xffffff), .4).getHex()); context.fillText(text, at.x, at.y + .5);
+    }
+    this.drawWire(context);
+    const area = this.drag?.action === "area" && this.drag.moved ? this.drag : undefined;
+    if (area) {
+      const { start, last } = area;
+      context.beginPath(); context.rect(Math.min(start.x, last.x), Math.min(start.y, last.y), Math.abs(last.x - start.x), Math.abs(last.y - start.y));
+      context.fillStyle = css(teal, .12); context.strokeStyle = css(teal); context.lineWidth = 1.2; context.fill(); context.stroke();
+    }
   }
-  private drawHover(){
-    const node=this.hoverId?this.nodes.get(this.hoverId):undefined;this.hover.clear();
-    if(!node||node.outline.visible)return;
-    const {x,y}=node.container.position;
-    this.hover.poly([x,y-29,x+52,y,x,y+29,x-52,y]).fill({color:0x9fd8ff,alpha:.16}).stroke({width:1.8,color:0x9fd8ff,alpha:.85});
+  private drawIcon(context: CanvasRenderingContext2D, { iconHash, position, skin }: WorldObject) {
+    const hash = iconHash!, image = this.icons.get(hash);
+    if (image === undefined) {
+      this.icons.set(hash, null);
+      void loadIcon(hash).then((loaded) => { this.icons.set(hash, loaded); this.invalidate(); }).catch(() => undefined);
+    }
+    if (!image) return;
+    const at = this.screen(position.x, skin.height + .08, position.y);
+    context.drawImage(image, at.x - 12, at.y - 24, 24, 24);
   }
-  private setHover(id?:string){if(id===this.hoverId)return;this.hoverId=id;this.app.canvas.style.cursor=id?"pointer":"";this.invalidate();}
-  private drawLasso(to?:Point){
-    this.lasso.clear();const from=this.drag?.start;
-    if(from&&to)this.lasso.rect(Math.min(from.x,to.x),Math.min(from.y,to.y),Math.abs(to.x-from.x),Math.abs(to.y-from.y))
-      .fill({color:0x5eead4,alpha:.1}).stroke({width:1.2,color:0x5eead4,alpha:.9});
+  private drawWire(context: CanvasRenderingContext2D) {
+    const { connection, objects } = this.scene;
+    if (!connection || connection.phase === "source") return;
+    const spot = (id: string | undefined) => { const object = objects.find((entry) => entry.id === id); return object && this.screen(object.position.x, object.skin.height * .6, object.position.y); };
+    const origin = spot(connection.originId), other = connection.phase === "target" ? spot(connection.targetId) : this.pointer;
+    if (!origin || !other) return;
+    const [from, to] = connection.direction === "out" ? [origin, other] : [other, origin], angle = Math.atan2(to.y - from.y, to.x - from.x);
+    if (distance(from, to) < 2) return;
+    context.strokeStyle = context.fillStyle = "#9fffe9"; context.lineWidth = 2.5;
+    context.setLineDash([9, 5]); context.beginPath(); context.moveTo(from.x, from.y); context.lineTo(to.x, to.y); context.stroke(); context.setLineDash([]);
+    context.beginPath(); context.moveTo(to.x, to.y);
+    for (const side of [-.42, .42]) context.lineTo(to.x - Math.cos(angle + side) * 13, to.y - Math.sin(angle + side) * 13);
+    context.fill();
+  }
+
+  /** The axis ball: drag it to turn, or press an end to look along that axis. */
+  private drawGizmo() {
+    const canvas = this.parts.gizmo, context = canvas?.getContext("2d");
+    if (!canvas || !context) return;
+    const size = canvas.clientWidth || 84, ratio = Math.min(devicePixelRatio || 1, 2), { yaw, pitch } = this.view.pose, middle = size / 2, reach = middle - 13;
+    if (canvas.width !== Math.round(size * ratio)) canvas.width = canvas.height = Math.round(size * ratio);
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    context.clearRect(0, 0, size, size);
+    context.beginPath(); context.arc(middle, middle, middle - 1, 0, Math.PI * 2); context.fillStyle = css(0x1a1e26, .82); context.fill();
+    const ends = [
+      { axis: [1, 0, 0], name: "X", color: 0xff7a85, yaw: Math.PI / 2, pitch: .12 }, { axis: [-1, 0, 0], name: "", color: 0xff7a85, yaw: -Math.PI / 2, pitch: .12 },
+      { axis: [0, 0, 1], name: "Y", color: 0x8ddb6e, yaw: 0, pitch: .12 }, { axis: [0, 0, -1], name: "", color: 0x8ddb6e, yaw: Math.PI, pitch: .12 },
+      { axis: [0, 1, 0], name: "Z", color: 0x6fa8ff, yaw: presets.top.yaw, pitch: presets.top.pitch },
+    ].map(({ axis: [x, y, z], ...end }) => ({
+      ...end, x: middle + (x! * Math.cos(yaw) - z! * Math.sin(yaw)) * reach,
+      y: middle - (y! * Math.cos(pitch) - (x! * Math.sin(yaw) + z! * Math.cos(yaw)) * Math.sin(pitch)) * reach, near: y! * Math.sin(pitch) + (x! * Math.sin(yaw) + z! * Math.cos(yaw)) * Math.cos(pitch),
+    })).sort((a, b) => a.near - b.near);
+    context.textAlign = "center"; context.textBaseline = "middle"; context.font = `700 10px ${font}`; context.lineWidth = 2;
+    for (const { x, y, name, color, near } of ends) {
+      context.globalAlpha = .62 + (near + 1) * .19;
+      if (name) { context.beginPath(); context.moveTo(middle, middle); context.lineTo(x, y); context.strokeStyle = css(color); context.stroke(); }
+      context.beginPath(); context.arc(x, y, name ? 8.5 : 6, 0, Math.PI * 2);
+      context.fillStyle = name ? css(color) : css(0x262c36); context.fill();
+      if (name) { context.fillStyle = "#12151b"; context.fillText(name, x, y + .5); } else { context.strokeStyle = css(color, .8); context.stroke(); }
+    }
+    context.globalAlpha = 1;
+    this.gizmoTips = ends.reverse();
+  }
+  private gizmoPoint(event: PointerEvent) { const box = this.parts.gizmo!.getBoundingClientRect(); return { x: event.clientX - box.left, y: event.clientY - box.top }; }
+  private readonly gizmoDown = (event: PointerEvent) => {
+    if (event.button) return;
+    event.preventDefault();
+    this.gizmoDrag = { id: event.pointerId, last: this.gizmoPoint(event), moved: false };
+    this.parts.gizmo!.setPointerCapture(event.pointerId);
+  };
+  private readonly gizmoMove = (event: PointerEvent) => {
+    const drag = this.gizmoDrag, at = this.gizmoPoint(event);
+    if (!drag || drag.id !== event.pointerId || !drag.moved && distance(at, drag.last) < 3) return;
+    drag.moved = true;
+    this.steer(() => this.view.turn((drag.last.x - at.x) * .022, (at.y - drag.last.y) * .018), true);
+    drag.last = at;
+  };
+  private readonly gizmoUp = (event: PointerEvent) => {
+    const drag = this.gizmoDrag;
+    this.gizmoDrag = undefined;
+    if (!drag || drag.moved || event.type === "pointercancel") return;
+    const tip = this.gizmoTips.find((end) => distance(end, drag.last) < 11);
+    if (tip) { this.face(tip.yaw, tip.pitch); this.fit(); }
+  };
+
+  /** The overview looks straight down, and turns with the camera. */
+  private drawMinimap() {
+    const canvas = this.parts.mini, context = canvas?.getContext("2d");
+    if (!canvas || !context) return;
+    const { yaw } = this.view.pose, cos = Math.cos(yaw), sin = Math.sin(yaw), flat = (x: number, z: number) => ({ x: x * cos - z * sin, y: x * sin + z * cos });
+    const { left, right, top, bottom } = this.area, slab = [flat(left, top), flat(right, top), flat(right, bottom), flat(left, bottom)];
+    const xs = slab.map(({ x }) => x), ys = slab.map(({ y }) => y), low = { x: Math.min(...xs), y: Math.min(...ys) }, high = { x: Math.max(...xs), y: Math.max(...ys) };
+    const scale = Math.min((canvas.width - 16) / (high.x - low.x), (canvas.height - 16) / (high.y - low.y)), x = canvas.width / 2 - (low.x + high.x) / 2 * scale, y = canvas.height / 2 - (low.y + high.y) / 2 * scale;
+    this.miniMap = { x, y, scale };
+    const trace = (points: Point[]) => { context.beginPath(); points.forEach((point, index) => index ? context.lineTo(x + point.x * scale, y + point.y * scale) : context.moveTo(x + point.x * scale, y + point.y * scale)); };
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = "#101318"; context.fillRect(0, 0, canvas.width, canvas.height);
+    trace(slab); context.closePath(); context.fillStyle = "#222833"; context.fill();
+    context.strokeStyle = "#56657a"; context.lineWidth = 1;
+    for (const { path } of this.links.values()) { trace(path.map((point) => flat(point.x, point.z))); context.stroke(); }
+    for (const { id, position, skin } of this.placed()) {
+      const at = flat(position.x, position.y), strong = id === this.scene.selectedId || this.scene.multi.includes(id), size = strong ? 4 : 3;
+      context.fillStyle = strong ? "#ffffff" : css(skin.accent);
+      context.fillRect(x + at.x * scale - size, y + at.y * scale - size, size * 2, size * 2);
+    }
+    const { width, height, pose } = this.view, reach = pose.distance * 2.5;
+    const seen = [[0, height], [0, 0], [width, 0], [width, height]].map(([px, py]) => {
+      const spot = this.ground({ x: px!, y: py! }), far = spot && Math.hypot(spot.x - pose.x, spot.y - pose.z);
+      if (spot && far! < reach) return flat(spot.x, spot.y);
+      // A look over the horizon has no end, so the shape stops at a fixed distance.
+      const ray = this.sight({ x: px!, y: py! }).direction, length = Math.hypot(ray.x, ray.z) || 1;
+      return flat(pose.x + ray.x / length * reach, pose.z + ray.z / length * reach);
+    });
+    trace(seen); context.closePath(); context.fillStyle = "rgba(94,234,212,.09)"; context.fill(); context.strokeStyle = "#7fd8ca"; context.lineWidth = 1.5; context.stroke();
+  }
+  private readonly miniClick = (event: MouseEvent) => {
+    const canvas = this.parts.mini, map = this.miniMap;
+    if (!canvas || !map) return;
+    const box = canvas.getBoundingClientRect(), u = ((event.clientX - box.left) * canvas.width / box.width - map.x) / map.scale, v = ((event.clientY - box.top) * canvas.height / box.height - map.y) / map.scale;
+    const cos = Math.cos(this.view.pose.yaw), sin = Math.sin(this.view.pose.yaw);
+    this.goal = { ...this.goal, x: u * cos + v * sin, z: v * cos - u * sin };
     this.invalidate();
+  };
+
+  // --- Finding things under the pointer ---------------------------------------------------------------------------
+
+  private sight({ x, y }: Point): Ray {
+    this.ray.setFromCamera(new Vector2(x / this.view.width * 2 - 1, 1 - y / this.view.height * 2), this.view.camera);
+    const { ray } = this.ray;
+    // A parallel camera also shows what stands beside or behind it.
+    if (this.view.flat) ray.origin.addScaledVector(ray.direction, -(this.view.pose.distance * 6 + this.view.span * 3));
+    return ray;
   }
-  private inside(a:Point,b:Point){
-    const p=toScene({x:Math.min(a.x,b.x),y:Math.min(a.y,b.y)},this.camera),q=toScene({x:Math.max(a.x,b.x),y:Math.max(a.y,b.y)},this.camera);
-    return this.sorted().filter(o=>{const at=project(o.position);return at.x>=p.x&&at.x<=q.x&&at.y>=p.y&&at.y<=q.y;}).map(o=>o.id);
+  private ground(point: Point): Point | undefined {
+    const { origin, direction } = this.sight(point);
+    if (direction.y > -.004) return undefined;
+    const length = -origin.y / direction.y;
+    return { x: origin.x + direction.x * length, y: origin.z + direction.z * length };
   }
-  private contextMenu=(e:MouseEvent)=>{
-    const object=this.hit(this.point(e));
-    if(!object)return;
-    e.preventDefault();
-    if(!this.scene.editable||this.pending)return;
-    this.cancel();this.actions.beginConnection(object.id,{x:e.clientX,y:e.clientY});
-  };
-  private pointerLeave=()=>{this.setHover();if(this.connectionPointer){this.connectionPointer=undefined;this.invalidate();}};
-  private point = (e: MouseEvent | WheelEvent) => {const r=this.app.canvas.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};};
-  private down = (e: PointerEvent) => {
-    if(e.button!==0 && e.button!==1) return;
-    e.preventDefault(); this.host.focus({preventScroll:true});
-    const start=this.point(e),pan=e.button===1||this.space;
-    const object=!pan&&!this.scene.placement?this.hit(start):undefined;
-    this.drag={start,camera:{...this.camera},pan,id:e.pointerId,object};
-    if(object&&!this.scene.connection)this.actions.select(object.id,e.shiftKey||e.ctrlKey||e.metaKey);
-    this.app.canvas.setPointerCapture(e.pointerId);
-  };
-  private move = (e: PointerEvent) => {
-    const p=this.point(e), d=this.drag;
-    if(this.scene.connection?.phase==="pick"){this.connectionPointer=p;this.invalidate();}
-    if(this.scene.editable&&!this.pending&&this.scene.placement&&!d?.pan){this.ghostPoint=this.tile(p);this.syncGhost();this.invalidate();}
-    if(!d)this.setHover(this.scene.placement?undefined:this.hit(p)?.id);
-    if(!d||e.pointerId!==d.id)return;
-    if(d.pan){this.camera.x=d.camera.x+p.x-d.start.x;this.camera.y=d.camera.y+p.y-d.start.y;this.invalidate();return;}
-    if(this.scene.connection){if(Math.hypot(p.x-d.start.x,p.y-d.start.y)>=4)d.moved=true;return;}
-    if(!d.object&&!this.scene.placement){
-      if(!d.moved&&Math.hypot(p.x-d.start.x,p.y-d.start.y)<4)return;
-      d.moved=true;this.drawLasso(p);return;
+  private tile(point: Point) {
+    const spot = this.ground(point);
+    return spot && (this.scene.snap ? { x: Math.round(spot.x), y: Math.round(spot.y) } : spot);
+  }
+  private hit(point: Point): WorldObject | undefined {
+    const ray = this.sight(point), box = new Box3(), spot = new Vector3();
+    let found: WorldObject | undefined, near = Infinity;
+    for (const object of this.placed()) {
+      const { x, y } = object.position;
+      box.min.set(x - .48, 0, y - .48); box.max.set(x + .48, object.skin.height, y + .48);
+      const far = ray.intersectBox(box, spot) ? spot.distanceTo(ray.origin) : Infinity;
+      if (far < near) { near = far; found = object; }
     }
-    if(!this.scene.editable||this.pending||!d.object)return;
-    if(Math.hypot(p.x-d.start.x,p.y-d.start.y)<4&&!d.moved)return;
-    d.moved=true;
-    const delta=inverse({x:(p.x-d.start.x)/this.camera.zoom,y:(p.y-d.start.y)/this.camera.zoom});
-    const pos={x:d.object.position.x+delta.x,y:d.object.position.y+delta.y};
-    const target={x:this.scene.snap?Math.round(pos.x):pos.x,y:this.scene.snap?Math.round(pos.y):pos.y},from=d.object.position,id=d.object.id;
-    // Dragging one of several selected buildings moves all of them by the same offset.
-    const moving=this.scene.multi.includes(id)?this.scene.objects.filter(o=>this.scene.multi.includes(o.id)):[d.object];
-    this.preview=new Map(moving.map(o=>[o.id,o.id===id?{...from,...target}:{...o.position,x:o.position.x+target.x-from.x,y:o.position.y+target.y-from.y}]));
-    this.sync();
-  };
-  private up = (e: PointerEvent) => {
-    const d=this.drag;this.drag=undefined;this.drawLasso();
-    if(!d||d.id!==e.pointerId||d.pan) return;
-    if(this.scene.connection){
-      if(this.scene.editable&&!this.pending&&this.scene.connection.phase==="pick"&&!d.moved&&d.object&&
-          this.hit(this.point(e))?.id===d.object.id&&d.object.id!==this.scene.connection.originId)
-        this.actions.pickConnectionTarget(d.object.id,{x:e.clientX,y:e.clientY});
-      return;
-    }
-    if(this.scene.editable&&!this.pending&&this.scene.placement){this.actions.place(this.tile(this.point(e)));return;}
-    if(d.moved&&!d.object&&!this.scene.placement){
-      const ids=this.inside(d.start,this.point(e)),additive=e.shiftKey||e.ctrlKey||e.metaKey;
-      if(ids.length||!additive)this.actions.selectArea(ids,additive);
-      return;
-    }
-    const preview=this.preview;this.preview=undefined;
-    if(preview&&d.moved){
-      const original=d.object?.position,next=d.object&&preview.get(d.object.id);
-      if(!this.scene.editable||this.pending||!original||!next||
-          (original.x===next.x&&original.y===next.y)){
-        this.sync();return;
+    if (found) return found;
+    const label = this.labels.find(({ box: { left, right, top, bottom } }) => point.x >= left && point.x <= right && point.y >= top && point.y <= bottom);
+    return label && this.placed().find(({ id }) => id === label.id);
+  }
+  private hitLink(point: Point) {
+    let found: string | undefined, near = 8;
+    for (const [id, { path }] of this.links) {
+      const spots = path.map(({ x, y, z }) => this.screen(x, y, z));
+      for (let index = 1; index < spots.length; index++) {
+        const a = spots[index - 1]!, b = spots[index]!;
+        if (Math.abs(a.depth) > 1 || Math.abs(b.depth) > 1) continue;
+        const dx = b.x - a.x, dy = b.y - a.y, share = Math.min(1, Math.max(0, ((point.x - a.x) * dx + (point.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+        const far = distance(point, { x: a.x + dx * share, y: a.y + dy * share });
+        if (far < near) { near = far; found = id; }
       }
-      const pending={positions:preview,workingVersion:this.scene.workingVersion};
-      this.pending=pending;
-      this.sync();
-      void this.actions.move(preview).then(ok=>{
-        if(!ok&&this.pending===pending){this.pending=undefined;if(!this.disposed)this.sync();}
-      }).catch(()=>{
-        if(this.pending===pending){this.pending=undefined;if(!this.disposed)this.sync();}
-      });
+    }
+    return found;
+  }
+  private hover(id?: string, edge?: string) {
+    if (id === this.hoverId && edge === this.hoverEdge) return;
+    this.hoverId = id; this.hoverEdge = edge;
+    this.sync();
+  }
+
+  // --- Pointer and keyboard ---------------------------------------------------------------------------------------
+
+  private point(event: MouseEvent): Point { const box = this.renderer!.domElement.getBoundingClientRect(); return { x: event.clientX - box.left, y: event.clientY - box.top }; }
+  private cursor(value = "") { if (this.renderer) this.renderer.domElement.style.cursor = value; }
+
+  private readonly down = (event: PointerEvent) => {
+    if (event.button > 2) return;
+    event.preventDefault();
+    this.host.focus({ preventScroll: true });
+    const start = this.point(event), { button } = event, many = event.shiftKey || event.ctrlKey || event.metaKey, { scene } = this;
+    this.renderer!.domElement.setPointerCapture(event.pointerId);
+    if (event.pointerType === "touch") {
+      this.fingers.set(event.pointerId, start);
+      if (this.fingers.size > 1) { this.stop(); return; }
+    }
+    if (this.drag) return;
+    const object = button === 1 || this.space || scene.placement ? undefined : this.hit(start);
+    let action: Drag["action"] = "turn";
+    if (button === 2 || button === 0 && this.space || button === 1 && event.shiftKey) action = "pan";
+    else if (button === 0 && scene.placement) action = "turn";
+    else if (button === 0 && object) action = scene.connection ? "click" : scene.editable && !this.pending ? "object" : "turn";
+    else if (button === 0 && many && !scene.connection) action = "area";
+    this.drag = { id: event.pointerId, start, last: start, action, button, moved: false, ...(object && { object }), ground: this.ground(start) };
+    if (button === 0 && object && !scene.connection) this.actions.select(object.id, many);
+  };
+  private readonly move = (event: PointerEvent) => {
+    const at = this.point(event), { drag, scene } = this;
+    if (this.fingers.has(event.pointerId) && this.fingers.size > 1) { this.pinch(event.pointerId, at); return; }
+    this.pointer = at;
+    if (scene.connection?.phase === "pick") this.invalidate();
+    if (scene.placement && scene.editable && !this.pending && !drag?.moved) {
+      const spot = this.tile(at);
+      if (spot?.x !== this.ghostPoint?.x || spot?.y !== this.ghostPoint?.y) { this.ghostPoint = spot; this.sync(); }
+    }
+    if (!drag) {
+      const object = scene.placement ? undefined : this.hit(at), link = object || scene.placement || scene.connection ? undefined : this.hitLink(at);
+      this.hover(object?.id, link);
+      this.cursor(object || link ? "pointer" : scene.placement ? "copy" : "");
       return;
     }
-    const o=this.hit(this.point(e));if(o&&!d.object)this.actions.select(o.id);
+    if (drag.id !== event.pointerId || !drag.moved && distance(at, drag.start) < 4) return;
+    drag.moved = true;
+    const { last } = drag;
+    drag.last = at;
+    if (drag.action === "turn") { this.cursor("grabbing"); this.steer(() => this.view.turn((last.x - at.x) * .0075, (at.y - last.y) * .006), true); }
+    else if (drag.action === "pan") { this.cursor("move"); this.steer(() => this.view.slide(at.x - last.x, at.y - last.y), true); }
+    else if (drag.action === "area") this.invalidate();
+    else if (drag.action === "object" && drag.object) this.carry(drag.object, drag.ground, at);
   };
-  private cancel = () => {this.drag=undefined;this.preview=undefined;this.drawLasso();this.sync();};
-  private wheel = (e: WheelEvent) => {e.preventDefault();this.zoom(Math.exp(-e.deltaY*.0015),this.point(e));};
-  private keyDown = (e: KeyboardEvent) => {
-    if(e.key==="Enter"&&!this.scene.placement&&!this.scene.connection){const o=this.scene.objects.find(o=>o.id===this.scene.selectedId);if(o?.interior)this.actions.enter(o.id);e.preventDefault();}
-    if(e.key==="Escape"){this.cancel();this.actions.cancel();e.preventDefault();}
-    if(e.key===" "){this.space=true;e.preventDefault();}
-    if(e.key==="ArrowLeft") {this.pan(48,0);e.preventDefault();}
-    if(e.key==="ArrowRight") {this.pan(-48,0);e.preventDefault();}
-    if(e.key==="ArrowUp") {this.pan(0,48);e.preventDefault();}
-    if(e.key==="ArrowDown") {this.pan(0,-48);e.preventDefault();}
-    if(e.key==="+"||e.key==="=")this.zoom(1.2);
-    if(e.key==="-")this.zoom(1/1.2);
-  };
-  private keyUp = (e: KeyboardEvent) => {if(e.key===" ")this.space=false;};
-  private blur = () => {this.space=false;};
-  private contextLost = (e: Event) => {e.preventDefault();if(!this.disposed){this.fail();this.destroy();}};
-  destroy() { if(this.disposed)return;this.disposed=true;if(this.ready)this.cleanup(); }
-  private cleanup() {
-    if(this.frame)cancelAnimationFrame(this.frame);this.observer?.disconnect();
-    this.mini?.removeEventListener("click",this.miniClick);
-    this.host.removeEventListener("keydown",this.keyDown);this.host.removeEventListener("keyup",this.keyUp);this.host.removeEventListener("blur",this.blur);
-    const canvas=this.app.canvas;
-    canvas.removeEventListener("pointerdown",this.down);canvas.removeEventListener("dblclick",this.double);canvas.removeEventListener("contextmenu",this.contextMenu);canvas.removeEventListener("pointerleave",this.pointerLeave);canvas.removeEventListener("pointermove",this.move);canvas.removeEventListener("pointerup",this.up);
-    canvas.removeEventListener("pointercancel",this.cancel);canvas.removeEventListener("wheel",this.wheel);canvas.removeEventListener("webglcontextlost",this.contextLost);
-    this.app.destroy({removeView:true},{children:true});this.nodes.clear();this.routeNodes.clear();this.ready=false;
+  private carry({ id, position: from }: WorldObject, start: Point | undefined, at: Point) {
+    const { scene } = this, spot = this.ground(at);
+    if (!scene.editable || this.pending || !start || !spot || Math.hypot(spot.x - this.view.pose.x, spot.y - this.view.pose.z) > this.view.pose.distance * 4) return;
+    const free = { x: from.x + spot.x - start.x, y: from.y + spot.y - start.y }, to = scene.snap ? { x: Math.round(free.x), y: Math.round(free.y) } : free;
+    // Dragging one of several selected components moves all of them by the same offset.
+    const moving = scene.objects.filter((object) => object.id === id || scene.multi.includes(id) && scene.multi.includes(object.id));
+    this.preview = new Map(moving.map(({ id: key, position }) => [key, { ...position, x: position.x + to.x - from.x, y: position.y + to.y - from.y }]));
+    this.sync();
   }
+  private readonly up = (event: PointerEvent) => {
+    this.fingers.delete(event.pointerId);
+    const { drag, scene, preview } = this, at = this.point(event);
+    if (!drag || drag.id !== event.pointerId) return;
+    this.drag = undefined;
+    this.cursor();
+    this.invalidate();
+    const many = event.shiftKey || event.ctrlKey || event.metaKey, page = { x: event.clientX, y: event.clientY };
+    if (drag.moved) {
+      if (drag.action === "area") {
+        const inside = this.inside(drag.start, at);
+        if (inside.length || !many) this.actions.selectArea(inside, many);
+      }
+      this.preview = undefined;
+      if (drag.action === "object" && preview && drag.object) this.commit(preview, drag.object);
+      return;
+    }
+    if (drag.button === 2) {
+      if (drag.object && scene.editable && !this.pending) this.actions.beginConnection(drag.object.id, page);
+      return;
+    }
+    if (drag.button) return;
+    if (scene.placement) { const spot = this.tile(at); if (spot && scene.editable && !this.pending) this.actions.place(spot); return; }
+    if (scene.connection) {
+      if (scene.editable && !this.pending && scene.connection.phase === "pick" && drag.object && drag.object.id !== scene.connection.originId) this.actions.pickConnectionTarget(drag.object.id, page);
+      return;
+    }
+    if (drag.object || many) return;
+    const link = this.hitLink(at);
+    if (link) this.actions.selectEdge(link); else this.actions.selectArea([], false);
+  };
+  private commit(positions: ReadonlyMap<string, WorldPosition>, { id, position }: WorldObject) {
+    const next = positions.get(id);
+    if (!this.scene.editable || this.pending || !next || next.x === position.x && next.y === position.y && next.rotation === position.rotation) { this.sync(); return; }
+    const pending = this.pending = { positions, workingVersion: this.scene.workingVersion };
+    this.sync();
+    const undo = () => { if (this.pending === pending) { this.pending = undefined; if (!this.disposed) this.sync(); } };
+    void this.actions.move(positions).then((done) => { if (!done) undo(); }, undo);
+  }
+  private inside(a: Point, b: Point) {
+    const box = { left: Math.min(a.x, b.x), right: Math.max(a.x, b.x), top: Math.min(a.y, b.y), bottom: Math.max(a.y, b.y) };
+    return this.placed().filter(({ position, skin }) => {
+      const at = this.screen(position.x, skin.height / 3, position.y);
+      return Math.abs(at.depth) <= 1 && at.x >= box.left && at.x <= box.right && at.y >= box.top && at.y <= box.bottom;
+    }).map(({ id }) => id);
+  }
+  /** Two fingers move and zoom. */
+  private pinch(id: number, at: Point) {
+    const other = [...this.fingers].find(([key]) => key !== id)![1], before = this.fingers.get(id)!;
+    this.fingers.set(id, at);
+    const middle = { x: (at.x + other.x) / 2, y: (at.y + other.y) / 2 };
+    this.steer(() => this.view.slide((at.x - before.x) / 2, (at.y - before.y) / 2), true);
+    this.zoom(distance(at, other) / Math.max(1, distance(before, other)), middle);
+  }
+  private readonly stop = () => { this.drag = undefined; this.preview = undefined; this.cursor(); this.sync(); };
+  private readonly leave = (event: PointerEvent) => { if (event.pointerType === "touch") this.fingers.delete(event.pointerId); this.pointer = undefined; if (!this.drag) this.hover(); this.invalidate(); };
+  private readonly double = (event: MouseEvent) => {
+    if (this.scene.placement || this.scene.connection) return;
+    const object = this.hit(this.point(event));
+    if (object?.interior) this.actions.enter(object.id); else if (object) this.fit([object.id]);
+  };
+  /** The menu key and a long press have no button of their own. A right click is handled when the button goes up. */
+  private readonly contextMenu = (event: MouseEvent) => {
+    event.preventDefault();
+    const { pointerType, button } = event as PointerEvent;
+    if (pointerType === "mouse" && button === 2 || !this.scene.editable || this.pending) return;
+    const object = this.hit(this.point(event));
+    if (object) { this.stop(); this.actions.beginConnection(object.id, { x: event.clientX, y: event.clientY }); }
+  };
+  private readonly wheel = (event: WheelEvent) => {
+    event.preventDefault();
+    const lines = event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? 300 : 1;
+    this.zoom(Math.exp(-Math.max(-240, Math.min(240, event.deltaY * lines)) * .0016), this.point(event));
+  };
+  /** Turns the selection a quarter on its own tile. */
+  private spin() {
+    const { scene } = this, ids = scene.multi.length ? scene.multi : [scene.selectedId], chosen = scene.objects.filter(({ id }) => ids.includes(id));
+    if (!scene.editable || this.pending || scene.placement || scene.connection || !chosen[0]) return;
+    this.commit(new Map(chosen.map(({ id, position }) => [id, { ...position, rotation: ((position.rotation ?? 0) + 90) % 360 as 0 | 90 | 180 | 270 }])), chosen[0]);
+  }
+  private readonly keyDown = (event: KeyboardEvent) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const { scene } = this, chosen = scene.multi.length ? scene.multi : scene.selectedId ? [scene.selectedId] : undefined, eighth = Math.PI / 4, step = event.shiftKey;
+    const keys: Record<string, () => void> = {
+      Enter: () => { const object = scene.objects.find(({ id }) => id === scene.selectedId); if (object?.interior && !scene.placement && !scene.connection) this.actions.enter(object.id); },
+      Escape: () => { this.stop(); this.actions.cancel(); },
+      " ": () => { this.space = true; },
+      ArrowLeft: () => step ? this.turn(-.2) : this.pan(60, 0), ArrowRight: () => step ? this.turn(.2) : this.pan(-60, 0),
+      ArrowUp: () => step ? this.turn(0, .12) : this.pan(0, 60), ArrowDown: () => step ? this.turn(0, -.12) : this.pan(0, -60),
+      "+": () => this.zoom(1.25), "=": () => this.zoom(1.25), "-": () => this.zoom(.8),
+      "1": () => this.look("front"), "3": () => this.look("side"), "7": () => this.look("top"), "0": () => this.look("corner"), Home: () => this.look("corner"),
+      f: () => this.fit(chosen), q: () => this.turn(-eighth), e: () => this.turn(eighth), r: () => this.spin(),
+    };
+    const run = keys[event.key.length === 1 ? event.key.toLowerCase() : event.key];
+    if (run) { event.preventDefault(); run(); }
+  };
+  private readonly keyUp = (event: KeyboardEvent) => { if (event.key === " ") this.space = false; };
+  private readonly blur = () => { this.space = false; };
+  private readonly contextLost = (event: Event) => { event.preventDefault(); if (!this.disposed) { this.fail(); this.destroy(); } };
+
+  destroy() {
+    if (this.disposed) return;
+    this.disposed = true;
+    if (this.frame) cancelAnimationFrame(this.frame);
+    this.observer?.disconnect();
+    if (!this.renderer) return;
+    remembered.set(this.parts.viewId, { pose: this.goal, flat: this.view.flat });
+    this.listen(false);
+    for (const id of [...this.links.keys()]) this.removeLink(id);
+    for (const child of this.plates.children) (child as Mesh).geometry.dispose();
+    clear(this.base);
+    this.frameShape.dispose(); this.fillShape.dispose();
+    for (const material of this.paints.values()) material.dispose();
+    this.shop.dispose();
+    this.sun.dispose();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+    this.renderer.domElement.remove();
+    this.overlay.remove();
+  }
+}
+
+function groupArea({ positions }: WorldGroup): Box | undefined {
+  if (!positions.length) return undefined;
+  const xs = positions.map(({ x }) => x), ys = positions.map(({ y }) => y), room = .78;
+  return { left: Math.min(...xs) - room, right: Math.max(...xs) + room, top: Math.min(...ys) - room, bottom: Math.max(...ys) + room };
+}
+function pill(context: CanvasRenderingContext2D, { left, top, right, bottom }: Box, radius: number, fill: string, stroke: string) {
+  context.beginPath(); context.roundRect(left, top, right - left, bottom - top, radius);
+  context.fillStyle = fill; context.fill(); context.strokeStyle = stroke; context.lineWidth = 1; context.stroke();
+}
+/** Removes children that own their geometry and material. */
+function clear(group: Group) {
+  for (const child of group.children as (Object3D & Partial<Mesh>)[]) { child.geometry?.dispose(); for (const material of [child.material ?? []].flat()) material.dispose(); }
+  group.clear();
 }

@@ -2,6 +2,8 @@ import type { ArchitectureDocument } from "@systemarch/domain";
 import type { Branch, Project, Revision } from "@systemarch/local-http";
 import { useCallback, useEffect, useState } from "react";
 import { errorMessage, projectPage, readRevision } from "../projects/api.js";
+import { EmptyState, ToolShell } from "../../components/ToolShell.js";
+import { UiIcon } from "../../components/UiIcon.js";
 import styles from "../projects/projects.module.css";
 import type { useBranchCommands } from "../projects/useBranchCommands.js";
 import { createBranch, readHistory, restoreRevision, saveRevision } from "./api.js";
@@ -10,11 +12,17 @@ import { MergeForm } from "./MergeForm.js";
 
 type Commands = ReturnType<typeof useBranchCommands>;
 const working = "working";
+const pages = {
+  revisions: { label: "Revisions", icon: "clock", intro: "Saved moments you can look at or go back to at any time." },
+  compare: { label: "Compare", icon: "eye", intro: "See what changed between two moments." },
+  merge: { label: "Merge", icon: "branch", intro: "Bring the changes of another branch into this one." },
+} as const;
+const kinds: Record<Revision["kind"], string> = { named: "Saved by you", recovery: "Automatic copy", merge: "Merge", import: "Import", snapshot: "Kept for a simulation run" };
 
 export function HistoryPanel({ project, branch, commands, close }: { project: Project; branch: Branch; commands: Commands; close: () => void }) {
   const [revisions, setRevisions] = useState<Revision[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
-  const [page, setPage] = useState<"revisions" | "compare" | "merge">("revisions");
+  const [page, setPage] = useState<keyof typeof pages>("revisions");
   const [feedback, setFeedback] = useState<{ error: boolean; message: string }>();
   const [busy, setBusy] = useState(false);
   const [label, setLabel] = useState("");
@@ -56,29 +64,8 @@ export function HistoryPanel({ project, branch, commands, close }: { project: Pr
   const current = branches.find(({ id }) => id === branch.id);
   const selected = revisions.find(({ id }) => id === selectedId);
   return (
-    <section className={styles.engineeringWorkspace} aria-label="History and branches">
-      <header className={styles.engineeringHeader}>
-        <h2>History and branches</h2>
-        <div className={styles.editorActions}>
-          {(["revisions", "compare", "merge"] as const).map((name) => (
-            <button key={name} type="button" aria-pressed={page === name} onClick={() => setPage(name)}>
-              {name === "revisions" ? "Revisions" : name === "compare" ? "Compare" : "Merge"}
-            </button>
-          ))}
-          <button type="button" onClick={close}>Close</button>
-        </div>
-      </header>
-      <div className={styles.engineeringGrid}>
-        <aside className={styles.engineeringList} aria-label="Branches">
-          <h3>Branches</h3>
-          <div className={styles.engineeringListItems}>
-            {branches.map((entry) => (
-              <a key={entry.id} href={projectPage(project.id, entry.id)} aria-current={entry.id === branch.id ? "true" : undefined}>
-                {entry.name}
-                <small>{entry.id === branch.id ? "Open · " : ""}{entry.dirty ? "changes since last revision" : "matches last revision"}</small>
-              </a>
-            ))}
-          </div>
+    <ToolShell title="History" pages={pages} page={page} choose={setPage} close={close} aside={<>
+      <section className={styles.toolCard}>
           <form className={styles.form} onSubmit={(event) => {
             event.preventDefault();
             void run(async () => {
@@ -87,47 +74,57 @@ export function HistoryPanel({ project, branch, commands, close }: { project: Pr
               setNote("");
             }, "Revision saved.");
           }}>
-            <h3>Save a revision</h3>
-            <small>{current && !current.dirty ? "The branch matches its last revision." : "The branch has changes that no revision holds yet."}</small>
-            <label>Name<input value={label} required maxLength={256} onChange={(event) => setLabel(event.target.value)} /></label>
-            <label>Note<textarea rows={3} maxLength={16_384} value={note} onChange={(event) => setNote(event.target.value)} /></label>
-            <button type="submit" disabled={busy || !label.trim()}>Save revision</button>
+            <h3><UiIcon name="clock" size={18} /> Save this moment</h3>
+            <small>{current && !current.dirty ? "Everything is in your last revision." : "You have changes that no revision holds yet."}</small>
+            <label>Name<input value={label} required placeholder="For example: First draft" maxLength={256} onChange={(event) => setLabel(event.target.value)} /></label>
+            <label>Note (optional)<textarea rows={3} maxLength={16_384} value={note} onChange={(event) => setNote(event.target.value)} /></label>
+            <button type="submit" className={styles.primaryAction} disabled={busy || !label.trim()}>Save revision</button>
           </form>
-          {feedback && <p role={feedback.error ? "alert" : "status"}>{feedback.message}</p>}
-        </aside>
-        <div className={styles.engineeringMain}>
+        {feedback && <p role={feedback.error ? "alert" : "status"}>{feedback.message}</p>}
+      </section>
+      <section className={styles.toolCard} aria-label="Branches">
+        <h3><UiIcon name="branch" size={18} /> Branches</h3>
+        <div className={styles.toolLinks}>
+          {branches.map((entry) => (
+            <a key={entry.id} href={projectPage(project.id, entry.id)} aria-current={entry.id === branch.id ? "true" : undefined}>
+              <strong>{entry.name}</strong><small>{entry.id === branch.id ? "Open now" : entry.dirty ? "Changed since its last revision" : "Up to date"}</small>
+            </a>
+          ))}
+        </div>
+        <small>To try an idea without touching this branch, select a revision and start a new branch from it.</small>
+      </section>
+    </>}>
           {page === "revisions" && (
-            <div className={styles.engineeringDetail}>
-              <h2>Saved revisions</h2>
-              {!revisions.length && <p>No revisions yet. Save one to keep a named, unchangeable copy of this branch.</p>}
-              <div className={styles.engineeringListItems}>
+            <>
+              {!revisions.length && <EmptyState icon="clock" title="No revisions yet">Give the current design a name and save it. You can come back to it whenever you want.</EmptyState>}
+              <div className={styles.timeline}>
                 {revisions.map((revision) => (
                   <button key={revision.id} type="button" aria-pressed={revision.id === selectedId} onClick={() => setSelectedId(revision.id)}>
                     <strong>{revision.label}</strong>
-                    <small>{revision.kind} · {new Date(revision.createdAt).toLocaleString()} · {revision.id.slice(0, 8)}
+                    <small>{kinds[revision.kind]} · {new Date(revision.createdAt).toLocaleString()}
                       {branches.filter(({ headRevisionId }) => headRevisionId === revision.id).map(({ name }) => ` · latest on ${name}`)}</small>
                   </button>
                 ))}
               </div>
               {selected && (
-                <section className={styles.engineeringSection}>
+                <section className={styles.toolCard}>
                   <h3>{selected.label}</h3>
                   {selected.note && <p>{selected.note}</p>}
-                  <dl className={styles.identity}>
-                    <dt>Parents</dt>
+                  <details><summary>Technical details</summary><dl className={styles.identity}>
+                    <dt>Based on</dt>
                     <dd>{selected.parents.map((id) => revisions.find((entry) => entry.id === id)?.label ?? id).join(", ") || "None"}</dd>
                     <dt>Model hash</dt><dd><code>{selected.semanticHash}</code></dd>
                     <dt>Layout hash</dt><dd><code>{selected.presentationHash}</code></dd>
-                  </dl>
+                  </dl></details>
                   <div className={styles.editorActions}>
-                    <a href={projectPage(project.id, branch.id, selected.id)}>Open read-only</a>
+                    <a className={styles.buttonLink} href={projectPage(project.id, branch.id, selected.id)}><UiIcon name="eye" size={15} /> Look at it</a>
                     <button type="button" disabled={busy} onClick={() => {
                       if (!window.confirm(`Restore “${selected.label}” on ${branch.name}? The current state is saved as a recovery revision first.`)) return;
                       void run(async () => {
                         await restoreRevision(project.id, branch.id, workingVersion, selected.id);
                         await commands.refresh();
                       }, "Revision restored. The previous state is kept as a recovery revision.");
-                    }}>Restore on {branch.name}</button>
+                    }}>Go back to this</button>
                   </div>
                   <form className={styles.form} onSubmit={(event) => {
                     event.preventDefault();
@@ -136,12 +133,12 @@ export function HistoryPanel({ project, branch, commands, close }: { project: Pr
                       window.location.assign(projectPage(project.id, created.id));
                     }, "Branch created.");
                   }}>
-                    <label>New branch from this revision<input value={forkName} required maxLength={256} onChange={(event) => setForkName(event.target.value)} /></label>
+                    <label>Start a new branch from here<input value={forkName} required placeholder="Branch name" maxLength={256} onChange={(event) => setForkName(event.target.value)} /></label>
                     <button type="submit" disabled={busy || !forkName.trim()}>Create and open branch</button>
                   </form>
                 </section>
               )}
-            </div>
+            </>
           )}
           {page === "compare" && <Compare projectId={project.id} revisions={revisions} current={commands.working.state} />}
           {page === "merge" && (
@@ -150,9 +147,7 @@ export function HistoryPanel({ project, branch, commands, close }: { project: Pr
               await reload();
             }} />
           )}
-        </div>
-      </div>
-    </section>
+    </ToolShell>
   );
 }
 
@@ -176,21 +171,20 @@ function Compare({ projectId, revisions, current }: { projectId: string; revisio
   }, [projectId, sides, current]);
 
   return (
-    <div className={styles.engineeringDetail}>
-      <h2>Compare</h2>
-      <div className={styles.engineeringTwo}>
+    <>
+      <div className={`${styles.engineeringTwo} ${styles.toolCard}`}>
         {(["before", "after"] as const).map((side) => (
           <label key={side}>{side === "before" ? "Before" : "After"}
             <select value={sides[side]} onChange={(event) => setSides({ ...sides, [side]: event.target.value })}>
               <option value="">Select</option>
-              <option value={working}>Current working state</option>
-              {revisions.map(({ id, label }) => <option key={id} value={id}>{label} · {id.slice(0, 8)}</option>)}
+              <option value={working}>The design as it is now</option>
+              {revisions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
             </select>
           </label>
         ))}
       </div>
       {error && <p role="alert">{error}</p>}
       {loaded && <ChangeList before={loaded.before} after={loaded.after} />}
-    </div>
+    </>
   );
 }

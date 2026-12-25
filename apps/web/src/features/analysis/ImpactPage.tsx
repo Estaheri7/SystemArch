@@ -38,9 +38,7 @@ export function ImpactPage({ commands: { working }, graph, semanticHash, navigat
   const reached = impact && (document.semantic.scopes[scopeId] ? withinScope(document, impact.reached, scopeId) : impact.reached);
   return (
     <>
-      <h2>Change impact</h2>
-      <p>See what a change could touch before making it. The preview uses a copy, so the branch stays as it is.</p>
-      <div className={styles.form}>
+      <div className={`${styles.form} ${styles.toolCard}`}>
         <ReferencePicker document={document} value={subject} change={(ref) => { setSubject(ref); setDrafts({}); setResult(undefined); }} label="What would change" />
         <div className={styles.engineeringTwo}>
           <label>Change<select value={kind} onChange={(event) => { setKind(event.target.value as ChangeKind); setDrafts({}); setResult(undefined); }}>

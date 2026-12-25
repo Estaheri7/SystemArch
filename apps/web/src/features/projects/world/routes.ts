@@ -1,43 +1,99 @@
-import { Container, Graphics, Text } from "pixi.js";
-import type { Route, Relationship } from "@systemarch/domain";
-import { project } from "./geometry.js";
-import type { Point } from "./geometry.js";
-import { interpolate, relationshipStyle, routePoints as sharedRoute, selfLoop } from "@systemarch/interchange/render";
-export type WorldLink = {id:string;source:string;target:string;kind:Relationship["kind"];label:string;route?:Route};
-/** A link from a component to itself is drawn as a small loop. */
-export function routePoints(a:Point,b:Point,route?:Route) {
-  if(a.x===b.x&&a.y===b.y&&!route?.waypoints.length)return selfLoop(project(a));
-  return sharedRoute(a,b,route);
+import type { Relationship, Route } from "@systemarch/domain";
+import { relationshipStyle, routePoints } from "@systemarch/interchange/render";
+import type { Point } from "@systemarch/interchange/render";
+import { BufferAttribute, BufferGeometry, Vector3 } from "three";
+
+export type WorldLink = { id: string; source: string; target: string; kind: Relationship["kind"]; label: string; route?: Route };
+type Pattern = ReturnType<typeof relationshipStyle>["pattern"];
+
+const height = .055, edge = .52;
+const at = ({ x, y }: Point, up = height) => new Vector3(x, up, y);
+/** The place where a straight line leaves the ground plate. */
+function leave(from: Point, to: Point): Point {
+  const x = to.x - from.x, y = to.y - from.y, far = Math.max(Math.abs(x), Math.abs(y));
+  const share = far ? Math.min(.45, edge / far) : 0;
+  return { x: from.x + x * share, y: from.y + y * share };
 }
-export function drawLink(container:Container,link:WorldLink,a:Point,b:Point,selected:boolean){
-  const vertices=routePoints(a,b,link.route);
-  // Trim the endpoint toward the previous point so arrow is visible outside the footprint.
-  const tip=vertices.at(-1)!, prior=[...vertices].slice(0,-1).reverse().find(p=>Math.hypot(p.x-tip.x,p.y-tip.y)>1);
-  if(!prior)return;
-  const len=Math.hypot(tip.x-prior.x,tip.y-prior.y), trim=Math.min(50,len*.45);
-  const end=interpolate(tip,prior,trim/len);
-  vertices[vertices.length-1]=end;
-  const {color,pattern}=relationshipStyle(link.kind),g=new Graphics();
-  const width=selected?4:2;
-  const totalDistance=vertices.slice(1).reduce((sum,q,i)=>sum+Math.hypot(q.x-vertices[i]!.x,q.y-vertices[i]!.y),0);
-  for(let i=1;i<vertices.length;i++){
-    const p=vertices[i-1]!,q=vertices[i]!,distance=Math.hypot(q.x-p.x,q.y-p.y);
-    if(pattern==="solid"){g.moveTo(p.x,p.y).lineTo(q.x,q.y);continue;}
-    const step=Math.max(totalDistance/200,pattern==="dot"?7:pattern==="dash-dot"?17:12), on=pattern==="dot"?2:8;
-    for(let d=0;d<distance;d+=step){
-      const f=interpolate(p,q,d/distance),t=interpolate(p,q,Math.min(distance,d+on)/distance);
-      g.moveTo(f.x,f.y).lineTo(t.x,t.y);
-    }
+
+/** The way of a link over the ground. `lane` keeps several links between the same components apart. */
+export function linkPath(source: Point, target: Point, route: Route | undefined, lane: number): Vector3[] {
+  if (source.x === target.x && source.y === target.y && !route?.waypoints.length) {
+    const { x, y } = source, out = .9 + Math.abs(lane) * .2;
+    return [[edge, -.25], [out, -.25], [out, .25], [edge, .25]].map(([dx, dy]) => at({ x: x + dx!, y: y + dy! }));
   }
-  g.stroke({color,width,alpha:.95});
-  const angle=Math.atan2(end.y-prior.y,end.x-prior.x);
-  g.poly([end.x,end.y,end.x-Math.cos(angle-.48)*13,end.y-Math.sin(angle-.48)*13,
-    end.x-Math.cos(angle+.48)*13,end.y-Math.sin(angle+.48)*13]).fill(color);
-  const center=vertices[Math.floor(vertices.length/2)]!, first=vertices[0]!;
-  const labelPoint=vertices.length<=2?interpolate(first,end,.5):center;
-  const label=new Text({text:link.label.length>30?link.label.slice(0,29)+"…":link.label,
-    style:{fontFamily:"Inter, Arial, sans-serif",fontSize:11,fontWeight:"600",fill:0xe8ecf2}});
-  label.anchor.set(.5,1);label.position.set(labelPoint.x,labelPoint.y-4);
-  const tag=new Container();const bg=new Graphics().roundRect(labelPoint.x-label.width/2-5,labelPoint.y-label.height-9,label.width+10,label.height+7,4).fill({color:0x181a1f,alpha:.95}).stroke({color,width:.7,alpha:.8});
-  tag.addChild(bg,label);container.addChild(g,tag);
+  const curved = route?.style === "curved";
+  const corners = routePoints(source, target, route && { ...route, style: curved ? "straight" : route.style }, (point) => point);
+  if (!route && lane) {
+    const length = Math.hypot(target.x - source.x, target.y - source.y) || 1;
+    corners.splice(1, 0, { x: (source.x + target.x) / 2 - (target.y - source.y) / length * lane * .42, y: (source.y + target.y) / 2 + (target.x - source.x) / length * lane * .42 });
+  }
+  corners[0] = leave(corners[0]!, corners[1]!);
+  corners[corners.length - 1] = leave(corners.at(-1)!, corners.at(-2)!);
+  if (!curved) return corners.map((corner) => at(corner));
+  return corners.slice(1).flatMap((to, index) => {
+    const from = corners[index]!, rise = Math.min(1.1, .25 + Math.hypot(to.x - from.x, to.y - from.y) * .14);
+    return Array.from({ length: index ? 16 : 17 }, (_, step) => {
+      const share = (step + (index ? 1 : 0)) / 16;
+      return at({ x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share }, height + Math.sin(Math.PI * share) * rise);
+    });
+  });
+}
+
+const steps: Record<Pattern, [on: number, off: number]> = { solid: [1, 0], dash: [.17, .1], dot: [.045, .085], "dash-dot": [.22, .07] };
+
+/** One mesh for the line and its arrow head. Coordinates are relative to the first point. */
+export function linkGeometry(path: readonly Vector3[], pattern: Pattern, radius: number, arrow = true): BufferGeometry {
+  const origin = path[0]!, positions: number[] = [], indices: number[] = [], sides = 6;
+  const ringAt = (center: Vector3, along: Vector3, wide: number) => {
+    const first = positions.length / 3, side = new Vector3(-along.z, 0, along.x);
+    if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+    side.normalize();
+    const up = new Vector3().crossVectors(side, along).normalize();
+    for (let index = 0; index < sides; index++) {
+      const angle = index / sides * Math.PI * 2, cos = Math.cos(angle) * wide, sin = Math.sin(angle) * wide;
+      positions.push(center.x + side.x * cos + up.x * sin, center.y + side.y * cos + up.y * sin, center.z + side.z * cos + up.z * sin);
+    }
+    return first;
+  };
+  const piece = (from: Vector3, to: Vector3, start: number, end: number) => {
+    const along = new Vector3().subVectors(to, from).normalize(), a = ringAt(from, along, start), b = ringAt(to, along, end);
+    for (let index = 0; index < sides; index++) {
+      const next = (index + 1) % sides;
+      indices.push(a + index, b + index, a + next, a + next, b + index, b + next);
+    }
+    for (let index = 1; index < sides - 1; index++) indices.push(a, a + index, a + index + 1, b, b + index + 1, b + index);
+  };
+  const points = path.map((point) => point.clone().sub(origin));
+  if (arrow) {
+    const tip = points.at(-1)!, prior = points.at(-2)!, length = tip.distanceTo(prior), head = Math.min(.24, length * .6), neck = tip.clone().lerp(prior, length ? head / length : 0);
+    piece(neck, tip, .035 + radius * 2.4, .001);
+    points[points.length - 1] = neck;
+  }
+  const total = points.slice(1).reduce((sum, point, index) => sum + point.distanceTo(points[index]!), 0);
+  let [on, off] = steps[pattern];
+  // Long links get longer dashes, so one link never needs more than some dozen pieces.
+  const stretch = Math.max(1, total / (on + off) / 60);
+  on *= stretch; off *= stretch;
+  for (let index = 1; index < points.length; index++) {
+    const from = points[index - 1]!, to = points[index]!, length = from.distanceTo(to);
+    if (length < 1e-4) continue;
+    if (pattern === "solid") { piece(from, to, radius, radius); continue; }
+    for (let distance = 0; distance < length; distance += on + off) piece(from.clone().lerp(to, distance / length), from.clone().lerp(to, Math.min(1, (distance + on) / length)), radius, radius);
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
+  geometry.setIndex(indices);
+  return geometry;
+}
+
+/** The point halfway along a path. */
+export function halfway(path: readonly Vector3[]): Vector3 {
+  const total = path.slice(1).reduce((sum, point, index) => sum + point.distanceTo(path[index]!), 0);
+  let left = total / 2;
+  for (let index = 1; index < path.length; index++) {
+    const from = path[index - 1]!, to = path[index]!, length = from.distanceTo(to);
+    if (left <= length) return from.clone().lerp(to, length ? left / length : 0);
+    left -= length;
+  }
+  return path[0]!.clone();
 }

@@ -16,7 +16,7 @@ export function RemovalSummary({ plan }: { plan: Pick<RemovalPlan, "removed" | "
     {plan.blockers.length > 0 && <div role="alert"><p>This cannot be done yet:</p><ul>{plan.blockers.map((blocker, index) => <li key={index}>{blocker}</li>)}</ul></div>}
     {plan.removed.length > 0 && <><p>Will be deleted:</p>
       {byKind(plan.removed).map(({ kind, items }) => <details key={kind} open={items.length <= 5}><summary>{items.length} {items.length === 1 ? plural[kind]?.replace(/s$/, "") ?? kind : plural[kind] ?? kind}</summary>
-        <ul>{items.map((item) => <li key={item.id}>{item.label} · <code>{item.id}</code></li>)}</ul></details>)}</>}
+        <ul>{items.map((item) => <li key={item.id} title={item.id}>{item.label}</li>)}</ul></details>)}</>}
     {plan.repaired.length > 0 && <><p>Will stay, with these references repaired:</p>
       <ul>{plan.repaired.map((item) => <li key={`${item.kind}:${item.id}`}>{item.label} ({item.kind}): {item.changes.join("; ")}</li>)}</ul></>}
   </>;

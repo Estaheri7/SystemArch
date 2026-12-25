@@ -2,12 +2,15 @@ import { projectParamsSchema, runParamsSchema, startRunSchema } from "@systemarc
 import type { FastifyInstance } from "fastify";
 import type { openStorage } from "../../infra/db/storage.js";
 import { parse } from "../projects/routes.js";
+import { registerSample } from "../sample/routes.js";
 import { simulationRunner } from "./runner.js";
 
-export function registerSimulation(routes: FastifyInstance, one: string, { repository, runs }: Awaited<ReturnType<typeof openStorage>>) {
+export function registerSimulation(routes: FastifyInstance, one: string, storage: Awaited<ReturnType<typeof openStorage>>) {
+  const { repository, runs } = storage;
   const runner = simulationRunner(repository, runs);
   // Child plugins close before the root closes the database.
   routes.addHook("onClose", async () => { runner.close(); });
+  registerSample(routes, storage, runner);
   routes.get(`${one}/runs`, async (request) => {
     const { pid } = parse(projectParamsSchema, request.params);
     repository.get(pid);

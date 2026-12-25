@@ -1,5 +1,6 @@
 import type { ArchitectureDocument, Component, Scope } from "@systemarch/domain";
 import { scopePath } from "@systemarch/domain";
+import { uniqueNames } from "./names.js";
 import styles from "./projects.module.css";
 
 export function ScopeBreadcrumb({ document, scopeId, enter }: {
@@ -37,7 +38,7 @@ export function ScopeNavigator({ document, scopeId, selectedId, enter, select }:
   }
 
   function scopeItem(scope: Scope) {
-    const members = byScope.get(scope.id) ?? [];
+    const members = byScope.get(scope.id) ?? [], names = uniqueNames(members);
     return <li key={scope.id}>
       <button type="button" aria-current={scopeId === scope.id ? "location" : undefined} onClick={() => enter(scope.id)}>
         {scope.name} <span className={styles.scopeTag}>Scope</span>
@@ -47,7 +48,7 @@ export function ScopeNavigator({ document, scopeId, selectedId, enter, select }:
           const child = byOwner.get(component.id);
           return <li key={component.id}>
             <button type="button" aria-pressed={selectedId === component.id} onClick={() => select(component)}>
-              {component.name} · {component.id.slice(0, 8)}
+              {names.get(component.id)}
             </button>
             {child && <ul>{scopeItem(child)}</ul>}
           </li>;

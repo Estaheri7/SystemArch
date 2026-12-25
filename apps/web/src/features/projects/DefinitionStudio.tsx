@@ -2,7 +2,8 @@ import { definitionSchema } from "@systemarch/catalog";
 import type { Catalog, Definition } from "@systemarch/catalog";
 import { behaviorKinds, interfaceDirections, interfaceInteractions, propertySchema, quantityUnits, structuralKinds } from "@systemarch/domain";
 import type { Property } from "@systemarch/domain";
-import { buildingScene, sceneSvg } from "@systemarch/interchange/render";
+import { skinOf } from "@systemarch/interchange/render";
+import { skinImage } from "../../components/ComponentArt.js";
 import { useMemo, useState } from "react";
 import { iconUrl, useVisuals, visualColors, visualKey } from "../exchange/visuals.js";
 import { errorMessage, saveDefinition } from "./api.js";
@@ -63,12 +64,12 @@ export function DefinitionStudio({ close, saved, initial, versioning = false, di
   const [visual, setVisual] = useState(initial && !initial.visualRef.id.startsWith("systemarch.visual/") ? visualKey(initial.visualRef) : "");
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const chosen = visuals.get(visual);
-  const preview = useMemo(() => `data:image/svg+xml,${encodeURIComponent(sceneSvg(buildingScene(category, name, "dark", chosen && { silhouette: chosen.silhouette, colors: visualColors(chosen) })))}`, [category, name, chosen]);
+  const preview = useMemo(() => skinImage(skinOf({ category, definitionId: initial?.id, derivedFrom: initial?.provenance.derivedFrom?.definitionId, visual: chosen && { silhouette: chosen.silhouette, colors: visualColors(chosen) } })), [category, initial, chosen]);
 
   return <section className={styles.studioPanel} aria-label="Custom component studio">
     <div className={styles.drawerHeading}><h2>Component studio</h2><button type="button" onClick={close}>Close</button></div>
     <div className={styles.studioPreview}>
-      <img src={preview} alt={`Building of ${name || "the new component"}`} />
+      <img src={preview} alt={`Picture of ${name || "the new component"}`} />
       {chosen?.iconHash && <img className={styles.studioIcon} src={iconUrl(chosen.iconHash)} alt="Icon" />}
       <div><strong>{name || "New component"}</strong><small>{chosen?.name ?? `${category} style`}</small></div>
     </div>
@@ -93,19 +94,20 @@ export function DefinitionStudio({ close, saved, initial, versioning = false, di
       } catch (cause) { setError(errorMessage(cause)); } finally { setBusy(false); }
     }}>
       <fieldset className={styles.studioFields} disabled={disabled || busy}>
-        <label>Version<input required disabled={!versioning} value={version} onChange={({ target }) => setVersion(target.value)} /></label>
         <label>Name<input required maxLength={256} value={name} onChange={({ target }) => setName(target.value)} /></label>
-        <label>Description<textarea required maxLength={4096} value={description} onChange={({ target }) => setDescription(target.value)} /></label>
+        <div className={styles.engineeringTwo}>
         <label>Category<select value={category} onChange={({ target }) => setCategory(target.value)}>{!visualCategories.includes(category) && <option>{category}</option>}{visualCategories.map((entry) => <option key={entry}>{entry}</option>)}</select></label>
-        <label>Visual<select value={visual} onChange={({ target }) => setVisual(target.value)}><option value="">Category style</option>{visual && !visuals.has(visual) && <option value={visual}>{visual} (not installed)</option>}{[...visuals].map(([key, entry]) => <option key={key} value={key}>{entry.name} · {entry.version}</option>)}</select></label>
-        <label>Kind<select value={kind} onChange={({ target }) => setKind(target.value as typeof kind)}><option value="generic">Generic</option><option value="technology">Technology</option></select></label>
-        <label>Capabilities (comma-separated)<input value={capabilities} onChange={({ target }) => setCapabilities(target.value)} placeholder="schedule-jobs, consume-jobs" /></label>
+        <label>Look<select value={visual} onChange={({ target }) => setVisual(target.value)}><option value="">Same as its category</option>{visual && !visuals.has(visual) && <option value={visual}>{visual} (not installed)</option>}{[...visuals].map(([key, entry]) => <option key={key} value={key}>{entry.name} · {entry.version}</option>)}</select></label>
+        </div>
+        <label>Description<textarea required maxLength={4096} value={description} onChange={({ target }) => setDescription(target.value)} /></label>
 
         <h3>Properties</h3>
+        {!properties.length && <small>Values that every such component can have, for example “Region”.</small>}
         {properties.map((draft, index) => <PropertyRow key={draft.row} draft={draft} index={index} change={(next) => setProperties(properties.map((entry) => entry === draft ? { ...entry, ...next } : entry))} remove={() => setProperties(properties.filter((entry) => entry !== draft))} />)}
         <button type="button" disabled={properties.length >= 100} onClick={() => setProperties([...properties, emptyProperty()])}>Add property</button>
 
         <h3>Ports</h3>
+        {!ports.length && <small>Named connection points, for example “Orders in”.</small>}
         {ports.map((port, index) => {
           const change = (next: Partial<PortDraft>) => setPorts(ports.map((entry) => entry === port ? { ...entry, ...next } : entry));
           return <fieldset key={port.row} className={styles.engineeringPicker}><legend>{port.label || `Port ${index + 1}`}</legend>
@@ -119,11 +121,14 @@ export function DefinitionStudio({ close, saved, initial, versioning = false, di
         })}
         <button type="button" disabled={ports.length >= 64} onClick={() => setPorts([...ports, { row: row(), key: "", label: "", direction: "in", protocol: "http", interaction: "sync-request" }])}>Add port</button>
 
-        <h3>Profiles (optional)</h3>
+        <details><summary>Advanced</summary>
+        <label>Version<input disabled={!versioning} value={version} onChange={({ target }) => setVersion(target.value)} /></label>
+        <label>Kind<select value={kind} onChange={({ target }) => setKind(target.value as typeof kind)}><option value="generic">Generic</option><option value="technology">Technology</option></select></label>
+        <label>Capabilities (comma-separated)<input value={capabilities} onChange={({ target }) => setCapabilities(target.value)} placeholder="schedule-jobs, consume-jobs" /></label>
         <label>Structural role<select value={structural} onChange={({ target }) => setStructural(target.value)}><option value="">Not stated</option>{structuralKinds.map((entry) => <option key={entry}>{entry}</option>)}</select></label>
         <label>Behavior<select value={behavior} onChange={({ target }) => setBehavior(target.value)}><option value="">Not stated</option>{behaviorKinds.map((entry) => <option key={entry}>{entry}</option>)}</select></label>
-        <small>An empty key is made from the name. Unknown values are never filled in for you.</small>
-        <button className={styles.primaryAction} disabled={busy}>{busy ? "Saving…" : "Save immutable definition"}</button>
+        <small>An empty key is made from the name. Unknown values are never filled in for you.</small></details>
+        <button className={styles.primaryAction} disabled={busy}>{busy ? "Saving…" : "Save component"}</button>
         {error && <p role="alert">{error}</p>}
       </fieldset>
     </form>
@@ -145,7 +150,7 @@ function PropertyRow({ draft, index, change, remove }: { draft: PropertyDraft; i
     {numeric(draft.type) && <div className={styles.engineeringTwo}>{number("min", "Minimum")}{number("max", "Maximum")}</div>}
     {sized(draft.type) && <div className={styles.engineeringTwo}>{number("minLength", draft.type === "list" ? "Fewest items" : "Shortest length")}{number("maxLength", draft.type === "list" ? "Most items" : "Longest length")}</div>}
     <label className={styles.checkbox}><input type="checkbox" checked={draft.required} onChange={({ target }) => change({ required: target.checked })} />Required</label>
-    {draft.type === "quantity" && <label className={styles.checkbox}><input type="checkbox" checked={draft.quantitative} onChange={({ target }) => change({ quantitative: target.checked })} />Use as a quantitative input</label>}
+    {draft.type === "quantity" && <label className={styles.checkbox}><input type="checkbox" checked={draft.quantitative} onChange={({ target }) => change({ quantitative: target.checked })} />Use for calculations</label>}
     {draft.type !== "reference" && draft.itemType !== "reference" && declared.success && <div role="group" aria-label="Default value"><span>Default value</span><PropertyInput property={declared.data} text={draft.default} change={(text) => change({ default: text })} disabled={false} /></div>}
     <button type="button" onClick={remove}>Remove property</button>
   </fieldset>;

@@ -10,7 +10,6 @@ import { ProjectProblem } from "../../infra/db/project-problem.js";
 import type { openStorage } from "../../infra/db/storage.js";
 import { summarizePack } from "../../infra/db/packs.js";
 
-import { exampleBlueprint, examplePack } from "./example.js";
 
 export type Storage = Awaited<ReturnType<typeof openStorage>>;
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -124,11 +123,6 @@ export function exchange({ repository, catalog, packs }: Storage, appVersion: st
     return { pack, content: pack.content };
   }
 
-  function installExample() {
-    const archive = writeZip(buildPack(examplePack, { kind: "blueprint", blueprint: exampleBlueprint(catalog.resolve), assets: new Map() }, packs.visualHash));
-    return packs.install(readPack(readZip(archive)), archive);
-  }
-
   /** The same pack under new IDs, when its own IDs are already taken by other content. */
   function forked(pack: Pack) {
     const collisions = packs.collisions(pack);
@@ -138,7 +132,6 @@ export function exchange({ repository, catalog, packs }: Storage, appVersion: st
   }
 
   return {
-    installExample,
     exportProject(projectId: string, branchId: string, layout: "archive" | "directory", revisionId?: string) {
       const native = nativeProject(projectId, branchId, revisionId);
       const bytes = writeZip((layout === "archive" ? projectArchiveFiles : projectDirectoryFiles)(native, appVersion));

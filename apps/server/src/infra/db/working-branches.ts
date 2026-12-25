@@ -232,5 +232,11 @@ export function workingBranches(db: Database.Database, resolve: Parameters<typeo
     return readState(projectId, branchId);
   }
 
-  return { readState, scopeDeletionPreview, renderCandidate, replaceState, execute: execute.immediate };
+  /** Forget the undo steps of a branch whose content was written by the app and not by a person. */
+  function clearHistory(projectId: string, branchId: string) {
+    readState(projectId, branchId);
+    db.prepare("DELETE FROM undo_entries WHERE branch_id = ?").run(branchId);
+  }
+
+  return { readState, scopeDeletionPreview, renderCandidate, replaceState, clearHistory, execute: execute.immediate };
 }
