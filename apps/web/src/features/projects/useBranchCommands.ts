@@ -92,6 +92,12 @@ export function useBranchCommands(projectId: string, branchId: string, initial: 
     }
   }
 
-  return { projectId, working, status, dispatch, retry, refresh,
+  /** Takes over changes made elsewhere without disabling the editors. `free` can still refuse when the answer arrives. */
+  async function sync(signal: AbortSignal, free: () => boolean) {
+    const result = await readBranch(projectId, branchId, signal);
+    if (!signal.aborted && !active.current && !conflict.current && !retryEnvelope.current && free()) accept(result);
+  }
+
+  return { projectId, working, status, dispatch, retry, refresh, sync,
   };
 }

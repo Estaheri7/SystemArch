@@ -19,9 +19,11 @@ import { FilesPanel } from "../exchange/FilesPanel.js";
 import { LibraryPanel } from "../exchange/LibraryPanel.js";
 import { SimulationPanel } from "../simulation/SimulationPanel.js";
 import { HistoryPanel } from "../history/HistoryPanel.js";
+import { AgentsPanel, useAgents } from "../agents/AgentsPanel.js";
+import { useExternalChanges } from "../agents/external-changes.js";
 import styles from "./projects.module.css";
 
-type WorkspaceTool = "analysis" | "simulation" | "history" | "library" | "files";
+type WorkspaceTool = "analysis" | "simulation" | "history" | "library" | "files" | "agents";
 const tools: { id: WorkspaceTool; label: string; icon: UiIconName }[] = [
   { id: "analysis", label: "Analyze", icon: "search" },
   { id: "simulation", label: "Simulate", icon: "chart" },
@@ -29,7 +31,7 @@ const tools: { id: WorkspaceTool; label: string; icon: UiIconName }[] = [
   { id: "library", label: "Library", icon: "box" },
   { id: "files", label: "Files", icon: "file" },
 ];
-const toolPanels = { analysis: AnalysisPanel, simulation: SimulationPanel, history: HistoryPanel, library: LibraryPanel, files: FilesPanel };
+const toolPanels = { analysis: AnalysisPanel, simulation: SimulationPanel, history: HistoryPanel, library: LibraryPanel, files: FilesPanel, agents: AgentsPanel };
 type OpenProject = Awaited<ReturnType<typeof openProject>>;
 
 export function ProjectWorkspace({ id }: { id: string }) {
@@ -135,6 +137,11 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
     refresh: () => revision?Promise.resolve(undefined):branchCommands.refresh(),
   };
   const { working } = commands;
+  const [watchAgents,setWatchAgents]=useState(!revision),agents=useAgents(watchAgents);
+  const agentsOn=agents.overview?.enabled??false;
+  // One request finds out whether the feature is on. Nothing repeats while it is off and its page is closed.
+  useEffect(()=>{if(agents.overview||agents.problem)setWatchAgents(!revision&&(agentsOn||tool==="agents"));},[agents.overview,agents.problem,agentsOn,tool,revision]);
+  const external=useExternalChanges(agentsOn&&!revision,branch.id,branchCommands);
   const sample=project.id===sampleProjectId;
   const [tips,setTips]=useState(()=>localGet("systemarch.sample-tips",true,(value):value is boolean=>typeof value==="boolean"));
   const showTips=(shown:boolean)=>{setTips(shown);localSet("systemarch.sample-tips",shown);};
@@ -159,15 +166,16 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
         <div className={styles.headerActions}>
           <span className={styles.saveIndicator} data-status={commands.status.kind} role="status">{commands.status.kind==="saving"?"Saving…":commands.status.kind==="loading"?"Loading…":commands.status.kind==="error"||commands.status.kind==="conflict"?"Review required":"Saved"} <span>v{working.workingVersion}</span></span>
           {sample&&!tips&&<button className={styles.iconButton} type="button" title="Show sample tips" aria-label="Show sample tips" onClick={()=>showTips(true)}><UiIcon name="info"/></button>}
-          <button className={styles.iconButton} type="button" title="Settings" aria-label="Settings" aria-expanded={drawer} aria-controls="project-settings-drawer" onClick={()=>setDrawer(!drawer)}><UiIcon name="gear"/></button>
+          <button className={styles.iconButton} type="button" title="Settings" aria-label={agents.overview?.pending&&agentsOn?`Settings, ${agents.overview.pending} open agent proposals`:"Settings"} data-attention={agentsOn&&!!agents.overview?.pending} aria-expanded={drawer} aria-controls="project-settings-drawer" onClick={()=>setDrawer(!drawer)}><UiIcon name="gear"/></button>
         </div>
       </header>
-      {sample&&tips&&<SampleGuide page={engineering?"engineering":tool??"architecture"} hide={()=>showTips(false)}
+      {external.newer!==undefined&&<div className={styles.externalNotice} role="status"><span>This design was changed elsewhere (version {external.newer}). Your unsaved work is kept.</span><button type="button" onClick={()=>void external.load()}>Load latest</button></div>}
+      {sample&&tips&&tool!=="agents"&&<SampleGuide page={engineering?"engineering":tool??"architecture"} hide={()=>showTips(false)}
         openTour={tour?()=>setTouring(true):undefined}/>}
       {touring&&tour?.kind==="documentation"&&<SampleTour title={tour.title} text={tour.body.markdown} close={()=>setTouring(false)}/>}
       <StructuralEditor commands={commands} mode={mode} setMode={setMode} engineering={engineering} setEngineering={(focus)=>{setTool(undefined);setEngineering(focus);}}
         overlay={overlay} clearOverlay={()=>setOverlay(undefined)}
-        tool={ToolPanel&&((navigate)=><ToolPanel project={project} branch={branch} commands={branchCommands} close={()=>openTool(undefined)} navigate={navigate}
+        tool={ToolPanel&&((navigate)=><ToolPanel project={project} branch={branch} commands={branchCommands} agents={agents} close={()=>openTool(undefined)} navigate={navigate}
           createFlow={()=>{setTool(undefined);setEngineering({page:"flow"});}}
           showOverlay={next=>{setOverlay(next);openTool(undefined);}}/>)} />
       <aside className={styles.workbenchDrawer} id="project-settings-drawer" ref={drawerRef} hidden={!drawer} aria-label="Settings">
@@ -214,6 +222,11 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
         }}>Reload project settings</button>}
         </section>
         <ScopeEditor commands={commands} readOnly={mode==="explore"} />
+        {!revision&&<section className={styles.drawerSection} aria-labelledby="external-agents">
+          <h2 id="external-agents">External agents</h2>
+          <p>{agentsOn?agents.overview?.pending?`Turned on · ${agents.overview.pending} open ${agents.overview.pending===1?"proposal":"proposals"}`:"Turned on":"Connect a coding agent on this computer. Turned off."}</p>
+          <button type="button" onClick={()=>{setDrawer(false);openTool("agents");}}><UiIcon name="plug" size={15}/> Manage agents</button>
+        </section>}
         <details className={styles.drawerSection}><summary>Advanced</summary><dl className={styles.identity}>
           <dt>Project ID</dt><dd><code>{project.id}</code></dd>
           <dt>Top level ID</dt><dd><code>{working.state.semantic.rootScopeId}</code></dd>

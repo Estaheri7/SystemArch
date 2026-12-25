@@ -7,7 +7,10 @@ Use Node.js 24. Run `npm install`, then `npm run dev`. Before you open a pull re
 ```sh
 npm run typecheck
 npm run build
+npm test
 ```
+
+`npm run bench` measures the agent interface with synthetic designs.
 
 Try your change in the app with a copy of your data. `SYSTEMARCH_DATA_DIR` sets a separate data folder.
 
@@ -21,6 +24,7 @@ Try your change in the app with a copy of your data. `SYSTEMARCH_DATA_DIR` sets 
 | `packages/analysis` | Graph, queries, review and impact | `domain` |
 | `packages/simulation` | Scenario compiler and event engine | `domain` |
 | `packages/local-http` | Request and response schemas | `domain`, `simulation` |
+| `packages/mcp` | Connector that external agents start | `local-http` |
 | `packages/cli` | Command line tool | the packages above, except `local-http` |
 | `apps/server` | Local API and storage | all packages |
 | `apps/web` | Browser app | packages without Node.js imports |
@@ -36,6 +40,8 @@ The web app uses `@systemarch/interchange/zip`, `/render` and `/pdf`. The main e
 - Never drop unknown data silently. Refuse the file or list the loss.
 - Files that people open are untrusted. Check sizes, paths and references before you use them. Do not run scripts, expressions or SQL from them.
 - Do not add network requests, telemetry or accounts.
+- External agents use the same commands and checks as the web app. After you add a command, add it to `apps/server/src/features/agents/registry.ts` or list the reason to leave it out. A test checks this.
+- Tests use their own temporary data folder, never `.systemarch`.
 
 ## Storage and formats
 
