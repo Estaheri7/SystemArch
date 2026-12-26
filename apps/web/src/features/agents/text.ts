@@ -28,17 +28,21 @@ export const visibleText = (text: string) => text.replace(invisible, (character)
 /** The whole value, never shortened. */
 export const exactValue = (value: unknown) => visibleText(typeof value === "string" ? value : JSON.stringify(value, null, 2));
 
-/** Commands for the person to run. They name a file and never contain the token. */
+/** Commands and settings for the person to use. They name a file and never contain the token. */
 export function setupCommands(adapterPath: string, endpoint: string) {
   const windows = /^[A-Za-z]:\\/.test(adapterPath);
   const quote = (text: string) => windows ? `"${text}"` : `'${text.replaceAll("'", "'\\''")}'`;
   const file = windows ? "C:\\ABSOLUTE\\PATH\\systemarch-agent.json" : "/ABSOLUTE/PATH/systemarch-agent.json";
-  const adapter = `node ${quote(adapterPath)}`, grant = `--grant-file ${quote(file)}`;
+  const adapter = `node ${quote(adapterPath)}`, grant = `--grant-file ${quote(file)}`, args = [adapterPath, "--grant-file", file];
   return {
     file,
     save: `${adapter} --save-grant ${quote(file)} --url ${new URL(endpoint).origin}`,
     check: `${adapter} --check ${grant}`,
     claude: `claude mcp add --scope local --transport stdio systemarch -- ${adapter} ${grant}`,
+    claudeEverywhere: `claude mcp add --scope user --transport stdio systemarch -- ${adapter} ${grant}`,
+    claudeDesktop: JSON.stringify({ mcpServers: { systemarch: { command: "node", args } } }, null, 2),
     codex: `codex mcp add systemarch -- ${adapter} ${grant}`,
+    // A JSON string is also a valid basic string in TOML.
+    codexConfig: `[mcp_servers.systemarch]\ncommand = "node"\nargs = [\n${args.map((arg) => `  ${JSON.stringify(arg)},\n`).join("")}]`,
   };
 }

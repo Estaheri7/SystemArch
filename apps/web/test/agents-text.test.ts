@@ -14,11 +14,21 @@ test("a value is shown whole", () => {
   assert.equal(exactValue({ a: [1, null] }), JSON.stringify({ a: [1, null] }, null, 2));
 });
 
+test("settings for the desktop apps keep the exact paths", () => {
+  for (const path of ["E:\\Some folder\\main.js", "/home/o'neil/main.js"]) {
+    const { claudeDesktop, codexConfig, file } = setupCommands(path, "http://127.0.0.1:4173/api/agent/v1");
+    assert.deepEqual(JSON.parse(claudeDesktop), { mcpServers: { systemarch: { command: "node", args: [path, "--grant-file", file] } } });
+    assert.match(codexConfig, /^\[mcp_servers\.systemarch\]\ncommand = "node"\nargs = \[\n/);
+    assert.deepEqual(codexConfig.split("\n").slice(3, 6).map((line) => JSON.parse(line.trim().replace(/,$/, ""))), [path, "--grant-file", file]);
+  }
+});
+
 test("setup commands name a file, use the plain address and never ask for the token inline", () => {
   const windows = setupCommands("E:\\Some folder\\main.js", "http://127.0.0.1:4173/api/agent/v1");
   assert.equal(windows.save, "node \"E:\\Some folder\\main.js\" --save-grant \"C:\\ABSOLUTE\\PATH\\systemarch-agent.json\" --url http://127.0.0.1:4173");
   const posix = setupCommands("/home/o'neil/main.js", "http://127.0.0.1:4173/api/agent/v1");
   assert.match(posix.claude, /^claude mcp add --scope local --transport stdio systemarch -- node '\/home\/o'\\''neil\/main\.js' --grant-file '/);
   assert.match(posix.codex, /^codex mcp add systemarch -- node /);
+  assert.match(posix.claudeEverywhere, /^claude mcp add --scope user --transport stdio systemarch -- node /);
   for (const command of [...Object.values(windows), ...Object.values(posix)]) assert.doesNotMatch(command, /sag_|token/i);
 });
