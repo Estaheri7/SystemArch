@@ -4,13 +4,14 @@ import styles from "../features/projects/projects.module.css";
 import { UiIcon } from "./UiIcon.js";
 import type { UiIconName } from "./UiIcon.js";
 
-export interface ToolPage { label: string; icon: UiIconName; intro: string }
+/** A `full` page brings its own panels and uses the whole width, without the title and introduction. */
+export interface ToolPage { label: string; icon: UiIconName; intro: string; full?: boolean }
 
 /** The same frame for every tool page: what it is, its parts, and one way back to the architecture. */
 export function ToolShell<Name extends string>({ title, pages, page, choose, close, aside, note, children }: {
   title: string; pages: Record<Name, ToolPage>; page: Name; choose: (page: Name) => void; close: () => void; aside?: ReactNode; note?: ReactNode; children: ReactNode;
 }) {
-  const names = Object.keys(pages) as Name[], { label, intro } = pages[page], scroll = useRef<HTMLDivElement>(null);
+  const names = Object.keys(pages) as Name[], { label, intro, full } = pages[page], scroll = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { scroll.current?.scrollTo(0, 0); }, [page]);
   return (
     <section className={styles.toolShell} aria-label={title}>
@@ -22,8 +23,8 @@ export function ToolShell<Name extends string>({ title, pages, page, choose, clo
         <button type="button" className={styles.toolClose} onClick={close}><UiIcon name="close" size={14} /> Close</button>
       </header>
       <div ref={scroll} className={styles.toolScroll}>
-        <div className={styles.toolBody} data-aside={!!aside}>
-          <div className={styles.toolIntro}><h1>{label}</h1><p>{intro}</p></div>
+        <div className={styles.toolBody} data-aside={!!aside} data-full={!!full}>
+          {!full && <div className={styles.toolIntro}><h1>{label}</h1><p>{intro}</p></div>}
           {aside && <aside className={styles.toolAside}>{aside}</aside>}
           <div className={styles.toolContent}>{children}{note && <small className={styles.toolNote}>{note}</small>}</div>
         </div>

@@ -40,7 +40,7 @@ import type { WorldLink } from "./world/routes.js";
 import type { DefinitionRef, WorldPosition } from "@systemarch/domain";
 import { CanvasHelp, WorldCanvas } from "./world/WorldCanvas.js";
 
-export function StructuralEditor({ commands, mode, setMode, engineering, setEngineering, tool, overlay, clearOverlay }: { tool?:(navigate:(ref:TraceRef)=>void)=>ReactNode; overlay?:CanvasOverlay; clearOverlay:()=>void; commands: Commands; mode:"build"|"explore"; setMode:(mode:"build"|"explore")=>void; engineering?:EngineeringFocus; setEngineering:(focus:EngineeringFocus|undefined)=>void }) {
+export function StructuralEditor({ commands, mode, setMode, engineering, setEngineering, tool, overlay, clearOverlay, jump }: { jump?:{ref:TraceRef;request:number}; tool?:(navigate:(ref:TraceRef)=>void)=>ReactNode; overlay?:CanvasOverlay; clearOverlay:()=>void; commands: Commands; mode:"build"|"explore"; setMode:(mode:"build"|"explore")=>void; engineering?:EngineeringFocus; setEngineering:(focus:EngineeringFocus|undefined)=>void }) {
   const { working, status, dispatch } = commands;
   const document = working.state;
   const { scopes, rootScopeId } = document.semantic;
@@ -212,6 +212,8 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
       default: {const parent=parentArtifact(document,ref);if(parent)setEngineering({id:parent.id});}
     }
   }
+  // "Search or act" asks from outside to show one item.
+  useEffect(()=>{if(jump)navigateEngineering(jump.ref);},[jump?.request]);
   const contextRef:TraceRef=rightPanel==="links"&&document.semantic.relationships?.[openedEdge]?{kind:"relationship",id:openedEdge}:selected?{kind:"component",id:selected.id}:{kind:"scope",id:scopeId};
   if (!scope) return null;
   const chooseView=(id:string|null)=>{setPlacement(undefined);setConnection(undefined);setViewChoices(previous=>({...previous,[scopeId]:id}));setViewMenu(false);};
@@ -270,6 +272,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
       <section ref={stage} className={styles.centerStage} inert={!!engineering||!!tool} aria-label="Architecture canvas">
         <div className={styles.sceneHeader}>
           <ScopeBreadcrumb document={document} scopeId={scopeId} enter={enter}/>
+          <span className={styles.sceneCounts}>{components.length} components · {connections} connections</span>
           <div className={styles.sceneTabs} role="group" aria-label="Representation">
             <button type="button" aria-pressed={view?.kind==="world"} disabled={blocked&&!scopedViews.some(v=>v.kind==="world")} onClick={()=>void openKind("world")}><UiIcon name="box" size={15}/> 3D world</button>
             <button type="button" aria-pressed={view?.kind==="structural"} disabled={blocked&&!scopedViews.some(v=>v.kind==="structural")} onClick={()=>void openKind("structural")}><UiIcon name="architecture" size={15}/> Diagram</button>
@@ -347,7 +350,6 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
           <RelatedArtifacts document={document} ref={contextRef} open={id=>openEngineering({id})} create={()=>openEngineering({owner:contextRef})} blocked={blocked}/>
         </div>
       </aside>
-      <div className={styles.statusBar}><span>{components.length} components · {connections} connections</span><span>{view?.name??"No active view"} · {mode==="explore"?"View only":"Editing"}</span><span>Working v{working.workingVersion}</span></div>
       {deleteTarget && <RemovalDialog key={`${deleteTarget.kind}:${deleteTarget.id}`} target={deleteTarget} commands={commands} blocked={blocked} close={() => setDeleteChoice(undefined)} />}
       {tool?.(navigateEngineering)}
       {engineering&&<EngineeringWorkspace key={engineering.id??engineering.owner?.id??"all"} focus={engineering} commands={commands} blocked={blocked} mode={mode} setMode={setMode} scopeId={scopeId} close={()=>{if(mayDiscardDraft())setEngineering(undefined);}} navigate={navigateEngineering}/>}

@@ -351,6 +351,5 @@ export function EngineeringWorkspace({commands,blocked,mode,setMode,focus,scopeI
         </div>}
       </div>
     </div>
-    <div className={styles.statusBar}><span>{commands.status.kind==="saving"?"Saving…":commands.status.kind==="error"||commands.status.kind==="conflict"?"Review required":commands.status.kind==="loading"?"Loading…":"Saved"} · {all.length} items</span><span>{Object.keys(document.semantic.traceLinks??{}).length} links</span><span>Working v{commands.working.workingVersion}</span></div>
   </section>;
 }

@@ -1,9 +1,13 @@
 import { UiIcon } from "../../components/UiIcon.js";
-import type { UiIconName } from "../../components/UiIcon.js";
+import { AppRail, useReviewBadge } from "./AppRail.js";
+import type { RailItem } from "./AppRail.js";
+import { CommandMenu } from "./CommandMenu.js";
+import type { Command } from "./CommandMenu.js";
 import type { EngineeringFocus } from "./EngineeringWorkspace.js";
 import { mayDiscardDraft } from "./unsaved-draft.js";
 import { sampleProjectId } from "@systemarch/local-http";
 import type { Project } from "@systemarch/local-http";
+import type { TraceRef } from "@systemarch/domain";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { archiveProject, duplicateProject, errorMessage, openProject, projectPage, readProject, updateProject } from "./api.js";
@@ -24,13 +28,14 @@ import { useExternalChanges } from "../agents/external-changes.js";
 import styles from "./projects.module.css";
 
 type WorkspaceTool = "analysis" | "simulation" | "history" | "library" | "files" | "agents";
-const tools: { id: WorkspaceTool; label: string; icon: UiIconName }[] = [
+const tools: (RailItem & { id: WorkspaceTool })[] = [
   { id: "analysis", label: "Analyze", icon: "search" },
-  { id: "simulation", label: "Simulate", icon: "chart" },
-  { id: "history", label: "History", icon: "branch" },
-  { id: "library", label: "Library", icon: "box" },
-  { id: "files", label: "Files", icon: "file" },
+  { id: "simulation", label: "Simulate", icon: "play" },
+  { id: "history", label: "History", icon: "clock" },
+  { id: "library", label: "Library", icon: "grid" },
+  { id: "files", label: "Files", icon: "folder" },
 ];
+const sections: RailItem[] = [{ id: "architecture", label: "Architecture", icon: "box" }, { id: "engineering", label: "Engineering", icon: "file" }];
 const toolPanels = { analysis: AnalysisPanel, simulation: SimulationPanel, history: HistoryPanel, library: LibraryPanel, files: FilesPanel, agents: AgentsPanel };
 type OpenProject = Awaited<ReturnType<typeof openProject>>;
 
@@ -148,36 +153,50 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
   const tour=sample?Object.values(working.state.semantic.artifacts??{}).find((artifact)=>artifact.kind==="documentation"&&artifact.tags.includes("start here")):undefined;
   const [touring,setTouring]=useState(false);
   const ToolPanel = tool && toolPanels[tool];
+  const openEngineering=()=>{if(engineering||!mayDiscardDraft())return;setTool(undefined);setEngineering({});};
+  const openSection=(id:string)=>{if(id==="engineering")openEngineering();else openTool(id==="architecture"?undefined:id as WorkspaceTool);};
+  const reviewBadge=useReviewBadge(working.state);
+  const railItems=[...sections,...(revision?[]:tools.map(item=>item.id==="analysis"?{...item,badge:reviewBadge}:item))];
+  const [jump,setJump]=useState<{ref:TraceRef;request:number}>();
+  const go=(ref:TraceRef)=>setJump(previous=>({ref,request:(previous?.request??0)+1}));
+  const searchable=():Command[]=>{
+    const {components,artifacts}=working.state.semantic;
+    return [
+      ...railItems.map(({id,label,icon}):Command=>({id,label,icon,kind:"Section",run:()=>openSection(id)})),
+      ...(revision?[]:[
+        {id:"mode",label:mode==="build"?"Switch to View":"Switch to Edit",kind:"Action",icon:mode==="build"?"eye" as const:"edit" as const,run:()=>setMode(mode==="build"?"explore":"build")},
+        {id:"agents",label:"Manage external agents",kind:"Action",icon:"plug" as const,run:()=>openTool("agents")},
+      ]),
+      {id:"settings",label:"Project settings",kind:"Action",icon:"gear",run:()=>setDrawer(true)},
+      ...Object.values(components).map((component):Command=>({id:component.id,label:component.name,kind:"Component",icon:"box",run:()=>go({kind:"component",id:component.id})})),
+      ...Object.values(artifacts??{}).map((artifact):Command=>({id:artifact.id,label:artifact.title,kind:"Document",icon:"file",run:()=>go({kind:"artifact",id:artifact.id})})),
+    ];
+  };
   return (
     <>
+      <AppRail items={railItems} current={engineering?"engineering":tool??"architecture"} open={openSection}
+        settings={{open:drawer,toggle:()=>setDrawer(!drawer),attention:agentsOn&&agents.overview?.pending?`${agents.overview.pending} open agent proposals`:""}}/>
+      <div className={styles.frameMain}>
       <header className={styles.workbenchHeader}>
-        <div className={styles.projectBrand}>
-          <a className={styles.brandLink} href="/" aria-label="SystemArch — all projects"><UiIcon name="logo" size={27} className={styles.brandMark}/> SystemArch</a>
-          <span className={styles.headerDivider} aria-hidden="true" />
-          <a className={styles.projectPill} href="/" title="Open project list"><UiIcon name="layers"/><strong>{project.name}</strong><UiIcon name="chevron" size={13}/></a>
-          <span className={styles.branchPill} title="Current branch"><UiIcon name="branch" size={16}/> <span>{revision?`${revision.label} · read-only`:branch.name}{project.archived?" · archived":""}</span></span>
-          {revision&&<a href={projectPage(project.id,branch.id)}>Return to {branch.name}</a>}
-        </div>
-        <nav className={styles.workspaceSwitch} aria-label="Workspace">
-          <button type="button" aria-pressed={!engineering&&!tool} onClick={()=>openTool(undefined)}><UiIcon name="architecture"/> Architecture</button>
-          <button type="button" aria-pressed={!!engineering} onClick={()=>{if(engineering||!mayDiscardDraft())return;setTool(undefined);setEngineering({});}}><UiIcon name="code"/> Engineering</button>
-          {!revision&&tools.map(({id,label,icon})=><button key={id} type="button" aria-pressed={tool===id} onClick={()=>openTool(id)}><UiIcon name={icon}/> {label}</button>)}
-        </nav>
+        <a className={styles.projectPill} href="/" title="Open project list"><strong>{project.name}</strong><UiIcon name="chevron" size={14}/></a>
+        <span className={styles.branchPill} title="Current branch"><UiIcon name="branch" size={15}/> <span>{revision?`${revision.label} · read-only`:branch.name}{project.archived?" · archived":""}</span></span>
+        {revision&&<a href={projectPage(project.id,branch.id)}>Return to {branch.name}</a>}
         <div className={styles.headerActions}>
           <span className={styles.saveIndicator} data-status={commands.status.kind} role="status">{commands.status.kind==="saving"?"Saving…":commands.status.kind==="loading"?"Loading…":commands.status.kind==="error"||commands.status.kind==="conflict"?"Review required":"Saved"} <span>v{working.workingVersion}</span></span>
           {sample&&!tips&&<button className={styles.iconButton} type="button" title="Show sample tips" aria-label="Show sample tips" onClick={()=>showTips(true)}><UiIcon name="info"/></button>}
-          <button className={styles.iconButton} type="button" title="Settings" aria-label={agents.overview?.pending&&agentsOn?`Settings, ${agents.overview.pending} open agent proposals`:"Settings"} data-attention={agentsOn&&!!agents.overview?.pending} aria-expanded={drawer} aria-controls="project-settings-drawer" onClick={()=>setDrawer(!drawer)}><UiIcon name="gear"/></button>
+          <CommandMenu commands={searchable}/>
         </div>
       </header>
       {external.newer!==undefined&&<div className={styles.externalNotice} role="status"><span>This design was changed elsewhere (version {external.newer}). Your unsaved work is kept.</span><button type="button" onClick={()=>void external.load()}>Load latest</button></div>}
       {sample&&tips&&tool!=="agents"&&<SampleGuide page={engineering?"engineering":tool??"architecture"} hide={()=>showTips(false)}
         openTour={tour?()=>setTouring(true):undefined}/>}
       {touring&&tour?.kind==="documentation"&&<SampleTour title={tour.title} text={tour.body.markdown} close={()=>setTouring(false)}/>}
-      <StructuralEditor commands={commands} mode={mode} setMode={setMode} engineering={engineering} setEngineering={(focus)=>{setTool(undefined);setEngineering(focus);}}
+      <StructuralEditor jump={jump} commands={commands} mode={mode} setMode={setMode} engineering={engineering} setEngineering={(focus)=>{setTool(undefined);setEngineering(focus);}}
         overlay={overlay} clearOverlay={()=>setOverlay(undefined)}
         tool={ToolPanel&&((navigate)=><ToolPanel project={project} branch={branch} commands={branchCommands} agents={agents} close={()=>openTool(undefined)} navigate={navigate}
           createFlow={()=>{setTool(undefined);setEngineering({page:"flow"});}}
           showOverlay={next=>{setOverlay(next);openTool(undefined);}}/>)} />
+      </div>
       <aside className={styles.workbenchDrawer} id="project-settings-drawer" ref={drawerRef} hidden={!drawer} aria-label="Settings">
         <div className={styles.drawerHeading}><h2>Settings</h2><button type="button" onClick={()=>setDrawer(false)}><UiIcon name="close" size={14}/> Close</button></div>
         <section className={styles.drawerSection} aria-labelledby="project-actions">

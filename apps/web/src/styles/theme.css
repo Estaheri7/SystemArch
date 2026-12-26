@@ -19,7 +19,12 @@
   --sa-success: #62d99b;
   --sa-warning: #fbbf77;
   --sa-danger: #fca5a5;
-  --sa-radius: 7px;
+  /* One shape for each kind of thing: controls, rows inside a panel, panels, and pills. */
+  --sa-radius: 8px;
+  --sa-radius-item: 10px;
+  --sa-radius-panel: 14px;
+  --sa-radius-pill: 999px;
+  --sa-gap: 8px;
   --sa-control: 34px;
   accent-color: var(--sa-accent);
 }
