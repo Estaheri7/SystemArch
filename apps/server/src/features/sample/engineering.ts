@@ -75,7 +75,7 @@ function contracts(design: SampleBuilder) {
 }
 
 /** Contracts of the server's inner connections. The simulation service joins later. */
-function bindServices(design: SampleBuilder, keys: readonly string[]) {
+export function bindServices(design: SampleBuilder, keys: readonly string[]) {
   for (const key of keys) {
     design.bind("route-contract", `boundary:routes > ${key}:http`);
     design.bind("function-contract", `${key}:storage > storage:calls`);
@@ -247,17 +247,20 @@ function runFlows(design: SampleBuilder) {
   ]);
 }
 
+interface EnvironmentInput {
+  zones: [string, string, string][]; resources: [string, string, string, string, [string, number, "GiB" | "cores"][], string][]; instances: [string, string, string, string][]; routes: [string, string, string, string, string][];
+}
+/** The contents of one environment. Resources name their zone, and instances name their component and resource. */
+export const environmentParts = (key: string, input: EnvironmentInput) => ({
+  zones: input.zones.map(([zone, title, boundary]) => ({ id: id(`${key}/${zone}`), name: title, region: "This computer", boundary })),
+  resources: input.resources.map(([resource, title, kind, zone, capacity, configuration]) => ({ id: id(`${key}/${resource}`), name: title, kind, zoneId: id(`${key}/${zone}`), configuration,
+    capacity: capacity.map(([label, value, unit]) => ({ id: id(`${key}/${resource}/${label}`), name: label, quantity: { value, unit } })) })),
+  instances: input.instances.map(([component, title, resource, configuration]) => ({ id: id(`${key}/${component} instance`), name: title, componentId: id(component), resourceId: id(`${key}/${resource}`), replicas: 1, configuration })),
+  routes: input.routes.map(([from, to, title, protocol, boundary]) => ({ id: id(`${key}/${from} to ${to}`), name: title, fromId: id(`${key}/${from}`), toId: id(`${key}/${to}`), protocol, boundary })),
+});
+
 function deployment(design: SampleBuilder) {
-  const environment = (key: string, name: string, description: string, input: {
-    zones: [string, string, string][]; resources: [string, string, string, string, [string, number, "GiB" | "cores"][], string][]; instances: [string, string, string, string][]; routes: [string, string, string, string, string][];
-  }) => ({
-    id: id(key), name, description,
-    zones: input.zones.map(([zone, title, boundary]) => ({ id: id(`${key}/${zone}`), name: title, region: "This computer", boundary })),
-    resources: input.resources.map(([resource, title, kind, zone, capacity, configuration]) => ({ id: id(`${key}/${resource}`), name: title, kind, zoneId: id(`${key}/${zone}`), configuration,
-      capacity: capacity.map(([label, value, unit]) => ({ id: id(`${key}/${resource}/${label}`), name: label, quantity: { value, unit } })) })),
-    instances: input.instances.map(([component, title, resource, configuration]) => ({ id: id(`${key}/${component} instance`), name: title, componentId: id(component), resourceId: id(`${key}/${resource}`), replicas: 1, configuration })),
-    routes: input.routes.map(([from, to, title, protocol, boundary]) => ({ id: id(`${key}/${from} to ${to}`), name: title, fromId: id(`${key}/${from}`), toId: id(`${key}/${to}`), protocol, boundary })),
-  });
+  const environment = (key: string, name: string, description: string, input: EnvironmentInput) => ({ id: id(key), name, description, ...environmentParts(key, input) });
   const inside: [string, string, string, string][] = [["boundary", "Front door", "program", ""], ["projects", "Project service", "program", ""], ["runner", "Simulation service", "program", ""], ["run-queue", "Waiting jobs", "program", "In memory, up to 8 simulations"], ["run-worker", "Job worker", "program", "Worker thread, up to 1 GiB of memory"]];
   design.artifact("deployment", { kind: "deployment", title: "Where SystemArch runs", owner: root, description: "Two ways to start it. Everything stays on one computer in both.", body: { environments: [
     environment("env-normal", "Normal use", "npm start", {

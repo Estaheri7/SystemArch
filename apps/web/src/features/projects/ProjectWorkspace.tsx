@@ -188,7 +188,7 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
         </div>
       </header>
       {external.newer!==undefined&&<div className={styles.externalNotice} role="status"><span>This design was changed elsewhere (version {external.newer}). Your unsaved work is kept.</span><button type="button" onClick={()=>void external.load()}>Load latest</button></div>}
-      {sample&&tips&&tool!=="agents"&&<SampleGuide page={engineering?"engineering":tool??"architecture"} hide={()=>showTips(false)}
+      {sample&&tips&&<SampleGuide page={engineering?"engineering":tool??"architecture"} hide={()=>showTips(false)}
         openTour={tour?()=>setTouring(true):undefined}/>}
       {touring&&tour?.kind==="documentation"&&<SampleTour title={tour.title} text={tour.body.markdown} close={()=>setTouring(false)}/>}
       <StructuralEditor jump={jump} commands={commands} mode={mode} setMode={setMode} engineering={engineering} setEngineering={(focus)=>{setTool(undefined);setEngineering(focus);}}
