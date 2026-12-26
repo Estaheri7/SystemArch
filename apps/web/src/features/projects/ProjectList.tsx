@@ -1,7 +1,7 @@
 import { sampleProjectId } from "@systemarch/local-http";
 import type { Preferences, Project } from "@systemarch/local-http";
 import { useEffect, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, MouseEvent } from "react";
 import { ImportForm } from "../exchange/ImportForm.js";
 import { RestoreForm } from "../exchange/RestoreForm.js";
 import { createProject, errorMessage, listProjects, openSampleProject, projectPage, savePreferences } from "./api.js";
@@ -57,6 +57,13 @@ export function ProjectList() {
       setError(errorMessage(cause));
       setBusy(false);
     }
+  }
+
+  /** The sample's card does the same as the button, so that an older sample gets its new parts. A new tab opens it as it is. */
+  function openCard(event: MouseEvent, { id, archived }: { id: string; archived: boolean }) {
+    if (id !== sampleProjectId || archived || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    void openSample();
   }
 
   async function setShowArchived(showArchived: boolean) {
@@ -115,7 +122,7 @@ export function ProjectList() {
       <ul className={styles.grid}>
         {visible.map((project) => (
           <li key={project.id}>
-            <a className={styles.project} href={projectPage(project.id)}>
+            <a className={styles.project} href={projectPage(project.id)} onClick={(event) => openCard(event, project)}>
               <span className={styles.art} aria-hidden="true">{pictures(project.id).map((slug) => <img key={slug} src={skinImage(skinOf({ category: "", definitionId: `systemarch.core/${slug}` }))} alt="" width={78} height={78} />)}</span>
               <span className={styles.copy}><strong>{project.name}</strong><small>{project.description || "No description"}</small></span>
               {(project.archived || project.id === sampleProjectId) && <span className={styles.tag}>{project.archived ? "Archived" : "Sample"}</span>}
