@@ -3,6 +3,7 @@ import { UiIcon } from "../../components/UiIcon.js";
 import { EngineeringWorkspace, RelatedArtifacts } from "./EngineeringWorkspace.js";
 import type { EngineeringFocus } from "./EngineeringWorkspace.js";
 import { mayDiscardDraft } from "./unsaved-draft.js";
+import { historyKeys, historyShortcut } from "./history-keys.js";
 import type { TraceRef } from "@systemarch/domain";
 import { CompositeCapture } from "./CompositeCapture.js";
 import { UpgradeEditor } from "./UpgradeEditor.js";
@@ -100,6 +101,19 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     window.document.addEventListener("keydown", key);
     return () => window.document.removeEventListener("keydown", key);
   }, [deletable?.kind, deletable?.id]);
+  useEffect(() => {
+    if (engineering || tool) return;
+    const key = (event: KeyboardEvent) => {
+      const step = historyShortcut(event), target = event.target;
+      if (!step || event.defaultPrevented || !(target instanceof HTMLElement)) return;
+      // A text field keeps its own undo, and an open dialog is waiting for an answer.
+      if (target.closest("textarea, select, [contenteditable], input:not([type=checkbox], [type=radio], [type=range])") || window.document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      if (!event.repeat && !blocked && (step === "undo" ? working.history.canUndo : working.history.canRedo)) void dispatch({ kind: step, payload: {} });
+    };
+    window.document.addEventListener("keydown", key);
+    return () => window.document.removeEventListener("keydown", key);
+  });
   const definition = document.semantic.definitions?.find(({ definition: entry }) =>
     entry.id === selected?.definitionRef.definitionId && entry.version === selected?.definitionRef.version)?.definition;
   const groups=useMemo(()=>Object.values(document.semantic.groups??{}).filter(g=>g.scopeId===scopeId),[document.semantic.groups,scopeId]);
@@ -237,8 +251,8 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     <span className={styles.toolDivider} aria-hidden="true"/>
     <button type="button" title="Open the interior of the selected component" aria-label="Open interior" disabled={!selectedInterior} onClick={()=>selectedInterior&&enter(selectedInterior.id)}><UiIcon name="box" size={16}/></button>
     <button type="button" title="Go back up one level" aria-label="Up one level" disabled={!parentScope} onClick={()=>parentScope&&enter(parentScope)}><UiIcon name="arrowUp" size={16}/></button>
-    <button type="button" title="Undo" aria-label="Undo" disabled={blocked||!working.history.canUndo} onClick={()=>void dispatch({kind:"undo",payload:{}})}><UiIcon name="undo" size={16}/></button>
-    <button type="button" title="Redo" aria-label="Redo" disabled={blocked||!working.history.canRedo} onClick={()=>void dispatch({kind:"redo",payload:{}})}><UiIcon name="redo" size={16}/></button>
+    <button type="button" title={`Undo (${historyKeys.undo.label})`} aria-label="Undo" aria-keyshortcuts={historyKeys.undo.aria} disabled={blocked||!working.history.canUndo} onClick={()=>void dispatch({kind:"undo",payload:{}})}><UiIcon name="undo" size={16}/></button>
+    <button type="button" title={`Redo (${historyKeys.redo.label})`} aria-label="Redo" aria-keyshortcuts={historyKeys.redo.aria} disabled={blocked||!working.history.canRedo} onClick={()=>void dispatch({kind:"redo",payload:{}})}><UiIcon name="redo" size={16}/></button>
   </>;
   return (
     <div className={styles.workbenchGrid} style={{"--left-rail":leftWidth+"px","--right-rail":rightWidth+"px"} as CSSProperties} data-left-collapsed={leftCollapsed} data-right-collapsed={rightCollapsed} aria-label="Architecture workbench">
@@ -368,7 +382,7 @@ function RailResize({side,value,change}:{side:"left"|"right";value:number;change
     onKeyDown={e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();change(clamp(value+(e.key==="ArrowLeft"?-10:10)*direction));}else if(e.key==="Home"||e.key==="End"){e.preventDefault();change(e.key==="Home"?200:440);}}}/>;
 }
 
-const diagramKeys=[["Drag the background","Move the view"],["Scroll","Zoom"],["Shift + drag","Select an area"],["Shift + click","Add to the selection"],["Right-click a component","Connect it"],["Double-click","Open the interior"],["Delete","Delete the selection"],["Esc","Cancel"]] as const;
+const diagramKeys=[["Drag the background","Move the view"],["Scroll","Zoom"],["Shift + drag","Select an area"],["Shift + click","Add to the selection"],["Right-click a component","Connect it"],["Double-click","Open the interior"],["Delete","Delete the selection"],[historyKeys.undo.label,"Undo"],[historyKeys.redo.label,"Redo"],["Esc","Cancel"]] as const;
 const edgeStyles = {
   request: { label: "Calls / routes to", color: "#60a5fa", dash: undefined },
   message: { label: "Publishes / consumes", color: "#b6a3ff", dash: "8 4" },

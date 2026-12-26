@@ -418,7 +418,7 @@ export class WorldAdapter {
     context.textBaseline = "middle";
     for (const { object, strong, at } of spots) {
       if (object.iconHash && scale > 34) this.drawIcon(context, object);
-      if (scale < 30 && !strong) continue;
+      // Names show at every distance. Where they would overlap, the selected and the nearest ones win.
       const detail = object.kind !== object.name && (scale >= 86 || strong) ? short(object.kind, 32) : "", inside = object.interior && (scale >= 56 || strong) ? `Opens · ${object.publicPorts} public${object.unmapped ? ` · ${object.unmapped} unmapped` : ""}` : "";
       const lines = [detail, inside].filter(Boolean), name = short(object.name);
       context.font = `600 12px ${font}`;

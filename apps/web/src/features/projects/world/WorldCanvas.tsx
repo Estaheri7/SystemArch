@@ -10,6 +10,7 @@ import { useVisuals, visualKey } from "../../exchange/visuals.js";
 import type { CanvasOverlay } from "../canvas-overlay.js";
 import type { ConnectionGesture, ConnectionPoint } from "../QuickConnect.js";
 import { localGet, localSet } from "../VisualManagement.js";
+import { historyKeys } from "../history-keys.js";
 import styles from "../projects.module.css";
 import type { Interaction, Scene, WorldAdapter } from "./adapter.js";
 import type { WorldLink } from "./routes.js";
@@ -142,7 +143,7 @@ export function WorldCanvas({ marks, toolbar, view, components, document, fallba
 const worldKeys = [
   ["Drag the background", "Turn the view"], ["Right-drag or Space + drag", "Move the view"], ["Scroll", "Zoom to the pointer"], ["Shift + drag", "Select an area"], ["Shift + click", "Add to the selection"],
   ["Right-click a component", "Connect it"], ["Double-click", "Open the interior, or go closer"], ["R", "Turn the selected component"], ["Delete", "Delete the selection"],
-  ["1 · 3 · 7 · 0", "Front, side, top, everything"], ["Q · E", "Turn the view left or right"], ["F", "Go to the selection"], ["Esc", "Cancel"],
+  ["1 · 3 · 7 · 0", "Front, side, top, everything"], ["Q · E", "Turn the view left or right"], ["F", "Go to the selection"], [historyKeys.undo.label, "Undo"], [historyKeys.redo.label, "Redo"], ["Esc", "Cancel"],
 ] as const;
 
 /** Colors of the lines and the controls, one click away in both canvases. */
