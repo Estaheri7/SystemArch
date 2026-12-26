@@ -2,9 +2,10 @@ import { flowReadiness, traceRefLabel } from "@systemarch/domain";
 import type { ArchitectureDocument, Duration, LoadScenario, Profile, ServiceTime, TraceRef } from "@systemarch/domain";
 import { scenarioIssue, scenarioLimits } from "@systemarch/domain";
 import { special } from "./behavior.js";
+import { stepCallers, stepComponent } from "./hops.js";
 import type { Flow } from "./behavior.js";
 
-export const engineVersion = 1;
+export const engineVersion = 2;
 const maxTimeUs = scenarioLimits.durationHours * 3_600_000_000;
 
 export type TimeSample = { kind: "fixed"; us: number } | { kind: "uniform"; minUs: number; maxUs: number } | { kind: "exponential"; meanUs: number };
@@ -17,7 +18,7 @@ export type PlanResource = ResourceBase & (
 export type PlanStep = { id: string; name: string } & (
   | { kind: "pass"; next: string }
   | { kind: "end" }
-  | { kind: "call"; componentId: string; next: string; onFailure?: string; onTimeout?: string; networkUs: number; timeoutUs?: number; retries: number; backoffUs: number; backoffFactor: number; jitter: number }
+  | { kind: "call"; componentId: string; from?: string; next: string; onFailure?: string; onTimeout?: string; networkUs: number; timeoutUs?: number; retries: number; backoffUs: number; backoffFactor: number; jitter: number }
   | { kind: "decision"; options: { to: string; probability: number; label: string }[] }
   | { kind: "fork"; to: string[]; joinId: string }
   | { kind: "join"; next: string }
@@ -45,12 +46,6 @@ export interface Preflight { diagnostics: Diagnostic[]; plan?: Plan }
 export function toMicroseconds({ value, unit }: Duration) { return Math.round(value * (unit === "s" ? 1_000_000 : 1_000)); }
 const order = (a: { id: string }, b: { id: string }) => a.id < b.id ? -1 : 1;
 
-/** The component that a flow step calls. */
-export function stepComponent({ semantic: { relationships = {}, interfaces = {} } }: ArchitectureDocument, target: TraceRef | undefined) {
-  if (target?.kind === "component") return target.id;
-  if (target?.kind === "relationship") return relationships[target.id]?.target.componentId;
-  return target?.kind === "interface" ? interfaces[target.id]?.ownerComponentId : undefined;
-}
 const links = (profile: Profile | undefined) => profile?.kind === "cache" ? [profile.originId] : profile?.kind === "balancer" ? profile.targetIds : profile?.kind === "broker" ? [profile.consumerId] : [];
 /** Every component a flow reaches, directly or through other profiles. Each one needs a profile. */
 export function reachedComponents(document: ArchitectureDocument, flow: Flow, profiles: LoadScenario["profiles"]): string[] {
@@ -87,7 +82,7 @@ export function compileScenario(document: ArchitectureDocument, scenario: LoadSc
   // The flow
   const flowRef: TraceRef = { kind: "artifact", id: flow.id };
   for (const message of flowReadiness(flow)) error(message, flowRef);
-  const steps: PlanStep[] = [];
+  const steps: PlanStep[] = [], callers = stepCallers(document, flow);
   for (const step of [...flow.body.steps].sort(order)) {
     const ref: TraceRef = { kind: "flow-step", id: step.id }, base = { id: step.id, name: step.name };
     const edges = flow.body.edges.filter(({ fromId }) => fromId === step.id).sort(order), normal = edges.filter((edge) => !special(edge));
@@ -123,8 +118,9 @@ export function compileScenario(document: ArchitectureDocument, scenario: LoadSc
         const failure = edges.find(({ kind }) => kind === "failure")?.toId, timeout = edges.find(({ kind }) => kind === "timeout")?.toId;
         if (policy?.maxRetries && !policy.backoff) error(`Set the wait before “${step.name}” retries. It may be 0.`, ref);
         if (timeout && !policy?.timeout) note(`“${step.name}” has a timeout path, but the scenario sets no timeout.`, ref);
+        const from = callers.get(step.id);
         steps.push({
-          ...base, kind: "call", componentId, next, ...(failure && { onFailure: failure }), ...(timeout && { onTimeout: timeout }),
+          ...base, kind: "call", componentId, ...(from && { from }), next, ...(failure && { onFailure: failure }), ...(timeout && { onTimeout: timeout }),
           networkUs: policy?.networkDelay ? time(policy.networkDelay, `The network delay of “${step.name}”`, 0, ref) : 0,
           ...(policy?.timeout && { timeoutUs: time(policy.timeout, `The timeout of “${step.name}”`, 1, ref) }),
           retries: policy?.maxRetries ?? 0, backoffUs: policy?.backoff ? time(policy.backoff, `The retry wait of “${step.name}”`, 0, ref) : 0,

@@ -51,7 +51,9 @@ export function agentReads(storage: Storage, agents: AgentRepository, snapshots:
     const item = runItems(context).find((entry) => entry.id === id);
     if (!item) return undefined;
     const { result, ...run }: RunDetail = runs.read(context.projectId, id);
-    return { ...item, value: { ...run, measured: "simulation", result } };
+    // The slices of time are for drawing the replay. An agent gets the measured results.
+    const { activity: _activity, ...measured } = result ?? {};
+    return { ...item, value: { ...run, measured: "simulation", result: result && measured } };
   }
   function findingItems(snapshot: Snapshot): Item[] {
     return snapshot.review.findings.map((finding) => ({

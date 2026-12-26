@@ -7,6 +7,9 @@ import {
 } from "three";
 import type { Object3D } from "three";
 import { loadIcon } from "../../exchange/visuals.js";
+import { outsideSpots, toneColors } from "../../simulation/playback/model.js";
+import type { ReplayFrame, Tone } from "../../simulation/playback/model.js";
+import type { ReplayLayer } from "../../simulation/playback/playback.js";
 import { markColors } from "../canvas-overlay.js";
 import type { CanvasMark } from "../canvas-overlay.js";
 import type { ConnectionGesture, ConnectionPoint } from "../QuickConnect.js";
@@ -37,6 +40,29 @@ const font = '"Inter","Segoe UI",Arial,sans-serif';
 const short = (text: string, length = 26) => text.length > length ? text.slice(0, length - 1) + "…" : text;
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const clash = (a: Box, b: Box) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+/** The point at a share of the way along a path. */
+function along(path: readonly Vector3[], share: number): Vector3 {
+  const lengths = path.slice(1).map((point, index) => point.distanceTo(path[index]!));
+  let left = lengths.reduce((sum, length) => sum + length, 0) * share;
+  for (let index = 0; index < lengths.length; index++) {
+    if (left <= lengths[index]!) return path[index]!.clone().lerp(path[index + 1]!, lengths[index] ? left / lengths[index]! : 0);
+    left -= lengths[index]!;
+  }
+  return path.at(-1)!.clone();
+}
+/** A moving request. The shape says what it is, so that color is never the only sign. */
+function drawDot(context: CanvasRenderingContext2D, x: number, y: number, tone: Tone) {
+  const size = 6, color = toneColors[tone];
+  context.lineWidth = 3; context.strokeStyle = context.fillStyle = color;
+  context.beginPath();
+  if (tone === "fail") { context.moveTo(x - size, y - size); context.lineTo(x + size, y + size); context.moveTo(x + size, y - size); context.lineTo(x - size, y + size); context.stroke(); return; }
+  if (tone === "reply") { context.arc(x, y, size - 1, 0, Math.PI * 2); context.fillStyle = "#12151b"; context.fill(); context.stroke(); return; }
+  if (tone === "retry") { context.moveTo(x, y - size - 1); context.lineTo(x + size + 1, y); context.lineTo(x, y + size + 1); context.lineTo(x - size - 1, y); context.closePath(); }
+  else if (tone === "wait") context.rect(x - size + 1, y - size + 1, size * 2 - 2, size * 2 - 2);
+  else context.arc(x, y, size, 0, Math.PI * 2);
+  context.lineWidth = 1.5; context.strokeStyle = "#12151b"; context.fill(); context.stroke();
+}
 
 /** Views stay where the user left them while the page is open. */
 const remembered = new Map<string, { pose: Pose; flat: boolean }>();
@@ -86,6 +112,8 @@ export class WorldAdapter {
   private gizmoTips: { x: number; y: number; yaw: number; pitch: number }[] = [];
   private observer?: ResizeObserver;
   private disposed = false;
+  private replay?: ReplayLayer;
+  private stopReplay?: () => void;
 
   constructor(
     private readonly host: HTMLElement, private readonly parts: { mini: HTMLCanvasElement | null; gizmo: HTMLCanvasElement | null; viewId: string },
@@ -129,6 +157,14 @@ export class WorldAdapter {
     change(this.parts.mini, "click", this.miniClick);
     const { gizmo } = this.parts;
     change(gizmo, "pointerdown", this.gizmoDown); change(gizmo, "pointermove", this.gizmoMove); change(gizmo, "pointerup", this.gizmoUp); change(gizmo, "pointercancel", this.gizmoUp);
+  }
+
+  /** Shows a replay over the world, or takes it away. */
+  setReplay(replay: ReplayLayer | undefined) {
+    this.stopReplay?.();
+    this.replay = replay;
+    this.stopReplay = replay?.subscribe(() => this.invalidate());
+    this.invalidate();
   }
 
   update(scene: Scene) {
@@ -315,6 +351,8 @@ export class WorldAdapter {
     if (!wanted) {
       for (const { positions } of this.scene.groups) for (const { x, y } of positions) corner(x, y, .7, .2);
       for (const { position } of this.scene.boundary) corner(position.x, position.y, 1.6, .2);
+      const away = this.replay?.frame().outside.length ?? 0;
+      for (const { x, y } of this.replayOutside(away)) corner(x, y, 1.4, .2);
     }
     if (!points.length) { if (wanted) return; corner(0, 0, 2.6, .5); }
     this.goal = this.frameAll(points, this.goal);
@@ -469,12 +507,76 @@ export class WorldAdapter {
       pill(context, box, 9, css(0x171b22, .9), css(color, strong ? 1 : .55));
       context.fillStyle = css(new Color(color).lerp(new Color(0xffffff), .4).getHex()); context.fillText(text, at.x, at.y + .5);
     }
+    if (this.replay) this.drawReplay(context, this.replay.frame());
     this.drawWire(context);
     const area = this.drag?.action === "area" && this.drag.moved ? this.drag : undefined;
     if (area) {
       const { start, last } = area;
       context.beginPath(); context.rect(Math.min(start.x, last.x), Math.min(start.y, last.y), Math.abs(last.x - start.x), Math.abs(last.y - start.y));
       context.fillStyle = css(teal, .12); context.strokeStyle = css(teal); context.lineWidth = 1.2; context.fill(); context.stroke();
+    }
+  }
+  private replayOutside(count: number) {
+    return outsideSpots([...this.placed().map(({ position }) => position), ...this.scene.boundary.map(({ position }) => position)], count, 3, 1.8);
+  }
+  private drawReplay(context: CanvasRenderingContext2D, frame: ReplayFrame) {
+    const places = new Map<string, Point>(this.placed().map(({ id, position }) => [id, position]));
+    const spots = this.replayOutside(frame.outside.length);
+    frame.outside.forEach(({ id }, index) => places.set(id, spots[index]!));
+    // A dot follows the drawn line. Where the model has no line between two components, it takes a straight way.
+    const ways = new Map<string, Vector3[] | undefined>();
+    const way = (from: string, to: string) => {
+      const key = `${from} ${to}`;
+      if (!ways.has(key)) {
+        const link = this.scene.links.find(({ source, target }) => source === from && target === to) ?? this.scene.links.find(({ source, target }) => source === to && target === from);
+        const drawn = link && this.links.get(link.id)?.path, a = places.get(from), b = places.get(to);
+        ways.set(key, drawn ? (link.source === from ? drawn : [...drawn].reverse()) : a && b ? linkPath(a, b, undefined, 0) : undefined);
+      }
+      return ways.get(key);
+    };
+    const stroke = (path: Vector3[], color: string, width: number, dash: number[] = []) => {
+      context.strokeStyle = color; context.lineWidth = width; context.setLineDash(dash); context.beginPath();
+      path.forEach(({ x, y, z }, index) => { const at = this.screen(x, y, z); if (index) context.lineTo(at.x, at.y); else context.moveTo(at.x, at.y); });
+      context.stroke(); context.setLineDash([]);
+    };
+    // The way to a marker outside has no line of its own.
+    for (const { id } of frame.outside) for (const move of [...frame.dots, ...frame.lines]) {
+      const path = (move.from === id || move.to === id) && way(move.from, move.to);
+      if (path) stroke(path, "rgba(159,216,255,.35)", 1.5, [4, 4]);
+    }
+    for (const { from, to, tone } of frame.lines) {
+      const path = way(from, to);
+      if (!path) continue;
+      stroke(path, toneColors[tone], 4);
+      // A head shows the direction, as no dot moves.
+      const end = path.at(-1)!, before = path.at(-2)!, a = this.screen(end.x, end.y, end.z), b = this.screen(before.x, before.y, before.z), angle = Math.atan2(a.y - b.y, a.x - b.x);
+      context.fillStyle = toneColors[tone]; context.beginPath(); context.moveTo(a.x, a.y);
+      for (const side of [-.45, .45]) context.lineTo(a.x - Math.cos(angle + side) * 14, a.y - Math.sin(angle + side) * 14);
+      context.fill();
+    }
+    context.textAlign = "center"; context.textBaseline = "middle";
+    frame.outside.forEach(({ name }, index) => {
+      const spot = spots[index]!, at = this.screen(spot.x, .05, spot.y);
+      context.font = `600 12px ${font}`;
+      const text = short(name), wide = Math.max(context.measureText(text).width, 96);
+      pill(context, { left: at.x - wide / 2 - 10, right: at.x + wide / 2 + 10, top: at.y - 17, bottom: at.y + 17 }, 8, css(0x171b22, .96), css(0x9fd8ff, .8));
+      context.fillStyle = "#eef2f7"; context.fillText(text, at.x, at.y - 5);
+      context.fillStyle = "#a9b4c2"; context.font = `9px ${font}`; context.fillText("On another level", at.x, at.y + 8);
+    });
+    for (const { from, to, share, tone } of frame.dots) {
+      const path = way(from, to);
+      if (!path) continue;
+      const spot = along(path, share), at = this.screen(spot.x, spot.y + .12, spot.z);
+      drawDot(context, at.x, at.y, tone);
+    }
+    for (const { id, tone, text } of frame.states) {
+      const object = this.placed().find((entry) => entry.id === id), spot = object?.position ?? places.get(id);
+      if (!spot) continue;
+      const at = this.screen(spot.x, (object?.skin.height ?? .2) + .3, spot.y);
+      context.font = `700 11px ${font}`;
+      const wide = context.measureText(text).width;
+      pill(context, { left: at.x - wide / 2 - 8, right: at.x + wide / 2 + 8, top: at.y - 20, bottom: at.y - 2 }, 9, css(0x12151b, .95), toneColors[tone]);
+      context.fillStyle = toneColors[tone]; context.fillText(text, at.x, at.y - 10.5);
     }
   }
   private drawIcon(context: CanvasRenderingContext2D, { iconHash, position, skin }: WorldObject) {
@@ -804,6 +906,7 @@ export class WorldAdapter {
   destroy() {
     if (this.disposed) return;
     this.disposed = true;
+    this.stopReplay?.();
     if (this.frame) cancelAnimationFrame(this.frame);
     this.observer?.disconnect();
     if (!this.renderer) return;

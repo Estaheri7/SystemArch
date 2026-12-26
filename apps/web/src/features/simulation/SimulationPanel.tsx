@@ -11,6 +11,7 @@ import type { useBranchCommands } from "../projects/useBranchCommands.js";
 import { readRuns } from "./api.js";
 import { ChecksPage } from "./ChecksPage.js";
 import { RunsPage } from "./RunsPage.js";
+import type { ReplaySpec } from "./playback/playback.js";
 import { ScenariosPage } from "./ScenariosPage.js";
 
 export interface SimulationProps {
@@ -23,6 +24,7 @@ export interface SimulationProps {
   semanticHash: string;
   navigate: (ref: TraceRef) => void;
   showOverlay: (overlay: CanvasOverlay) => void;
+  showReplay: (spec: ReplaySpec) => void;
   openRun: (id: string) => void;
   createFlow: () => void;
 }
@@ -33,7 +35,7 @@ const pages = {
 } as const;
 type PageName = keyof typeof pages;
 
-export function SimulationPanel({ project, branch, commands, close, navigate, showOverlay, createFlow }: Pick<SimulationProps, "project" | "branch" | "commands" | "navigate" | "showOverlay" | "createFlow"> & { close: () => void }) {
+export function SimulationPanel({ project, branch, commands, close, navigate, showOverlay, showReplay, createFlow }: Pick<SimulationProps, "project" | "branch" | "commands" | "navigate" | "showOverlay" | "showReplay" | "createFlow"> & { close: () => void }) {
   const [page, setPage] = useState<PageName>("scenarios");
   const [runs, setRuns] = useState<RunSummary[]>();
   const [selected, setSelected] = useState<string>();
@@ -50,7 +52,7 @@ export function SimulationPanel({ project, branch, commands, close, navigate, sh
     return () => window.clearInterval(timer);
   }, [waiting, reload]);
 
-  const shared: SimulationProps = { project, branch, commands, runs, setRuns, reload, semanticHash, navigate, showOverlay, createFlow, openRun: (id) => { setSelected(id); setPage("runs"); } };
+  const shared: SimulationProps = { project, branch, commands, runs, setRuns, reload, semanticHash, navigate, showOverlay, showReplay, createFlow, openRun: (id) => { setSelected(id); setPage("runs"); } };
   return (
     <ToolShell title="Simulate" pages={pages} page={page} choose={(name) => { if (name !== page && mayDiscardDraft()) setPage(name); }} close={close}
       note="A simulation calculates the consequences of your assumptions. It does not measure or predict a real system.">

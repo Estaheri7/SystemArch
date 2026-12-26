@@ -1,11 +1,16 @@
 import type { Plan, PlanResource, PlanStep, TimeSample } from "./plan.js";
-import type { FailureReason, Latency, ResourceMetrics, SimulationResult, TraceEvent } from "./result-schema.js";
+import type { Activity, FailureReason, Latency, NotableRequest, ResourceMetrics, SimulationResult, TraceEvent } from "./result-schema.js";
+import { hopTracker } from "./hops.js";
 import { randomSource, requestSeed, Schedule } from "./schedule.js";
 
 type Outcome = "success" | FailureReason;
 export interface Simulation { result: SimulationResult; trace: TraceEvent[] }
 
 const timelineLimit = 2_000;
+/** Parts of a run for its replay, and the most connections and events of one request that are kept for it. */
+const slices = 200, hopLimit = 500, notableLimit = 500;
+const failures = new Set(["reject", "unavailable", "drop", "timeout", "no-target", "work-failed", "message-failed"]);
+interface Level { slice: number; running: number; waiting: number; values: Activity["resources"][number] }
 
 function latency(values: number[]): Latency | null {
   if (!values.length) return null;
@@ -34,13 +39,67 @@ const isBroker = (entry: Resource): entry is Broker => entry.spec.kind === "brok
 
 /** Run a plan in virtual time. It reads no clock, uses no global randomness and performs no input or output. */
 export function simulate(plan: Plan): Simulation {
+  const first = run(plan), { activity } = first.result;
+  // The trace keeps the start of a run. Equal plans run equally, so a second pass can keep the events of chosen requests.
+  if (activity && first.result.trace.kept < first.result.trace.total && activity.notable.length) {
+    const kept = run(plan, new Set(activity.notable.map(({ request }) => request))).watched;
+    for (const entry of activity.notable) entry.events = kept.get(entry.request) ?? [];
+  }
+  return { result: first.result, trace: first.trace };
+}
+
+function run(plan: Plan, watch?: ReadonlySet<number>): Simulation & { watched: Map<number, TraceEvent[]> } {
   const { horizonUs, limits } = plan, schedule = new Schedule(), trace: TraceEvent[] = [];
   let now = 0, processed = 0, traced = 0, stopped: string | undefined;
 
+  // What the replay needs from the whole run
+  const sliceUs = Math.max(1, Math.ceil(horizonUs / slices)), sliceAt = (timeUs: number) => Math.min(slices - 1, Math.floor(timeUs / sliceUs));
+  const empty = () => new Array<number>(slices).fill(0);
+  const levels = new Map<string, Level>(plan.resources.map(({ componentId }) => [componentId, { slice: 0, running: 0, waiting: 0, values: { componentId, running: empty(), waiting: empty(), failed: empty() } }]));
+  const hops = new Map<string, Activity["hops"][number]>();
+  const track = hopTracker(new Map(plan.steps.flatMap((step) => step.kind === "call" && step.from ? [[step.id, step.from]] : [])));
+  const watched = new Map<number, TraceEvent[]>(), arrived = new Map<number, number>();
+  let slowest: { request: number; us: number } | undefined, firstFailed: number | undefined, firstRetried: number | undefined;
+
+  /** Carry the last level over the slices in which nothing changed. */
+  function carry(level: Level, slice: number) {
+    for (let index = level.slice + 1; index <= slice; index++) {
+      level.values.running[index] = level.running;
+      level.values.waiting[index] = level.waiting;
+    }
+    level.slice = Math.max(level.slice, slice);
+  }
+  function note(event: TraceEvent) {
+    const { type, componentId, request } = event, slice = sliceAt(now), from = track(event);
+    if (componentId && failures.has(type)) { const level = levels.get(componentId); if (level) level.values.failed[slice]! += 1; }
+    // A filled cache and a consumed message are answers, not new calls.
+    if (from && componentId && type !== "fill" && type !== "consumed") {
+      const key = `${from} ${componentId}`;
+      let hop = hops.get(key);
+      if (!hop && hops.size < hopLimit) hops.set(key, hop = { from, to: componentId, calls: empty() });
+      if (hop) hop.calls[slice]! += 1;
+    }
+    if (request === undefined) return;
+    if (type === "arrive") arrived.set(request, now);
+    else if (type === "retry") firstRetried ??= request;
+    else if (type === "request-failed" || type === "request-succeeded") {
+      const us = now - arrived.get(request)!;
+      arrived.delete(request);
+      if (type === "request-failed") firstFailed ??= request;
+      if (!slowest || us > slowest.us) slowest = { request, us };
+    }
+  }
+
   const at = (timeUs: number, run: () => void) => schedule.add(timeUs, run);
   function record(type: string, fields: Omit<TraceEvent, "seq" | "timeUs" | "type">) {
-    const seq = traced++;
-    if (trace.length < limits.trace) trace.push({ seq, timeUs: now, type, ...fields });
+    const seq = traced++, event = { seq, timeUs: now, type, ...fields };
+    if (trace.length < limits.trace) trace.push(event);
+    if (watch && fields.request !== undefined && watch.has(fields.request)) {
+      const events = watched.get(fields.request) ?? [];
+      if (!events.length) watched.set(fields.request, events);
+      if (events.length < notableLimit) events.push(event);
+    }
+    note(event);
     return seq;
   }
   const about = (state: State, { request, stepId }: Call, cause: number) => ({ cause, request: request.id, stepId, componentId: state.metrics.componentId });
@@ -63,6 +122,12 @@ export function simulate(plan: Plan): Simulation {
 
   function sample(state: Service | Broker) {
     const { metrics } = state, running = isBroker(state) ? 0 : state.running.size, waiting = isBroker(state) ? state.backlog.size : state.waiting.size;
+    const level = levels.get(metrics.componentId)!, slice = sliceAt(now);
+    carry(level, slice);
+    level.running = running;
+    level.waiting = waiting;
+    level.values.running[slice] = Math.max(level.values.running[slice]!, running);
+    level.values.waiting[slice] = Math.max(level.values.waiting[slice]!, waiting);
     metrics.maxWaiting = Math.max(metrics.maxWaiting, waiting);
     const last = metrics.timeline.at(-1);
     if (last?.[0] === now) metrics.timeline[metrics.timeline.length - 1] = [now, running, waiting];
@@ -387,10 +452,16 @@ export function simulate(plan: Plan): Simulation {
   });
   const messages = metrics.reduce((sum, { broker }) => sum + (broker?.open ?? 0), 0);
   const unfinished = requests.open + (requests.planned - requests.arrived) + messages;
+  for (const level of levels.values()) carry(level, sliceAt(endUs));
+  const notable = ([["first", requests.arrived ? 1 : undefined], ["slowest", slowest?.request], ["failed", firstFailed], ["retried", firstRetried]] as const)
+    .flatMap(([kind, request]): NotableRequest[] => request === undefined ? [] : [{ kind, request }]);
+  const activity: Activity = { sliceUs, resources: [...levels.values()].map(({ values }) => values), hops: [...hops.values()], notable };
   const reason = stopped ?? (limited ? `The run reached its limit of ${limits.events} events.` : unfinished ? `The run ended with ${unfinished} unfinished requests or messages.` : undefined);
   return {
     trace,
+    watched,
     result: {
+      activity,
       engineVersion: plan.engineVersion, status: stopped ? "incomplete" : reason ? "truncated" : "completed", ...(reason && { reason }),
       endUs, horizonUs, events: processed, requests, throughputPerSecond: requests.succeeded / (horizonUs / 1_000_000), latency: latency(latencies),
       resources: metrics, steps: [...stepMetrics.values()].map(({ values, ...entry }) => ({ ...entry, latency: latency(values) })), trace: { total: traced, kept: trace.length },

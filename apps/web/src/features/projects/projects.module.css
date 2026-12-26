@@ -1168,3 +1168,19 @@
   .commandButton span,.commandButton kbd { display:none; }
   .projectPill { max-width:60vw; }
 }
+
+/* The controls of a simulation replay, below the canvas. */
+.replayBar { display:flex; flex-direction:column; gap:6px; flex:none; padding:8px 12px; background:var(--sa-panel); border-top:1px solid var(--sa-line); font-size:12px; }
+.replayBar p { margin:0; color:var(--sa-warning); }
+.replayRow { display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0; }
+.replayRow > strong { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.replayRow select, .workbenchPage .replayRow select { width:auto; margin:0; min-height:28px; padding:2px 6px; font-size:12px; }
+.replayRow button, .workbenchPage .replayRow button { min-height:28px; padding:3px 9px; font-size:12px; }
+.replayPlay { min-width:64px; justify-content:center; }
+.replayTrack { position:relative; flex:1; min-width:140px; display:flex; align-items:center; }
+.replayTrack input { width:100%; margin:0; }
+.replayFault { position:absolute; bottom:-3px; height:4px; border-radius:2px; background:var(--sa-danger); }
+.replayRow output { min-width:11ch; text-align:right; color:var(--sa-muted); font-variant-numeric:tabular-nums; }
+.replayCaption { flex:1; min-width:180px; color:var(--sa-text); }
+.replayRow ul { display:flex; flex-wrap:wrap; gap:4px 10px; margin:0; padding:0; list-style:none; color:var(--sa-muted); }
+.diagramReplay { position:absolute; left:0; top:0; width:1px; height:1px; overflow:visible; pointer-events:none; z-index:5; }

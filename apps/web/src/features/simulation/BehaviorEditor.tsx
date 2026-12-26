@@ -1,11 +1,12 @@
 import { stepOutcomes } from "@systemarch/domain";
 import type { ScenarioInput } from "@systemarch/domain";
-import { interpretFlow } from "@systemarch/simulation";
+import { interpretFlow, stepCallers } from "@systemarch/simulation";
 import type { Flow } from "@systemarch/simulation";
 import { useMemo, useState } from "react";
 import { markedComponents } from "../analysis/shared.js";
 import styles from "../projects/projects.module.css";
 import { NumberField } from "./fields.js";
+import { namesOf, pathBeats } from "./playback/model.js";
 import type { SimulationProps } from "./SimulationPanel.js";
 
 type Behavior = Extract<ScenarioInput, { kind: "behavior" }>;
@@ -16,13 +17,14 @@ export function LoopFields({ flow, loops, change }: { flow: Flow; loops: Record<
     : <NumberField key={step.id} label={`Repeats of ${step.name}`} value={loops[step.id]!} max={10_000} change={(count) => change({ ...loops, [step.id]: count })} />);
 }
 
-export function BehaviorEditor({ draft, change, flow, commands: { working }, navigate, showOverlay }: SimulationProps & { draft: Behavior; change: (next: Behavior) => void; flow: Flow }) {
+export function BehaviorEditor({ draft, change, flow, commands: { working }, semanticHash, navigate, showOverlay, showReplay }: SimulationProps & { draft: Behavior; change: (next: Behavior) => void; flow: Flow }) {
   const document = working.state, { steps, edges } = flow.body;
   const result = useMemo(() => interpretFlow(document, { ...draft, version: 1 }), [document, draft]);
   const [position, setPosition] = useState<number>();
   const shown = Math.min(position ?? result.events.length, result.events.length);
   const events = result.events.slice(0, shown), current = events.at(-1);
   const name = (id: string) => steps.find((step) => step.id === id)?.name ?? "Removed step";
+  const beats = useMemo(() => pathBeats(document, draft, result, stepCallers(document, flow), namesOf(document, flow)), [document, draft, result, flow]);
   return (
     <>
       <h3>Answers</h3>
@@ -66,6 +68,7 @@ export function BehaviorEditor({ draft, change, flow, commands: { working }, nav
       </p>
       {result.gaps.length > 0 && <ul>{result.gaps.map(({ stepId, message }) => <li key={stepId + message}>{message}</li>)}</ul>}
       <div className={styles.editorActions}>
+        <button type="button" className={styles.primaryAction} disabled={!beats.length || !semanticHash} onClick={() => showReplay({ label: draft.name, semanticHash, requests: [{ label: "One path", beats }] })}>Play on canvas</button>
         <button type="button" onClick={() => setPosition(0)}>First</button>
         <button type="button" disabled={!shown} onClick={() => setPosition(shown - 1)}>Back</button>
         <button type="button" disabled={shown >= result.events.length} onClick={() => setPosition(shown + 1)}>Next step</button>

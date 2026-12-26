@@ -18,6 +18,9 @@ import { localGet, localSet } from "./VisualManagement.js";
 import { ScopeEditor } from "./ScopeEditor.js";
 import { useBranchCommands } from "./useBranchCommands.js";
 import { AnalysisPanel } from "../analysis/AnalysisPanel.js";
+import { contentHash } from "@systemarch/domain";
+import { Playback } from "../simulation/playback/playback.js";
+import type { ReplaySpec } from "../simulation/playback/playback.js";
 import type { CanvasOverlay } from "./canvas-overlay.js";
 import { FilesPanel } from "../exchange/FilesPanel.js";
 import { LibraryPanel } from "../exchange/LibraryPanel.js";
@@ -135,6 +138,7 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
   const [tool,setTool]=useState<WorkspaceTool>();
   const [overlay,setOverlay]=useState<CanvasOverlay>();
   const openTool=(next:WorkspaceTool|undefined)=>{if(next===tool&&!engineering||!mayDiscardDraft())return;setEngineering(undefined);setTool(next);};
+  const [replay,setReplay]=useState<Playback>(),[replayEnded,setReplayEnded]=useState(false);
   const branchCommands = useBranchCommands(project.id, branch.id, opened.working);
   const commands = { ...branchCommands,
     dispatch: (intent:Parameters<typeof branchCommands.dispatch>[0]) => mode==="build"?branchCommands.dispatch(intent):undefined,
@@ -142,6 +146,18 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
     refresh: () => revision?Promise.resolve(undefined):branchCommands.refresh(),
   };
   const { working } = commands;
+  // A replay shows one exact model, so a change to the model ends it. Layout changes keep it.
+  useEffect(()=>{
+    if(!replay)return;
+    let active=true;
+    void contentHash(working.state.semantic).then(hash=>{if(active&&hash!==replay.spec.semanticHash){replay.pause();setReplay(undefined);setReplayEnded(true);}});
+    return()=>{active=false;};
+  },[replay,working.state.semantic]);
+  const showReplay=(spec:ReplaySpec)=>{
+    if(!mayDiscardDraft())return;
+    setOverlay(undefined);setReplayEnded(false);setEngineering(undefined);setTool(undefined);
+    setReplay(new Playback(spec,window.matchMedia("(prefers-reduced-motion: reduce)").matches));
+  };
   const [watchAgents,setWatchAgents]=useState(!revision),agents=useAgents(watchAgents);
   const agentsOn=agents.overview?.enabled??false;
   // One request finds out whether the feature is on. Nothing repeats while it is off and its page is closed.
@@ -191,11 +207,12 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
       {sample&&tips&&<SampleGuide page={engineering?"engineering":tool??"architecture"} hide={()=>showTips(false)}
         openTour={tour?()=>setTouring(true):undefined}/>}
       {touring&&tour?.kind==="documentation"&&<SampleTour title={tour.title} text={tour.body.markdown} close={()=>setTouring(false)}/>}
-      <StructuralEditor jump={jump} commands={commands} mode={mode} setMode={setMode} engineering={engineering} setEngineering={(focus)=>{setTool(undefined);setEngineering(focus);}}
+      {replayEnded&&<div className={styles.externalNotice} role="status"><span>The replay ended because the design changed.</span><button type="button" onClick={()=>setReplayEnded(false)}>Dismiss</button></div>}
+      <StructuralEditor replay={replay} stopReplay={()=>setReplay(undefined)} jump={jump} commands={commands} mode={mode} setMode={setMode} engineering={engineering} setEngineering={(focus)=>{setTool(undefined);setEngineering(focus);}}
         overlay={overlay} clearOverlay={()=>setOverlay(undefined)}
         tool={ToolPanel&&((navigate)=><ToolPanel project={project} branch={branch} commands={branchCommands} agents={agents} close={()=>openTool(undefined)} navigate={navigate}
           createFlow={()=>{setTool(undefined);setEngineering({page:"flow"});}}
-          showOverlay={next=>{setOverlay(next);openTool(undefined);}}/>)} />
+          showOverlay={next=>{setOverlay(next);openTool(undefined);}} showReplay={showReplay}/>)} />
       </div>
       <aside className={styles.workbenchDrawer} id="project-settings-drawer" ref={drawerRef} hidden={!drawer} aria-label="Settings">
         <div className={styles.drawerHeading}><h2>Settings</h2><button type="button" onClick={()=>setDrawer(false)}><UiIcon name="close" size={14}/> Close</button></div>

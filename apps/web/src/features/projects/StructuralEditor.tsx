@@ -4,6 +4,10 @@ import { EngineeringWorkspace, RelatedArtifacts } from "./EngineeringWorkspace.j
 import type { EngineeringFocus } from "./EngineeringWorkspace.js";
 import { mayDiscardDraft } from "./unsaved-draft.js";
 import { historyKeys, historyShortcut } from "./history-keys.js";
+import { DiagramReplay } from "../simulation/playback/DiagramReplay.js";
+import { ReplayBar } from "../simulation/playback/ReplayBar.js";
+import { bestScope } from "../simulation/playback/model.js";
+import type { Playback, ReplayLayer } from "../simulation/playback/playback.js";
 import type { TraceRef } from "@systemarch/domain";
 import { CompositeCapture } from "./CompositeCapture.js";
 import { UpgradeEditor } from "./UpgradeEditor.js";
@@ -41,7 +45,7 @@ import type { WorldLink } from "./world/routes.js";
 import type { DefinitionRef, WorldPosition } from "@systemarch/domain";
 import { CanvasHelp, WorldCanvas } from "./world/WorldCanvas.js";
 
-export function StructuralEditor({ commands, mode, setMode, engineering, setEngineering, tool, overlay, clearOverlay, jump }: { jump?:{ref:TraceRef;request:number}; tool?:(navigate:(ref:TraceRef)=>void)=>ReactNode; overlay?:CanvasOverlay; clearOverlay:()=>void; commands: Commands; mode:"build"|"explore"; setMode:(mode:"build"|"explore")=>void; engineering?:EngineeringFocus; setEngineering:(focus:EngineeringFocus|undefined)=>void }) {
+export function StructuralEditor({ commands, mode, setMode, engineering, setEngineering, tool, overlay, clearOverlay, jump, replay, stopReplay }: { replay?:Playback|undefined; stopReplay:()=>void; jump?:{ref:TraceRef;request:number}; tool?:(navigate:(ref:TraceRef)=>void)=>ReactNode; overlay?:CanvasOverlay; clearOverlay:()=>void; commands: Commands; mode:"build"|"explore"; setMode:(mode:"build"|"explore")=>void; engineering?:EngineeringFocus; setEngineering:(focus:EngineeringFocus|undefined)=>void }) {
   const { working, status, dispatch } = commands;
   const document = working.state;
   const { scopes, rootScopeId } = document.semantic;
@@ -229,6 +233,19 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
   // "Search or act" asks from outside to show one item.
   useEffect(()=>{if(jump)navigateEngineering(jump.ref);},[jump?.request]);
   const contextRef:TraceRef=rightPanel==="links"&&document.semantic.relationships?.[openedEdge]?{kind:"relationship",id:openedEdge}:selected?{kind:"component",id:selected.id}:{kind:"scope",id:scopeId};
+  // A new replay opens the level where most of it happens, among the levels that have a canvas.
+  useEffect(()=>{
+    if(!replay)return;
+    const moves=[...replay.spec.requests.flatMap(request=>request.beats),...(replay.spec.run?.activity.hops.map(({from,to})=>({from,at:to}))??[])];
+    const drawn=new Set(Object.values(document.presentation.views??{}).map(entry=>entry.scopeId));
+    const best=bestScope(document,moves,Object.keys(scopes).filter(id=>drawn.has(id)));
+    setConnection(undefined);setPlacement(undefined);setViewMenu(false);
+    if(best&&best!==scopeId)enter(best);
+  },[replay]);
+  // Nothing keeps moving behind a full page.
+  const covered=!!engineering||!!tool;
+  useEffect(()=>{if(covered)replay?.pause();},[covered]);
+  const replayLayer=useMemo<ReplayLayer|undefined>(()=>replay?.layer(document,scopeId),[replay,document,scopeId]);
   if (!scope) return null;
   const chooseView=(id:string|null)=>{setPlacement(undefined);setConnection(undefined);setViewChoices(previous=>({...previous,[scopeId]:id}));setViewMenu(false);};
   const openKind=async(kind:View["kind"])=>{
@@ -309,14 +326,14 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
         </div>}
         {marks&&<div className={styles.sceneNotice} role="status"><span>{overlay?.label} · version {overlay?.workingVersion}</span><button type="button" onClick={clearOverlay}>Clear marks</button></div>}
         <div className={styles.canvasArea}>
-          {view?.kind==="world" ? <WorldCanvas key={view.id} marks={marks} toolbar={canvasActions} view={view} components={visible} document={document} groups={groups} multi={multi} focusRequest={focusRequest}
+          {view?.kind==="world" ? <WorldCanvas key={view.id} replay={replayLayer} replayKey={replay} marks={marks} toolbar={canvasActions} view={view} components={visible} document={document} groups={groups} multi={multi} focusRequest={focusRequest}
             selectedId={selectedId} select={toggleSelected} selectArea={selectArea} selectEdge={selectEdge}
             enter={enterComponent} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} build={build} editable={!blocked} workingVersion={working.workingVersion} placement={activePlacement} place={placeWorld} move={moveWorld} cancel={()=>{setPlacement(undefined);setConnection(undefined);}} links={worldLinks} selectedEdge={openedEdge}
-            fallback={<StructuralCanvas marks={marks} toolbar={canvasActions} view={{...view,kind:"structural",layoutByEntityId:Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id,p])=>[id,{x:p.x*210,y:p.y*95}])),
+            fallback={<StructuralCanvas replay={replayLayer} replayKey={replay} marks={marks} toolbar={canvasActions} view={{...view,kind:"structural",layoutByEntityId:Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id,p])=>[id,{x:p.x*210,y:p.y*95}])),
               routeByRelationshipId:Object.fromEntries(Object.entries(view.routeByRelationshipId??{}).map(([id,route])=>[id,{...route,waypoints:route.waypoints.map(p=>({x:p.x*210+92,y:p.y*95+35}))}]))}}
               components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId} select={toggleSelected} selectArea={selectArea} document={document} openedEdge={openedEdge}
               selectEdge={selectEdge} enter={enterComponent} build={build} blocked={true} layoutReadOnly connectionBlocked={blocked} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} workingVersion={working.workingVersion} move={async()=>undefined}/>}
-            /> : view?.kind==="structural" ? <StructuralCanvas marks={marks} toolbar={canvasActions} key={view.id} view={view} components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId}
+            /> : view?.kind==="structural" ? <StructuralCanvas replay={replayLayer} replayKey={replay} marks={marks} toolbar={canvasActions} key={view.id} view={view} components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId}
               select={toggleSelected} selectArea={selectArea} document={document} openedEdge={openedEdge} selectEdge={selectEdge} enter={enterComponent} build={build} blocked={blocked} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} workingVersion={working.workingVersion}
               move={positions=>dispatch({kind:"view.layout",payload:{id:view.id,placements:[...positions].map(([componentId,position])=>({componentId,position}))}})}/>
             : <div className={styles.emptyStage}>
@@ -332,6 +349,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
           {activeConnection&&<QuickConnect document={document} draft={activeConnection} change={setConnection}
             cancel={()=>setConnection(undefined)} confirm={()=>void createConnection()} blocked={blocked} canPickTarget={visible.length>1}/>}
         </div>
+        {replay&&<ReplayBar key={replay.spec.label} playback={replay} document={document} close={stopReplay}/>}
         {(status.kind==="error"||status.kind==="conflict")&&<div className={styles.commandError} role="alert">
           <span>{status.message}</span>
           {status.kind==="error"&&status.retryable&&<button type="button" disabled={mode==="explore"} onClick={()=>void commands.retry()}>Retry</button>}
@@ -487,8 +505,8 @@ function reconcileDiagramNodes(previous:Node[],model:Node[],retained?:ReadonlySe
   return next.length===previous.length&&next.every((node,index)=>node===previous[index])?previous:next;
 }
 
-function StructuralCanvas({ marks, toolbar, view, components, selectedId, select, selectArea, build, blocked, connectionBlocked=blocked, layoutReadOnly=false, connection, beginConnection, pickConnectionTarget, workingVersion, move, document, openedEdge, selectEdge, enter, groups, multi, focusRequest }: {
-  marks?:CanvasOverlay["marks"]; toolbar:ReactNode; view: StructuralView; components: Component[]; selectedId: string; select: (id: string, additive?: boolean) => void; selectArea: (ids: string[], additive: boolean) => void; build:boolean; blocked: boolean; workingVersion:number;
+function StructuralCanvas({ replay, replayKey, marks, toolbar, view, components, selectedId, select, selectArea, build, blocked, connectionBlocked=blocked, layoutReadOnly=false, connection, beginConnection, pickConnectionTarget, workingVersion, move, document, openedEdge, selectEdge, enter, groups, multi, focusRequest }: {
+  replay?:ReplayLayer|undefined; replayKey?:object|undefined; marks?:CanvasOverlay["marks"]; toolbar:ReactNode; view: StructuralView; components: Component[]; selectedId: string; select: (id: string, additive?: boolean) => void; selectArea: (ids: string[], additive: boolean) => void; build:boolean; blocked: boolean; workingVersion:number;
   connectionBlocked?:boolean; layoutReadOnly?:boolean; connection?:ConnectionGesture;
   beginConnection:(id:string,anchor?:ConnectionPoint)=>void; pickConnectionTarget:(id:string,anchor:ConnectionPoint)=>void;
   document: ArchitectureDocument; openedEdge: string; selectEdge: (id: string) => void;
@@ -665,6 +683,7 @@ function StructuralCanvas({ marks, toolbar, view, components, selectedId, select
           {wire&&<ViewportPortal><div aria-hidden="true" className={styles.diagramWirePreview}
             style={{left:wire.from.x,top:wire.from.y,width:Math.hypot(wire.to.x-wire.from.x,wire.to.y-wire.from.y),
               transform:"rotate("+Math.atan2(wire.to.y-wire.from.y,wire.to.x-wire.from.x)+"rad)"}}/></ViewportPortal>}
+          {replay&&<DiagramReplay replay={replay} replayKey={replayKey} nodes={flowNodes} edges={[...edges,...boundaryEdges]} ready={initialized}/>}
           <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="#333b47" bgColor="#121419" />
           <MiniMap pannable zoomable nodeColor={node=>node.selected?"#5eead4":node.type==="groupAnnotation"?"#424a56":"#6e87a9"} nodeStrokeColor="#7d8798" maskColor="#10111499" bgColor="#101114" ariaLabel="Diagram overview" width={128} height={88} />
         </ReactFlow>
