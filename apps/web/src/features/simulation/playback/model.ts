@@ -4,7 +4,7 @@ import type { Activity, BehaviorResult, Flow, TraceEvent } from "@systemarch/sim
 
 /** What a dot or a badge says. Each has its own shape as well as its own color. */
 export type Tone = "call" | "reply" | "retry" | "wait" | "fail" | "done";
-export const toneColors: Record<Tone, string> = { call: "#5eead4", reply: "#93c5fd", retry: "#fbbf77", wait: "#fbbf77", fail: "#fca5a5", done: "#62d99b" };
+export const toneColors: Record<Tone, string> = { call: "var(--sa-accent)", reply: "var(--sa-info)", retry: "var(--sa-orange)", wait: "var(--sa-orange)", fail: "var(--sa-danger)", done: "var(--sa-success)" };
 export const toneSymbols: Record<Tone, string> = { call: "●", reply: "○", retry: "◆", wait: "■", fail: "✕", done: "✓" };
 
 /** One move or one moment of a single request. */

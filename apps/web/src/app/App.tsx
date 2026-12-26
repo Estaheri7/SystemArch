@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ThemeSwitch } from "../components/ThemeSwitch.js";
 import { UiIcon } from "../components/UiIcon.js";
 import { ProjectList } from "../features/projects/ProjectList.js";
 import { fetchHealth } from "../lib/api.js";
@@ -26,9 +27,12 @@ export function App() {
     <main className={styles.landing}>
       <header className={styles.top}>
         <a className={styles.brand} href="/"><UiIcon name="logo" size={28} /> SystemArch</a>
-        <span className={styles.status} role="status" data-state={connection.kind} title={connection.kind === "connected" ? `Version ${connection.version}` : undefined}>
-          {{ checking: "Connecting…", connected: "Running on this computer", unavailable: "Not connected" }[connection.kind]}
-        </span>
+        <div className={styles.topEnd}>
+          <span className={styles.status} role="status" data-state={connection.kind} title={connection.kind === "connected" ? `Version ${connection.version}` : undefined}>
+            {{ checking: "Connecting…", connected: "Running on this computer", unavailable: "Not connected" }[connection.kind]}
+          </span>
+          <ThemeSwitch className={styles.themes} />
+        </div>
       </header>
       {connection.kind === "unavailable" && <div className={styles.offline} role="alert"><span>{connection.message}</span>
         <button type="button" onClick={() => { setConnection({ kind: "checking" }); setAttempt((current) => current + 1); }}>Retry</button></div>}

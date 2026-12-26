@@ -1,6 +1,8 @@
 import { nextWorldPosition } from "@systemarch/domain";
 import type { ArchitectureDocument, Component, Definition, Group, WorldPosition, WorldView } from "@systemarch/domain";
 import { boundaryMarkers, routeLegend } from "@systemarch/interchange/render";
+import { currentTheme } from "../../../lib/theme.js";
+import { worldPalette } from "./palette.js";
 import type { Point } from "@systemarch/interchange/render";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -139,7 +141,7 @@ export function WorldCanvas({ replay, replayKey, marks, toolbar, view, component
       <span className={styles.canvasHint}>{hint}</span>
       <label className={styles.checkbox} title="Show equal sizes near and far"><input type="checkbox" checked={flat} onChange={(event) => setFlat(event.target.checked)} />No perspective</label>
       <label className={styles.checkbox}><input type="checkbox" checked={snap} disabled={!editable} onChange={(event) => setSnap(event.target.checked)} />Snap to tiles</label>
-      <CanvasHelp legend={routeLegend.map(({ label, color, pattern }) => ({ label, color: `#${color.toString(16).padStart(6, "0")}`, dash: { solid: undefined, dash: "7 4", dot: "2 4", "dash-dot": "10 3" }[pattern] }))} keys={worldKeys} />
+      <CanvasHelp legend={routeLegend.map(({ label, color, pattern }) => ({ label, color: `#${(worldPalette(currentTheme()).links[color] ?? color).toString(16).padStart(6, "0")}`, dash: { solid: undefined, dash: "7 4", dot: "2 4", "dash-dot": "10 3" }[pattern] }))} keys={worldKeys} />
     </div>
   </section>;
 }

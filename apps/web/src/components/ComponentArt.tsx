@@ -2,6 +2,7 @@ import type { Definition } from "@systemarch/domain";
 import { cardScene, sceneSvg, skinOf, skinScene } from "@systemarch/interchange/render";
 import type { Skin } from "@systemarch/interchange/render";
 import type { VisualEntry } from "@systemarch/local-http";
+import type { Theme } from "../lib/theme.js";
 import { useVisuals, visualColors, visualKey } from "../features/exchange/visuals.js";
 
 type Described = Pick<Definition, "id" | "category" | "provenance" | "visualRef">;
@@ -19,7 +20,7 @@ function image(key: string, draw: () => string) {
   return url;
 }
 export const skinImage = (skin: Skin) => image(skin.id, () => sceneSvg(skinScene(skin, 96)));
-export const cardImage = (category: string, skin: Skin) => image(`card ${category} ${skin.accent}`, () => sceneSvg(cardScene(category, skin.accent, "dark")));
+export const cardImage = (category: string, skin: Skin, theme: Theme) => image(`card ${theme} ${category} ${skin.accent}`, () => sceneSvg(cardScene(category, skin.accent, theme)));
 
 /** A small picture of a component. The name always stands next to it, so it has no text of its own. */
 export function ComponentArt({ definition, size = 40 }: { definition?: Described; size?: number }) {

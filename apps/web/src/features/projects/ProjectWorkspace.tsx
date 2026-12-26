@@ -18,6 +18,8 @@ import { localGet, localSet } from "./VisualManagement.js";
 import { ScopeEditor } from "./ScopeEditor.js";
 import { useBranchCommands } from "./useBranchCommands.js";
 import { AnalysisPanel } from "../analysis/AnalysisPanel.js";
+import { ThemeSwitch } from "../../components/ThemeSwitch.js";
+import { currentTheme, setTheme } from "../../lib/theme.js";
 import { contentHash } from "@systemarch/domain";
 import { Playback } from "../simulation/playback/playback.js";
 import type { ReplaySpec } from "../simulation/playback/playback.js";
@@ -184,6 +186,7 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
         {id:"agents",label:"Manage external agents",kind:"Action",icon:"plug" as const,run:()=>openTool("agents")},
       ]),
       {id:"settings",label:"Project settings",kind:"Action",icon:"gear",run:()=>setDrawer(true)},
+      {id:"theme",label:"Switch between the dark and light theme",kind:"Action",icon:"eye",run:()=>setTheme(currentTheme()==="light"?"dark":"light")},
       ...Object.values(components).map((component):Command=>({id:component.id,label:component.name,kind:"Component",icon:"box",run:()=>go({kind:"component",id:component.id})})),
       ...Object.values(artifacts??{}).map((artifact):Command=>({id:artifact.id,label:artifact.title,kind:"Document",icon:"file",run:()=>go({kind:"artifact",id:artifact.id})})),
     ];
@@ -216,6 +219,10 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
       </div>
       <aside className={styles.workbenchDrawer} id="project-settings-drawer" ref={drawerRef} hidden={!drawer} aria-label="Settings">
         <div className={styles.drawerHeading}><h2>Settings</h2><button type="button" onClick={()=>setDrawer(false)}><UiIcon name="close" size={14}/> Close</button></div>
+        <section className={styles.drawerSection} aria-labelledby="appearance">
+          <h2 id="appearance">Appearance</h2>
+          <ThemeSwitch className={styles.themeSwitch}/>
+        </section>
         <section className={styles.drawerSection} aria-labelledby="project-actions">
         <h2 id="project-actions">Project</h2>
         <form className={styles.form} onSubmit={(event) => {

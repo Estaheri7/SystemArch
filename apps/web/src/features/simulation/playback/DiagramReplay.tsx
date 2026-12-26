@@ -15,10 +15,10 @@ const short = (text: string) => text.length > 26 ? text.slice(0, 25) + "…" : t
 function Dot({ x, y, tone }: { x: number; y: number; tone: Tone }) {
   const color = toneColors[tone];
   if (tone === "fail") return <path d={`M${x - size},${y - size}L${x + size},${y + size}M${x + size},${y - size}L${x - size},${y + size}`} stroke={color} strokeWidth={3.5} fill="none" />;
-  if (tone === "reply") return <circle cx={x} cy={y} r={size - 1} fill="#12151b" stroke={color} strokeWidth={3} />;
-  if (tone === "retry") return <path d={`M${x},${y - size - 1}L${x + size + 1},${y}L${x},${y + size + 1}L${x - size - 1},${y}Z`} fill={color} stroke="#12151b" />;
-  if (tone === "wait") return <rect x={x - size + 1} y={y - size + 1} width={size * 2 - 2} height={size * 2 - 2} fill={color} stroke="#12151b" />;
-  return <circle cx={x} cy={y} r={size} fill={color} stroke="#12151b" />;
+  if (tone === "reply") return <circle cx={x} cy={y} r={size - 1} fill="var(--sa-panel)" stroke={color} strokeWidth={3} />;
+  if (tone === "retry") return <path d={`M${x},${y - size - 1}L${x + size + 1},${y}L${x},${y + size + 1}L${x - size - 1},${y}Z`} fill={color} stroke="var(--sa-panel)" />;
+  if (tone === "wait") return <rect x={x - size + 1} y={y - size + 1} width={size * 2 - 2} height={size * 2 - 2} fill={color} stroke="var(--sa-panel)" />;
+  return <circle cx={x} cy={y} r={size} fill={color} stroke="var(--sa-panel)" />;
 }
 
 /** The replay over a diagram. It shows the same pictures as the 3D world. */
@@ -70,16 +70,16 @@ export function DiagramReplay({ replay, replayKey, nodes, edges, ready }: { repl
         <defs>{Object.entries(toneColors).map(([tone, color]) => <marker key={tone} id={`replay-head-${tone}`} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill={color} /></marker>)}</defs>
         {[...frame.dots, ...frame.lines].filter(({ from, to }) => away.has(from) || away.has(to)).map(({ from, to }, index) => {
           const found = way(from, to);
-          return found && <path key={index} d={found.d} fill="none" stroke="#9fd8ff" strokeOpacity={.35} strokeWidth={1.5} strokeDasharray="5 5" />;
+          return found && <path key={index} d={found.d} fill="none" stroke="var(--sa-info)" strokeOpacity={.4} strokeWidth={1.5} strokeDasharray="5 5" />;
         })}
         {frame.lines.map(({ from, to, tone }) => {
           const found = way(from, to), head = `url(#replay-head-${tone})`;
           return found && <path key={`${from} ${to}`} d={found.d} fill="none" stroke={toneColors[tone]} strokeWidth={5} {...(found.reversed ? { markerStart: head } : { markerEnd: head })} />;
         })}
         {frame.outside.map(({ id, name }, index) => <g key={id} transform={`translate(${spots[index]!.x},${spots[index]!.y})`}>
-          <rect x={-92} y={-28} width={184} height={56} rx={8} fill="#171b22" stroke="#9fd8ff" strokeOpacity={.8} />
-          <text textAnchor="middle" y={-3} fill="#eef2f7" fontSize={13} fontWeight={600}>{short(name)}</text>
-          <text textAnchor="middle" y={15} fill="#a9b4c2" fontSize={10}>On another level</text>
+          <rect x={-92} y={-28} width={184} height={56} rx={8} fill="var(--sa-panel)" stroke="var(--sa-info)" strokeOpacity={.8} />
+          <text textAnchor="middle" y={-3} fill="var(--sa-text)" fontSize={13} fontWeight={600}>{short(name)}</text>
+          <text textAnchor="middle" y={15} fill="var(--sa-muted)" fontSize={10}>On another level</text>
         </g>)}
         {frame.dots.map(({ from, to, share, tone }, index) => {
           // A dot that has arrived is told by the badge on its card.
@@ -93,7 +93,7 @@ export function DiagramReplay({ replay, replayKey, nodes, edges, ready }: { repl
           if (!at) return null;
           const wide = text.length * 7.2 + 18;
           return <g key={id} transform={`translate(${at.x},${at.y - (away.has(id) ? 40 : half.y + 12)})`}>
-            <rect x={-wide / 2} y={-11} width={wide} height={22} rx={11} fill="#12151b" stroke={toneColors[tone]} />
+            <rect x={-wide / 2} y={-11} width={wide} height={22} rx={11} fill="var(--sa-panel)" stroke={toneColors[tone]} />
             <text textAnchor="middle" y={4} fill={toneColors[tone]} fontSize={12} fontWeight={700}>{text}</text>
           </g>;
         })}
