@@ -25,6 +25,7 @@ const paths = {
   storage: "M3 5h18v5H3z M3 14h18v5H3z M6 7.5h.1m-.1 9h.1M15 7.5h3m-3 9h3",
   shield: "m12 2 9 4v6c0 5-5 8-9 10-4-2-9-5-9-10V6Z M8 12l3 3 5-6",
   chart: "M3 3v18h18M7 16v-5m5 5V6m5 10v-8",
+  folder: "M3 5h6l2 3h10v12H3Z",
   file: "M5 3h10l4 4v14H5Z M15 3v5h4M8 12h8m-8 4h8",
   check: "M5 3h14v18H5z M8 8l2 2 4-4m-6 9 2 2 4-4",
   link: "m10 14 4-4m-5 7-2 2a4 4 0 0 1-6-6l5-5a4 4 0 0 1 6 0m3-1 2-2a4 4 0 0 1 6 6l-5 5a4 4 0 0 1-6 0",

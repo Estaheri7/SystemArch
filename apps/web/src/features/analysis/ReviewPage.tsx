@@ -6,10 +6,11 @@ import { UiIcon } from "../../components/UiIcon.js";
 import { errorMessage } from "../projects/api.js";
 import styles from "../projects/projects.module.css";
 import { findingMarks, RefButton } from "./shared.js";
+import { FindingDetail } from "./FindingDetail.js";
 import type { PageProps } from "./shared.js";
 
-const severities = { error: "Error", warning: "Warning", info: "Info" } satisfies Record<Finding["severity"], string>;
-const certainties = { invalid: "Contradiction", risk: "Possible problem", unknown: "Not declared" } satisfies Record<Finding["certainty"], string>;
+export const severities = { error: "Error", warning: "Warning", info: "Info" } satisfies Record<Finding["severity"], string>;
+export const certainties = { invalid: "Contradiction", risk: "Possible problem", unknown: "Not declared" } satisfies Record<Finding["certainty"], string>;
 
 export function FindingList({ findings, graph, navigate }: { findings: readonly Finding[] } & Pick<PageProps, "graph" | "navigate">) {
   return (
@@ -32,10 +33,13 @@ export function FindingList({ findings, graph, navigate }: { findings: readonly 
   );
 }
 
+const counted = { error: "Errors", warning: "Warnings", info: "Notes" } satisfies Record<Finding["severity"], string>;
+
 export function ReviewPage({ commands: { working }, graph, semanticHash, navigate, showOverlay }: PageProps) {
   const [run, setRun] = useState<ReviewRun>();
   const [error, setError] = useState("");
   const [filter, setFilter] = useState({ severity: "", category: "", certainty: "", rule: "" });
+  const [query, setQuery] = useState(""), [picked, setPicked] = useState("");
   const document = working.state;
   const start = useCallback(() => {
     setError("");
@@ -46,9 +50,12 @@ export function ReviewPage({ commands: { working }, graph, semanticHash, navigat
 
   if (!run) return error ? <p role="alert">{error}</p> : <p role="status">Reviewing…</p>;
   const current = run.revisionHash === semanticHash;
-  const findings = run.findings.filter(({ severity, category, certainty, ruleId }) =>
+  const words = query.trim().toLowerCase();
+  const findings = run.findings.filter(({ severity, category, certainty, ruleId, ruleName, message }) =>
     (!filter.category || category === filter.category) &&
-    (!filter.severity || severity === filter.severity) && (!filter.certainty || certainty === filter.certainty) && (!filter.rule || ruleId === filter.rule));
+    (!filter.severity || severity === filter.severity) && (!filter.certainty || certainty === filter.certainty) && (!filter.rule || ruleId === filter.rule) &&
+    (!words || `${message} ${ruleName}`.toLowerCase().includes(words)));
+  const shown = findings.slice(0, 300), selected = shown.find(({ id }) => id === picked) ?? shown[0];
   const rules = new Map(run.findings.map(({ ruleId, ruleName }) => [ruleId, ruleName]));
   const picker = (key: keyof typeof filter, label: string, options: readonly (readonly [string, string])[]) => (
     <label>{label}<select value={filter[key]} onChange={(event) => setFilter({ ...filter, [key]: event.target.value })}>
@@ -57,26 +64,39 @@ export function ReviewPage({ commands: { working }, graph, semanticHash, navigat
   );
   return (
     <>
-      <div className={styles.severityTiles} role="group" aria-label="Show findings by severity">
-        {(Object.keys(severities) as Finding["severity"][]).map((name) => <button key={name} type="button" data-severity={name} aria-pressed={filter.severity === name} onClick={() => setFilter({ ...filter, severity: filter.severity === name ? "" : name })}>
-          <strong>{run.findings.filter(({ severity }) => severity === name).length}</strong> {{ error: "Errors", warning: "Warnings", info: "Notes" }[name]}
-        </button>)}
-      </div>
-      {run.truncated && <p role="status">Only the first findings are kept.</p>}
-      {semanticHash && !current && <p role="alert">The model changed after this review. Review it again to see current findings.</p>}
-      <div className={styles.editorActions}>
-        <button type="button" className={styles.primaryAction} onClick={start}>Review again</button>
+      <div className={styles.countBar}>
+        <div role="group" aria-label="Show findings by severity">
+          <button type="button" aria-pressed={!filter.severity} onClick={() => setFilter({ ...filter, severity: "" })}><strong>{run.findings.length}</strong> All</button>
+          {(Object.keys(severities) as Finding["severity"][]).map((name) => <button key={name} type="button" data-severity={name} aria-pressed={filter.severity === name} onClick={() => setFilter({ ...filter, severity: filter.severity === name ? "" : name })}>
+            <strong>{run.findings.filter(({ severity }) => severity === name).length}</strong> {counted[name]}
+          </button>)}
+        </div>
         <button type="button" disabled={!current || !findings.length} onClick={() => showOverlay({
           label: `${findings.length} findings`, workingVersion: working.workingVersion, marks: findingMarks(document, findings),
         })}>Show on canvas</button>
+        <button type="button" className={styles.primaryAction} onClick={start}>Review again</button>
       </div>
-      <details className={styles.moreFilters}><summary>More filters</summary><div className={styles.engineeringTwo}>
-        {picker("category", "Category", ruleCategories.map((name) => [name, name[0]!.toUpperCase() + name.slice(1)]))}
-        {picker("certainty", "Certainty", Object.entries(certainties))}
-        {picker("rule", "Rule", [...rules])}
-      </div></details>
-      {!findings.length && <EmptyState icon="check" title={run.findings.length ? "No findings match" : "Nothing to fix"}>{run.findings.length ? "Change the filters to see the other findings." : `All ${run.rulesRun} rules are satisfied.`}</EmptyState>}
-      <FindingList findings={findings} graph={graph} navigate={navigate} />
+      {error && <p role="alert">{error}</p>}
+      {run.truncated && <p role="status">Only the first findings are kept.</p>}
+      {semanticHash && !current && <p role="alert">The model changed after this review. Review it again to see current findings.</p>}
+      {!run.findings.length ? <EmptyState icon="check" title="Nothing to fix">All {run.rulesRun} rules are satisfied.</EmptyState> : <div className={styles.reviewSplit}>
+        <section className={styles.findingPane} aria-label="Findings">
+          <input type="search" aria-label="Find a finding" placeholder="Find a finding" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <details className={styles.moreFilters}><summary>More filters</summary><div>
+            {picker("category", "Category", ruleCategories.map((name) => [name, name[0]!.toUpperCase() + name.slice(1)]))}
+            {picker("certainty", "Certainty", Object.entries(certainties))}
+            {picker("rule", "Rule", [...rules])}
+          </div></details>
+          {findings.length > shown.length && <p>Showing the first {shown.length} of {findings.length}. Narrow the filters to see others.</p>}
+          {!shown.length && <p role="status">No findings match. Change the filters to see the other findings.</p>}
+          <ul className={styles.findingRows}>
+            {shown.map((finding) => <li key={finding.id}><button type="button" data-severity={finding.severity} aria-pressed={finding === selected} onClick={() => setPicked(finding.id)}>
+              <span>{finding.message}</span><small>{severities[finding.severity]} · {finding.ruleName}</small>
+            </button></li>)}
+          </ul>
+        </section>
+        {selected && <FindingDetail key={selected.id} finding={selected} document={document} graph={graph} navigate={navigate} />}
+      </div>}
     </>
   );
 }

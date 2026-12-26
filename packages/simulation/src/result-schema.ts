@@ -43,6 +43,16 @@ const resourceMetricsSchema = z.strictObject({
   timelineComplete: z.boolean(),
 });
 const stepMetricsSchema = z.strictObject({ stepId: z.string(), name: z.string(), calls: count, succeeded: count, failed: count, retries: count, timeouts: count, latency: latencySchema.nullable() });
+/** The whole run in equal slices of virtual time, so that it can be replayed however long the trace is. */
+export const activitySchema = z.strictObject({
+  sliceUs: z.int().positive(),
+  /** Per slice: most busy slots, most waiting and failures. */
+  resources: z.array(z.strictObject({ componentId: z.string(), running: z.array(count), waiting: z.array(count), failed: z.array(count) })),
+  /** Per slice: calls that went from one component to another. */
+  hops: z.array(z.strictObject({ from: z.string(), to: z.string(), calls: z.array(count) })),
+  /** Requests worth following. Their events are kept here when the trace does not hold the whole run. */
+  notable: z.array(z.strictObject({ kind: z.enum(["first", "slowest", "failed", "retried"]), request: count, events: z.array(traceEventSchema).optional() })),
+});
 export const simulationResultSchema = z.strictObject({
   engineVersion: count,
   status: z.enum(["completed", "truncated", "incomplete"]),
@@ -57,7 +67,11 @@ export const simulationResultSchema = z.strictObject({
   resources: z.array(resourceMetricsSchema),
   steps: z.array(stepMetricsSchema),
   trace: z.strictObject({ total: count, kept: count }),
+  /** Runs made before engine version 2 have none. */
+  activity: activitySchema.optional(),
 });
+export type Activity = z.infer<typeof activitySchema>;
+export type NotableRequest = Activity["notable"][number];
 export type TraceEvent = z.infer<typeof traceEventSchema>;
 export type Latency = z.infer<typeof latencySchema>;
 export type ResourceMetrics = z.infer<typeof resourceMetricsSchema>;

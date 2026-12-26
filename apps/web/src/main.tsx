@@ -3,6 +3,9 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App.js";
 import { ProjectWorkspace } from "./features/projects/ProjectWorkspace.js";
+import { startTheme } from "./lib/theme.js";
+
+startTheme();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing SystemArch root element.");

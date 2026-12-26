@@ -11,7 +11,7 @@ import { RulesPage } from "./RulesPage.js";
 import { useSemanticHash } from "./shared.js";
 
 const pages = {
-  review: { label: "Review", icon: "check", intro: "Finds gaps and contradictions in your design, and suggests what to do about them." },
+  review: { label: "Review", icon: "check", intro: "Finds gaps and contradictions in your design, and suggests what to do about them.", full: true },
   query: { label: "Connections", icon: "link", intro: "Pick one item and see everything that is linked to it." },
   impact: { label: "Change impact", icon: "bolt", intro: "See what a change could touch before you make it. Nothing is changed here." },
   rules: { label: "Rules", icon: "gear", intro: "Choose what the review looks for. These settings are saved with the project." },

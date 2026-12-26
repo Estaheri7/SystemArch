@@ -1,6 +1,8 @@
 import { nextWorldPosition } from "@systemarch/domain";
 import type { ArchitectureDocument, Component, Definition, Group, WorldPosition, WorldView } from "@systemarch/domain";
 import { boundaryMarkers, routeLegend } from "@systemarch/interchange/render";
+import { currentTheme } from "../../../lib/theme.js";
+import { worldPalette } from "./palette.js";
 import type { Point } from "@systemarch/interchange/render";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -8,8 +10,10 @@ import { componentSkin } from "../../../components/ComponentArt.js";
 import { UiIcon } from "../../../components/UiIcon.js";
 import { useVisuals, visualKey } from "../../exchange/visuals.js";
 import type { CanvasOverlay } from "../canvas-overlay.js";
+import type { ReplayLayer } from "../../simulation/playback/playback.js";
 import type { ConnectionGesture, ConnectionPoint } from "../QuickConnect.js";
 import { localGet, localSet } from "../VisualManagement.js";
+import { historyKeys } from "../history-keys.js";
 import styles from "../projects.module.css";
 import type { Interaction, Scene, WorldAdapter } from "./adapter.js";
 import type { WorldLink } from "./routes.js";
@@ -21,8 +25,8 @@ function useFlag(key: string, initial: boolean) {
   return [value, (next: boolean) => { setValue(next); localSet(key, next); }] as const;
 }
 
-export function WorldCanvas({ marks, toolbar, view, components, document, fallback, build, editable, workingVersion, placement, links, selectedId, selectedEdge, groups, multi, focusRequest, connection, ...handlers }: Interaction & {
-  marks?: CanvasOverlay["marks"]; toolbar: ReactNode; view: WorldView; components: Component[]; document: ArchitectureDocument; fallback: ReactNode;
+export function WorldCanvas({ replay, replayKey, marks, toolbar, view, components, document, fallback, build, editable, workingVersion, placement, links, selectedId, selectedEdge, groups, multi, focusRequest, connection, ...handlers }: Interaction & {
+  replay?: ReplayLayer | undefined; replayKey?: object | undefined; marks?: CanvasOverlay["marks"]; toolbar: ReactNode; view: WorldView; components: Component[]; document: ArchitectureDocument; fallback: ReactNode;
   build: boolean; editable: boolean; workingVersion: number; placement?: { name: string; definition: Definition };
   links: WorldLink[]; selectedId: string; selectedEdge: string; groups: Group[]; multi: string[]; focusRequest: number; connection?: ConnectionGesture;
 }) {
@@ -81,6 +85,9 @@ export function WorldCanvas({ marks, toolbar, view, components, document, fallba
   }, []);
   useEffect(() => { adapter.current?.update(scene); }, [scene]);
   useEffect(() => { adapter.current?.setFlat(flat); }, [flat]);
+  useEffect(() => { if (status === "ready") adapter.current?.setReplay(replay); }, [replay, status]);
+  // A new replay, or a level opened during one, shows everything that takes part.
+  useEffect(() => { if (status === "ready" && replayKey) adapter.current?.fit(); }, [replayKey, status]);
   const fitted = useRef(0);
   useEffect(() => {
     if (!focusRequest || focusRequest === fitted.current || status !== "ready" || !selectedId) return;
@@ -134,7 +141,7 @@ export function WorldCanvas({ marks, toolbar, view, components, document, fallba
       <span className={styles.canvasHint}>{hint}</span>
       <label className={styles.checkbox} title="Show equal sizes near and far"><input type="checkbox" checked={flat} onChange={(event) => setFlat(event.target.checked)} />No perspective</label>
       <label className={styles.checkbox}><input type="checkbox" checked={snap} disabled={!editable} onChange={(event) => setSnap(event.target.checked)} />Snap to tiles</label>
-      <CanvasHelp legend={routeLegend.map(({ label, color, pattern }) => ({ label, color: `#${color.toString(16).padStart(6, "0")}`, dash: { solid: undefined, dash: "7 4", dot: "2 4", "dash-dot": "10 3" }[pattern] }))} keys={worldKeys} />
+      <CanvasHelp legend={routeLegend.map(({ label, color, pattern }) => ({ label, color: `#${(worldPalette(currentTheme()).links[color] ?? color).toString(16).padStart(6, "0")}`, dash: { solid: undefined, dash: "7 4", dot: "2 4", "dash-dot": "10 3" }[pattern] }))} keys={worldKeys} />
     </div>
   </section>;
 }
@@ -142,7 +149,7 @@ export function WorldCanvas({ marks, toolbar, view, components, document, fallba
 const worldKeys = [
   ["Drag the background", "Turn the view"], ["Right-drag or Space + drag", "Move the view"], ["Scroll", "Zoom to the pointer"], ["Shift + drag", "Select an area"], ["Shift + click", "Add to the selection"],
   ["Right-click a component", "Connect it"], ["Double-click", "Open the interior, or go closer"], ["R", "Turn the selected component"], ["Delete", "Delete the selection"],
-  ["1 · 3 · 7 · 0", "Front, side, top, everything"], ["Q · E", "Turn the view left or right"], ["F", "Go to the selection"], ["Esc", "Cancel"],
+  ["1 · 3 · 7 · 0", "Front, side, top, everything"], ["Q · E", "Turn the view left or right"], ["F", "Go to the selection"], [historyKeys.undo.label, "Undo"], [historyKeys.redo.label, "Redo"], ["Esc", "Cancel"],
 ] as const;
 
 /** Colors of the lines and the controls, one click away in both canvases. */

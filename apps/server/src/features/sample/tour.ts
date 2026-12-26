@@ -3,17 +3,18 @@ export const tour = `## Welcome
 
 This project is **SystemArch, drawn with SystemArch**. It shows how the app that you are using is built, and it has something to look at in every tab.
 
-Change whatever you like. To get everything back, open **History**, choose the revision **Complete sample** and press **Go back to this**.
+Change whatever you like. To get everything back, open **History**, choose the newest revision that starts with **Complete sample** and press **Go back to this**.
 
 | Tab | What you find here | Try this |
 | --- | --- | --- |
-| **Architecture** | Web app, server, database, files and shared code | Turn the 3D world, then double-click **Local server** to look inside |
+| **Architecture** | Web app, server, database, files, shared code and coding agents | Turn the 3D world, then double-click **Local server** to look inside |
 | **Engineering** | Requirements, contracts, tables, flows, deployment, decisions, checks | Open the flow **Save an edit** |
 | **Analyze** | A few findings that were left in on purpose | Fix the finding about the keyboard requirement |
-| **Simulate** | Nine scenarios, finished runs and checks | Compare the runs with a different number of tries |
-| **History** | Revisions, a merge and three branches | Compare **main** with **idea/team-server** |
+| **Simulate** | Eleven scenarios, finished runs and checks | Compare the runs with a different number of tries |
+| **History** | Revisions, merges and four branches | Compare **main** with **idea/team-server** |
 | **Library** | Reusable components, their looks and a blueprint | Look inside **Local-first server** |
 | **Files** | Project files, backups, pictures and other formats | Export the API contract as OpenAPI |
+| **External agents** (Settings → Manage agents) | Connections for Claude, Codex and other agents, and the changes they propose | Follow the document **Work with a coding agent** |
 
 ---
 
@@ -39,13 +40,22 @@ Everything here is linked. The requirement **Editing feels immediate** is fulfil
 ## Simulate
 
 - Scenarios marked **One path** follow a flow step by step: the normal case, two open windows, and a locked file.
+- **You approve what an agent proposes** and **The design changed during the review** show what happens to a proposal after you read it.
 - Scenarios marked **Many requests** test capacity and timing. All numbers are assumptions. They are not measurements of SystemArch.
 - The check **A short lock stays unnoticed** fails on purpose. In **Runs**, select the ones named “max retries = 0” to “max retries = 5” to see how many more tries it needs.
 
 ## History
 
-- The branch **feature/background-simulations** was merged into **main**. Both lines are still there.
+- The branches **feature/background-simulations** and **feature/external-agents** were merged into **main**. All lines are still there.
 - The branch **idea/team-server** is not merged. Start a merge to see how a conflict is shown. The preview changes nothing.
+
+## External agents
+
+A coding agent on this computer, such as Claude Code or Codex, can read this design and propose changes to it. This is off until you turn it on.
+
+- In the 3D world, follow **Your coding agent** → **Agent connector** → **Local server**. The agent never reaches the database on its own.
+- In Engineering, open the flow **An agent proposes a change**, the contract **Requests from agents** and the decision **Agents propose, people decide**.
+- To try it, read **Work with a coding agent**. It also lists questions that you can ask about this project.
 
 ## Command line
 

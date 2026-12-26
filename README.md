@@ -51,7 +51,8 @@ An agent on the same computer, such as Claude Code or Codex, can read a design a
 
 1. In a project, open **Settings → Manage agents** and turn external agents on.
 2. Create a connection. It can only read, unless you choose more. SystemArch shows its token once.
-3. Follow the commands on that page. They save the token in a private file and add SystemArch to your agent.
+3. Follow the commands on that page. They save the token in a private file and add SystemArch to your agent: Claude Code, the Claude desktop app, or Codex in the terminal, your editor and the ChatGPT desktop app.
+4. Keep SystemArch running and ask your agent about the design, for example "What depends on the local server?".
 
 Changes wait under **Proposals** until you approve exactly what is listed there. You can also let a connection add new items without a review. Revoke a connection at any time.
 

@@ -10,6 +10,7 @@ const tips = {
   history: "Compare this branch with “idea/team-server”, or start a merge to see how a conflict is shown. The preview changes nothing.",
   library: "“Local-first server” is a template made from this project. Look inside, or add it to a project of your own.",
   files: "Export the project, a picture or the API contract. A full backup keeps the branches and runs too.",
+  agents: "Connect Claude or Codex to this branch, then ask “What depends on the storage layer?”. The document “Work with a coding agent” in Engineering has more ideas.",
 };
 export type GuidePage = keyof typeof tips;
 

@@ -3,6 +3,12 @@ import { UiIcon } from "../../components/UiIcon.js";
 import { EngineeringWorkspace, RelatedArtifacts } from "./EngineeringWorkspace.js";
 import type { EngineeringFocus } from "./EngineeringWorkspace.js";
 import { mayDiscardDraft } from "./unsaved-draft.js";
+import { historyKeys, historyShortcut } from "./history-keys.js";
+import { useTheme } from "../../lib/theme.js";
+import { DiagramReplay } from "../simulation/playback/DiagramReplay.js";
+import { ReplayBar } from "../simulation/playback/ReplayBar.js";
+import { bestScope } from "../simulation/playback/model.js";
+import type { Playback, ReplayLayer } from "../simulation/playback/playback.js";
 import type { TraceRef } from "@systemarch/domain";
 import { CompositeCapture } from "./CompositeCapture.js";
 import { UpgradeEditor } from "./UpgradeEditor.js";
@@ -40,7 +46,7 @@ import type { WorldLink } from "./world/routes.js";
 import type { DefinitionRef, WorldPosition } from "@systemarch/domain";
 import { CanvasHelp, WorldCanvas } from "./world/WorldCanvas.js";
 
-export function StructuralEditor({ commands, mode, setMode, engineering, setEngineering, tool, overlay, clearOverlay }: { tool?:(navigate:(ref:TraceRef)=>void)=>ReactNode; overlay?:CanvasOverlay; clearOverlay:()=>void; commands: Commands; mode:"build"|"explore"; setMode:(mode:"build"|"explore")=>void; engineering?:EngineeringFocus; setEngineering:(focus:EngineeringFocus|undefined)=>void }) {
+export function StructuralEditor({ commands, mode, setMode, engineering, setEngineering, tool, overlay, clearOverlay, jump, replay, stopReplay }: { replay?:Playback|undefined; stopReplay:()=>void; jump?:{ref:TraceRef;request:number}; tool?:(navigate:(ref:TraceRef)=>void)=>ReactNode; overlay?:CanvasOverlay; clearOverlay:()=>void; commands: Commands; mode:"build"|"explore"; setMode:(mode:"build"|"explore")=>void; engineering?:EngineeringFocus; setEngineering:(focus:EngineeringFocus|undefined)=>void }) {
   const { working, status, dispatch } = commands;
   const document = working.state;
   const { scopes, rootScopeId } = document.semantic;
@@ -100,6 +106,19 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     window.document.addEventListener("keydown", key);
     return () => window.document.removeEventListener("keydown", key);
   }, [deletable?.kind, deletable?.id]);
+  useEffect(() => {
+    if (engineering || tool) return;
+    const key = (event: KeyboardEvent) => {
+      const step = historyShortcut(event), target = event.target;
+      if (!step || event.defaultPrevented || !(target instanceof HTMLElement)) return;
+      // A text field keeps its own undo, and an open dialog is waiting for an answer.
+      if (target.closest("textarea, select, [contenteditable], input:not([type=checkbox], [type=radio], [type=range])") || window.document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      if (!event.repeat && !blocked && (step === "undo" ? working.history.canUndo : working.history.canRedo)) void dispatch({ kind: step, payload: {} });
+    };
+    window.document.addEventListener("keydown", key);
+    return () => window.document.removeEventListener("keydown", key);
+  });
   const definition = document.semantic.definitions?.find(({ definition: entry }) =>
     entry.id === selected?.definitionRef.definitionId && entry.version === selected?.definitionRef.version)?.definition;
   const groups=useMemo(()=>Object.values(document.semantic.groups??{}).filter(g=>g.scopeId===scopeId),[document.semantic.groups,scopeId]);
@@ -212,7 +231,23 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
       default: {const parent=parentArtifact(document,ref);if(parent)setEngineering({id:parent.id});}
     }
   }
+  // "Search or act" asks from outside to show one item.
+  useEffect(()=>{if(jump)navigateEngineering(jump.ref);},[jump?.request]);
   const contextRef:TraceRef=rightPanel==="links"&&document.semantic.relationships?.[openedEdge]?{kind:"relationship",id:openedEdge}:selected?{kind:"component",id:selected.id}:{kind:"scope",id:scopeId};
+  // A new replay opens the level where most of it happens, among the levels that have a canvas.
+  useEffect(()=>{
+    if(!replay)return;
+    const moves=[...replay.spec.requests.flatMap(request=>request.beats),...(replay.spec.run?.activity.hops.map(({from,to})=>({from,at:to}))??[])];
+    const drawn=new Set(Object.values(document.presentation.views??{}).map(entry=>entry.scopeId));
+    const best=bestScope(document,moves,Object.keys(scopes).filter(id=>drawn.has(id)));
+    setConnection(undefined);setPlacement(undefined);setViewMenu(false);
+    if(best&&best!==scopeId)enter(best);
+  },[replay]);
+  // Nothing keeps moving behind a full page.
+  const covered=!!engineering||!!tool;
+  useEffect(()=>{if(covered)replay?.pause();},[covered]);
+  const theme=useTheme();
+  const replayLayer=useMemo<ReplayLayer|undefined>(()=>replay?.layer(document,scopeId),[replay,document,scopeId]);
   if (!scope) return null;
   const chooseView=(id:string|null)=>{setPlacement(undefined);setConnection(undefined);setViewChoices(previous=>({...previous,[scopeId]:id}));setViewMenu(false);};
   const openKind=async(kind:View["kind"])=>{
@@ -235,8 +270,8 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     <span className={styles.toolDivider} aria-hidden="true"/>
     <button type="button" title="Open the interior of the selected component" aria-label="Open interior" disabled={!selectedInterior} onClick={()=>selectedInterior&&enter(selectedInterior.id)}><UiIcon name="box" size={16}/></button>
     <button type="button" title="Go back up one level" aria-label="Up one level" disabled={!parentScope} onClick={()=>parentScope&&enter(parentScope)}><UiIcon name="arrowUp" size={16}/></button>
-    <button type="button" title="Undo" aria-label="Undo" disabled={blocked||!working.history.canUndo} onClick={()=>void dispatch({kind:"undo",payload:{}})}><UiIcon name="undo" size={16}/></button>
-    <button type="button" title="Redo" aria-label="Redo" disabled={blocked||!working.history.canRedo} onClick={()=>void dispatch({kind:"redo",payload:{}})}><UiIcon name="redo" size={16}/></button>
+    <button type="button" title={`Undo (${historyKeys.undo.label})`} aria-label="Undo" aria-keyshortcuts={historyKeys.undo.aria} disabled={blocked||!working.history.canUndo} onClick={()=>void dispatch({kind:"undo",payload:{}})}><UiIcon name="undo" size={16}/></button>
+    <button type="button" title={`Redo (${historyKeys.redo.label})`} aria-label="Redo" aria-keyshortcuts={historyKeys.redo.aria} disabled={blocked||!working.history.canRedo} onClick={()=>void dispatch({kind:"redo",payload:{}})}><UiIcon name="redo" size={16}/></button>
   </>;
   return (
     <div className={styles.workbenchGrid} style={{"--left-rail":leftWidth+"px","--right-rail":rightWidth+"px"} as CSSProperties} data-left-collapsed={leftCollapsed} data-right-collapsed={rightCollapsed} aria-label="Architecture workbench">
@@ -270,6 +305,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
       <section ref={stage} className={styles.centerStage} inert={!!engineering||!!tool} aria-label="Architecture canvas">
         <div className={styles.sceneHeader}>
           <ScopeBreadcrumb document={document} scopeId={scopeId} enter={enter}/>
+          <span className={styles.sceneCounts}>{components.length} components · {connections} connections</span>
           <div className={styles.sceneTabs} role="group" aria-label="Representation">
             <button type="button" aria-pressed={view?.kind==="world"} disabled={blocked&&!scopedViews.some(v=>v.kind==="world")} onClick={()=>void openKind("world")}><UiIcon name="box" size={15}/> 3D world</button>
             <button type="button" aria-pressed={view?.kind==="structural"} disabled={blocked&&!scopedViews.some(v=>v.kind==="structural")} onClick={()=>void openKind("structural")}><UiIcon name="architecture" size={15}/> Diagram</button>
@@ -292,14 +328,14 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
         </div>}
         {marks&&<div className={styles.sceneNotice} role="status"><span>{overlay?.label} · version {overlay?.workingVersion}</span><button type="button" onClick={clearOverlay}>Clear marks</button></div>}
         <div className={styles.canvasArea}>
-          {view?.kind==="world" ? <WorldCanvas key={view.id} marks={marks} toolbar={canvasActions} view={view} components={visible} document={document} groups={groups} multi={multi} focusRequest={focusRequest}
+          {view?.kind==="world" ? <WorldCanvas key={view.id+theme} replay={replayLayer} replayKey={replay} marks={marks} toolbar={canvasActions} view={view} components={visible} document={document} groups={groups} multi={multi} focusRequest={focusRequest}
             selectedId={selectedId} select={toggleSelected} selectArea={selectArea} selectEdge={selectEdge}
             enter={enterComponent} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} build={build} editable={!blocked} workingVersion={working.workingVersion} placement={activePlacement} place={placeWorld} move={moveWorld} cancel={()=>{setPlacement(undefined);setConnection(undefined);}} links={worldLinks} selectedEdge={openedEdge}
-            fallback={<StructuralCanvas marks={marks} toolbar={canvasActions} view={{...view,kind:"structural",layoutByEntityId:Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id,p])=>[id,{x:p.x*210,y:p.y*95}])),
+            fallback={<StructuralCanvas replay={replayLayer} replayKey={replay} marks={marks} toolbar={canvasActions} view={{...view,kind:"structural",layoutByEntityId:Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id,p])=>[id,{x:p.x*210,y:p.y*95}])),
               routeByRelationshipId:Object.fromEntries(Object.entries(view.routeByRelationshipId??{}).map(([id,route])=>[id,{...route,waypoints:route.waypoints.map(p=>({x:p.x*210+92,y:p.y*95+35}))}]))}}
               components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId} select={toggleSelected} selectArea={selectArea} document={document} openedEdge={openedEdge}
               selectEdge={selectEdge} enter={enterComponent} build={build} blocked={true} layoutReadOnly connectionBlocked={blocked} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} workingVersion={working.workingVersion} move={async()=>undefined}/>}
-            /> : view?.kind==="structural" ? <StructuralCanvas marks={marks} toolbar={canvasActions} key={view.id} view={view} components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId}
+            /> : view?.kind==="structural" ? <StructuralCanvas replay={replayLayer} replayKey={replay} marks={marks} toolbar={canvasActions} key={view.id} view={view} components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId}
               select={toggleSelected} selectArea={selectArea} document={document} openedEdge={openedEdge} selectEdge={selectEdge} enter={enterComponent} build={build} blocked={blocked} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} workingVersion={working.workingVersion}
               move={positions=>dispatch({kind:"view.layout",payload:{id:view.id,placements:[...positions].map(([componentId,position])=>({componentId,position}))}})}/>
             : <div className={styles.emptyStage}>
@@ -315,6 +351,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
           {activeConnection&&<QuickConnect document={document} draft={activeConnection} change={setConnection}
             cancel={()=>setConnection(undefined)} confirm={()=>void createConnection()} blocked={blocked} canPickTarget={visible.length>1}/>}
         </div>
+        {replay&&<ReplayBar key={replay.spec.label} playback={replay} document={document} close={stopReplay}/>}
         {(status.kind==="error"||status.kind==="conflict")&&<div className={styles.commandError} role="alert">
           <span>{status.message}</span>
           {status.kind==="error"&&status.retryable&&<button type="button" disabled={mode==="explore"} onClick={()=>void commands.retry()}>Retry</button>}
@@ -347,7 +384,6 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
           <RelatedArtifacts document={document} ref={contextRef} open={id=>openEngineering({id})} create={()=>openEngineering({owner:contextRef})} blocked={blocked}/>
         </div>
       </aside>
-      <div className={styles.statusBar}><span>{components.length} components · {connections} connections</span><span>{view?.name??"No active view"} · {mode==="explore"?"View only":"Editing"}</span><span>Working v{working.workingVersion}</span></div>
       {deleteTarget && <RemovalDialog key={`${deleteTarget.kind}:${deleteTarget.id}`} target={deleteTarget} commands={commands} blocked={blocked} close={() => setDeleteChoice(undefined)} />}
       {tool?.(navigateEngineering)}
       {engineering&&<EngineeringWorkspace key={engineering.id??engineering.owner?.id??"all"} focus={engineering} commands={commands} blocked={blocked} mode={mode} setMode={setMode} scopeId={scopeId} close={()=>{if(mayDiscardDraft())setEngineering(undefined);}} navigate={navigateEngineering}/>}
@@ -366,12 +402,12 @@ function RailResize({side,value,change}:{side:"left"|"right";value:number;change
     onKeyDown={e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();change(clamp(value+(e.key==="ArrowLeft"?-10:10)*direction));}else if(e.key==="Home"||e.key==="End"){e.preventDefault();change(e.key==="Home"?200:440);}}}/>;
 }
 
-const diagramKeys=[["Drag the background","Move the view"],["Scroll","Zoom"],["Shift + drag","Select an area"],["Shift + click","Add to the selection"],["Right-click a component","Connect it"],["Double-click","Open the interior"],["Delete","Delete the selection"],["Esc","Cancel"]] as const;
+const diagramKeys=[["Drag the background","Move the view"],["Scroll","Zoom"],["Shift + drag","Select an area"],["Shift + click","Add to the selection"],["Right-click a component","Connect it"],["Double-click","Open the interior"],["Delete","Delete the selection"],[historyKeys.undo.label,"Undo"],[historyKeys.redo.label,"Redo"],["Esc","Cancel"]] as const;
 const edgeStyles = {
-  request: { label: "Calls / routes to", color: "#60a5fa", dash: undefined },
-  message: { label: "Publishes / consumes", color: "#b6a3ff", dash: "8 4" },
-  data: { label: "Reads / writes", color: "#5eead4", dash: "2 4" },
-  dependency: { label: "Dependencies / other links", color: "#fbbf77", dash: "11 4 2 4" },
+  request: { label: "Calls / routes to", color: "var(--sa-link-request)", dash: undefined },
+  message: { label: "Publishes / consumes", color: "var(--sa-link-message)", dash: "8 4" },
+  data: { label: "Reads / writes", color: "var(--sa-link-data)", dash: "2 4" },
+  dependency: { label: "Dependencies / other links", color: "var(--sa-link-dependency)", dash: "11 4 2 4" },
 };
 
 function edgeStyle(kind: Relationship["kind"]) {
@@ -401,14 +437,14 @@ function OffsetEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, ta
   const x=(sourceX+3*c1.x+3*c2.x+targetX)/8,y=(sourceY+3*c1.y+3*c2.y+targetY)/8;
   return <BaseEdge id={id} path={`M ${sourceX},${sourceY} C ${c1.x},${c1.y} ${c2.x},${c2.y} ${targetX},${targetY}`}
     label={label} labelX={x} labelY={y} style={style} markerEnd={markerEnd}
-    labelStyle={{fill:"#e8ecf2",fontSize:11}} labelBgStyle={{fill:"#181a1f",fillOpacity:.96}} />;
+    labelStyle={{fill:"var(--sa-text)",fontSize:11}} labelBgStyle={{fill:"var(--sa-panel)",fillOpacity:.96}} />;
 }
 
 /** An edge with an authored route. The points come from the same code as the exports. */
 function RoutedEdge({ id, data, label, style, markerEnd }: EdgeProps) {
   const points = data?.points as XYPosition[], at = middle(points);
   return <BaseEdge id={id} path={points.map(({ x, y }, index) => `${index ? "L" : "M"} ${x},${y}`).join(" ")} label={label} labelX={at.x} labelY={at.y} style={style} markerEnd={markerEnd}
-    labelStyle={{fill:"#e8ecf2",fontSize:11}} labelBgStyle={{fill:"#181a1f",fillOpacity:.96}} />;
+    labelStyle={{fill:"var(--sa-text)",fontSize:11}} labelBgStyle={{fill:"var(--sa-panel)",fillOpacity:.96}} />;
 }
 function routedPoints(from: XYPosition, to: XYPosition, route: Route) {
   const points = routePoints(from, to, route, (point) => point), last = points.length - 1;
@@ -422,9 +458,10 @@ const edgeTypes = { offset: OffsetEdge, routed: RoutedEdge };
 function GroupAnnotation({data}:NodeProps){return <div className={styles.groupAnnotation}>{String(data.label)}</div>;}
 const sides=[Position.Top,Position.Right,Position.Bottom,Position.Left] as const;
 function DiagramComponent({data,selected}:NodeProps){
+  const theme=useTheme();
   const visual=data.visual as VisualEntry|undefined;
   const skin=componentSkin(data.definition as Definition|undefined,visual);
-  return <div className={styles.diagramNode} style={{backgroundImage:`url("${cardImage(visual?.silhouette??String(data.category),skin)}")`}} data-mark={data.mark} data-selected={selected} data-connection={data.connection}>
+  return <div className={styles.diagramNode} style={{backgroundImage:`url("${cardImage(visual?.silhouette??String(data.category),skin,theme)}")`}} data-mark={data.mark} data-selected={selected} data-connection={data.connection}>
     {sides.map(side=><span key={side}>
       <Handle type="source" id={`out-${side}`} position={side} isConnectable={false} className={styles.diagramHandle}/>
       <Handle type="target" id={`in-${side}`} position={side} isConnectable={false} className={styles.diagramTarget}/>
@@ -471,8 +508,8 @@ function reconcileDiagramNodes(previous:Node[],model:Node[],retained?:ReadonlySe
   return next.length===previous.length&&next.every((node,index)=>node===previous[index])?previous:next;
 }
 
-function StructuralCanvas({ marks, toolbar, view, components, selectedId, select, selectArea, build, blocked, connectionBlocked=blocked, layoutReadOnly=false, connection, beginConnection, pickConnectionTarget, workingVersion, move, document, openedEdge, selectEdge, enter, groups, multi, focusRequest }: {
-  marks?:CanvasOverlay["marks"]; toolbar:ReactNode; view: StructuralView; components: Component[]; selectedId: string; select: (id: string, additive?: boolean) => void; selectArea: (ids: string[], additive: boolean) => void; build:boolean; blocked: boolean; workingVersion:number;
+function StructuralCanvas({ replay, replayKey, marks, toolbar, view, components, selectedId, select, selectArea, build, blocked, connectionBlocked=blocked, layoutReadOnly=false, connection, beginConnection, pickConnectionTarget, workingVersion, move, document, openedEdge, selectEdge, enter, groups, multi, focusRequest }: {
+  replay?:ReplayLayer|undefined; replayKey?:object|undefined; marks?:CanvasOverlay["marks"]; toolbar:ReactNode; view: StructuralView; components: Component[]; selectedId: string; select: (id: string, additive?: boolean) => void; selectArea: (ids: string[], additive: boolean) => void; build:boolean; blocked: boolean; workingVersion:number;
   connectionBlocked?:boolean; layoutReadOnly?:boolean; connection?:ConnectionGesture;
   beginConnection:(id:string,anchor?:ConnectionPoint)=>void; pickConnectionTarget:(id:string,anchor:ConnectionPoint)=>void;
   document: ArchitectureDocument; openedEdge: string; selectEdge: (id: string) => void;
@@ -581,7 +618,7 @@ function StructuralCanvas({ marks, toolbar, view, components, selectedId, select
       id: edge.id, source: edge.source.componentId, target: edge.target.componentId,
       type: points ? "routed" : loop || group.length > 1 ? "offset" : "smoothstep", data: points ? { points } : { offset }, selected: openedEdge === edge.id,
       sourceHandle:`out-${sides.source}`,targetHandle:`in-${sides.target}`, label: edge.label || relationshipName(document, edge),
-      labelStyle:{fill:"#e8ecf2",fontSize:11},labelBgStyle:{fill:"#181a1f",fillOpacity:.96},labelBgPadding:[5,3],labelBgBorderRadius:4,
+      labelStyle:{fill:"var(--sa-text)",fontSize:11},labelBgStyle:{fill:"var(--sa-panel)",fillOpacity:.96},labelBgPadding:[5,3],labelBgBorderRadius:4,
       style: { stroke: appearance.color, strokeDasharray: appearance.dash,
         strokeWidth: openedEdge === edge.id ? 3.5 : 2.2 },
       markerEnd: { type: MarkerType.ArrowClosed, color: appearance.color },
@@ -589,7 +626,7 @@ function StructuralCanvas({ marks, toolbar, view, components, selectedId, select
   }));
   const boundaryEdges:Edge[]=markers.flatMap(({id,inbound,target})=>target&&visible.has(target)?[{id:"boundary:"+id,selectable:false,
     source:inbound?"boundary:"+id:target,target:inbound?target:"boundary:"+id,sourceHandle:inbound?"out":`out-${Position.Right}`,targetHandle:inbound?`in-${Position.Left}`:"in",
-    type:"smoothstep",style:{stroke:"#ffe6a1",strokeDasharray:"5 4",strokeWidth:1.6},markerEnd:{type:MarkerType.ArrowClosed,color:"#ffe6a1"}}]:[]);
+    type:"smoothstep",style:{stroke:"var(--sa-boundary)",strokeDasharray:"5 4",strokeWidth:1.6},markerEnd:{type:MarkerType.ArrowClosed,color:"var(--sa-boundary)"}}]:[]);
   return (
     <section className={styles.diagramPanel} aria-label="Diagram">
       <div className={styles.diagramFrame}>
@@ -649,8 +686,9 @@ function StructuralCanvas({ marks, toolbar, view, components, selectedId, select
           {wire&&<ViewportPortal><div aria-hidden="true" className={styles.diagramWirePreview}
             style={{left:wire.from.x,top:wire.from.y,width:Math.hypot(wire.to.x-wire.from.x,wire.to.y-wire.from.y),
               transform:"rotate("+Math.atan2(wire.to.y-wire.from.y,wire.to.x-wire.from.x)+"rad)"}}/></ViewportPortal>}
-          <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="#333b47" bgColor="#121419" />
-          <MiniMap pannable zoomable nodeColor={node=>node.selected?"#5eead4":node.type==="groupAnnotation"?"#424a56":"#6e87a9"} nodeStrokeColor="#7d8798" maskColor="#10111499" bgColor="#101114" ariaLabel="Diagram overview" width={128} height={88} />
+          {replay&&<DiagramReplay replay={replay} replayKey={replayKey} nodes={flowNodes} edges={[...edges,...boundaryEdges]} ready={initialized}/>}
+          <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="var(--sa-dots)" bgColor="var(--sa-canvas)" />
+          <MiniMap pannable zoomable nodeColor={node=>node.selected?"var(--sa-accent)":node.type==="groupAnnotation"?"var(--sa-line-strong)":"#6e87a9"} nodeStrokeColor="#7d8798" maskColor="var(--sa-map-mask)" bgColor="var(--sa-bg)" ariaLabel="Diagram overview" width={128} height={88} />
         </ReactFlow>
         {area&&<div className={styles.lasso} style={area} aria-hidden="true"/>}
       </div>

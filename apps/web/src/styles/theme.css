@@ -1,29 +1,46 @@
-/* SystemArch design tokens. All application styling is local/offline. */
+/* SystemArch design tokens. All application styling is local/offline.
+   Every color is written as light-dark(light, dark). The page is dark unless the user picks the light theme. */
 :root {
   color-scheme: dark;
   font-family: Inter, Geist, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --sa-bg: #101114;
-  --sa-canvas: #121419;
-  --sa-panel: #181a1f;
-  --sa-raised: #20232a;
-  --sa-hover: #292e37;
-  --sa-line: #2b3038;
-  --sa-line-strong: #424a56;
-  --sa-text: #e8ecf2;
-  --sa-muted: #a1a8b5;
-  --sa-accent: #5eead4;
-  --sa-active: #163333;
-  --sa-blue: #60a5fa;
-  --sa-violet: #c4b5fd;
-  --sa-orange: #fbbf77;
-  --sa-success: #62d99b;
-  --sa-warning: #fbbf77;
-  --sa-danger: #fca5a5;
-  --sa-radius: 7px;
+  --sa-bg: light-dark(#eceef3, #101114);
+  --sa-canvas: light-dark(#f4f6f9, #121419);
+  --sa-panel: light-dark(#ffffff, #181a1f);
+  --sa-raised: light-dark(#f4f6f9, #20232a);
+  --sa-hover: light-dark(#e8ecf2, #292e37);
+  --sa-line: light-dark(#dfe3ea, #2b3038);
+  --sa-line-strong: light-dark(#bac2ce, #424a56);
+  --sa-text: light-dark(#171b22, #e8ecf2);
+  --sa-muted: light-dark(#545e6d, #a1a8b5);
+  --sa-accent: light-dark(#0f766e, #5eead4);
+  --sa-on-accent: light-dark(#ffffff, #101114);
+  --sa-active: light-dark(#d8f3ee, #163333);
+  --sa-blue: light-dark(#1d5fc4, #60a5fa);
+  --sa-info: light-dark(#1d5fc4, #93c5fd);
+  --sa-violet: light-dark(#6d48c9, #c4b5fd);
+  --sa-orange: light-dark(#9c510a, #fbbf77);
+  --sa-success: light-dark(#157347, #62d99b);
+  --sa-warning: light-dark(#8f5400, #fbbf77);
+  --sa-danger: light-dark(#bd2c2c, #fca5a5);
+  /* Connections in the diagram and the engineering graphs, by what they carry. */
+  --sa-link-request: light-dark(#2563c9, #60a5fa);
+  --sa-link-message: light-dark(#6d48c9, #b6a3ff);
+  --sa-link-data: light-dark(#0f766e, #5eead4);
+  --sa-link-dependency: light-dark(#9c510a, #fbbf77);
+  --sa-boundary: light-dark(#7d5a00, #ffe6a1);
+  --sa-dots: light-dark(#c2cad6, #333b47);
+  --sa-map-mask: light-dark(#dfe3ea99, #10111499);
+  /* One shape for each kind of thing: controls, rows inside a panel, panels, and pills. */
+  --sa-radius: 8px;
+  --sa-radius-item: 10px;
+  --sa-radius-panel: 14px;
+  --sa-radius-pill: 999px;
+  --sa-gap: 8px;
   --sa-control: 34px;
   accent-color: var(--sa-accent);
 }
-::selection { color: #101114; background: #5eead4; }
+:root[data-theme="light"] { color-scheme: light; }
+::selection { color: var(--sa-on-accent); background: var(--sa-accent); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; animation-duration: 0.01ms !important; }
 }

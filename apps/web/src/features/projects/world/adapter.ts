@@ -7,7 +7,12 @@ import {
 } from "three";
 import type { Object3D } from "three";
 import { loadIcon } from "../../exchange/visuals.js";
-import { markColors } from "../canvas-overlay.js";
+import { outsideSpots } from "../../simulation/playback/model.js";
+import type { ReplayFrame, Tone } from "../../simulation/playback/model.js";
+import type { ReplayLayer } from "../../simulation/playback/playback.js";
+import { currentTheme } from "../../../lib/theme.js";
+import { worldPalette } from "./palette.js";
+import type { WorldPalette } from "./palette.js";
 import type { CanvasMark } from "../canvas-overlay.js";
 import type { ConnectionGesture, ConnectionPoint } from "../QuickConnect.js";
 import { ModelShop } from "./models.js";
@@ -31,12 +36,34 @@ export type Interaction = {
 type Box = { left: number; top: number; right: number; bottom: number };
 type Drag = { id: number; start: Point; last: Point; action: "turn" | "pan" | "area" | "object" | "click"; button: number; moved: boolean; object?: WorldObject; ground?: Point };
 
-const teal = 0x5eead4, sky = 0x9fd8ff, amber = 0xffe6a1, background = 0x121419;
 const css = (color: number, alpha = 1) => `rgba(${color >> 16},${color >> 8 & 255},${color & 255},${alpha})`;
 const font = '"Inter","Segoe UI",Arial,sans-serif';
 const short = (text: string, length = 26) => text.length > length ? text.slice(0, length - 1) + "…" : text;
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const clash = (a: Box, b: Box) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+/** The point at a share of the way along a path. */
+function along(path: readonly Vector3[], share: number): Vector3 {
+  const lengths = path.slice(1).map((point, index) => point.distanceTo(path[index]!));
+  let left = lengths.reduce((sum, length) => sum + length, 0) * share;
+  for (let index = 0; index < lengths.length; index++) {
+    if (left <= lengths[index]!) return path[index]!.clone().lerp(path[index + 1]!, lengths[index] ? left / lengths[index]! : 0);
+    left -= lengths[index]!;
+  }
+  return path.at(-1)!.clone();
+}
+/** A moving request. The shape says what it is, so that color is never the only sign. */
+function drawDot(context: CanvasRenderingContext2D, x: number, y: number, tone: Tone, colors: WorldPalette) {
+  const size = 6, color = css(colors.tones[tone]);
+  context.lineWidth = 3; context.strokeStyle = context.fillStyle = color;
+  context.beginPath();
+  if (tone === "fail") { context.moveTo(x - size, y - size); context.lineTo(x + size, y + size); context.moveTo(x + size, y - size); context.lineTo(x - size, y + size); context.stroke(); return; }
+  if (tone === "reply") { context.arc(x, y, size - 1, 0, Math.PI * 2); context.fillStyle = css(colors.mark); context.fill(); context.stroke(); return; }
+  if (tone === "retry") { context.moveTo(x, y - size - 1); context.lineTo(x + size + 1, y); context.lineTo(x, y + size + 1); context.lineTo(x - size - 1, y); context.closePath(); }
+  else if (tone === "wait") context.rect(x - size + 1, y - size + 1, size * 2 - 2, size * 2 - 2);
+  else context.arc(x, y, size, 0, Math.PI * 2);
+  context.lineWidth = 1.5; context.strokeStyle = css(colors.mark); context.fill(); context.stroke();
+}
 
 /** Views stay where the user left them while the page is open. */
 const remembered = new Map<string, { pose: Pose; flat: boolean }>();
@@ -49,6 +76,8 @@ export class WorldAdapter {
   private readonly view = new Viewpoint();
   private goal: Pose = this.view.pose;
   private readonly overlay = document.createElement("canvas");
+  /** Fixed while this world is on screen. A change of theme makes a new one. */
+  private readonly colors = worldPalette(currentTheme());
   private readonly sun = new DirectionalLight(0xffffff, 2.5);
   private readonly base = new Group();
   private readonly plates = new Group();
@@ -86,6 +115,8 @@ export class WorldAdapter {
   private gizmoTips: { x: number; y: number; yaw: number; pitch: number }[] = [];
   private observer?: ResizeObserver;
   private disposed = false;
+  private replay?: ReplayLayer;
+  private stopReplay?: () => void;
 
   constructor(
     private readonly host: HTMLElement, private readonly parts: { mini: HTMLCanvasElement | null; gizmo: HTMLCanvasElement | null; viewId: string },
@@ -96,16 +127,16 @@ export class WorldAdapter {
     try {
       const renderer = this.renderer = new WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
       renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-      renderer.setClearColor(background);
+      renderer.setClearColor(this.colors.background);
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = PCFShadowMap;
       renderer.shadowMap.autoUpdate = false;
-      this.stage.fog = new Fog(background, 20, 60);
-      const sky = new HemisphereLight(0xeaf2ff, 0x39404e, 2.1);
+      this.stage.fog = new Fog(this.colors.background, 20, 60);
+      const sky = new HemisphereLight(0xeaf2ff, this.colors.bounce, 2.1);
       this.sun.castShadow = true;
       this.sun.shadow.mapSize.set(2048, 2048);
       this.sun.shadow.normalBias = .025;
-      this.sun.shadow.intensity = .7;
+      this.sun.shadow.intensity = this.colors.shadow;
       this.stage.add(sky, this.sun, this.sun.target, this.base, this.plates, this.wires, this.frames, this.models, this.ghost);
       Object.assign(this.overlay.style, { position: "absolute", inset: "0", pointerEvents: "none" });
       this.host.append(renderer.domElement, this.overlay);
@@ -129,6 +160,14 @@ export class WorldAdapter {
     change(this.parts.mini, "click", this.miniClick);
     const { gizmo } = this.parts;
     change(gizmo, "pointerdown", this.gizmoDown); change(gizmo, "pointermove", this.gizmoMove); change(gizmo, "pointerup", this.gizmoUp); change(gizmo, "pointercancel", this.gizmoUp);
+  }
+
+  /** Shows a replay over the world, or takes it away. */
+  setReplay(replay: ReplayLayer | undefined) {
+    this.stopReplay?.();
+    this.replay = replay;
+    this.stopReplay = replay?.subscribe(() => this.invalidate());
+    this.invalidate();
   }
 
   update(scene: Scene) {
@@ -181,9 +220,9 @@ export class WorldAdapter {
       }
       node.group.position.set(position.x, this.preview?.has(id) ? .14 : 0, position.y);
       node.group.rotation.y = -(position.rotation ?? 0) * Math.PI / 180;
-      if (mark && mark !== "dimmed") this.outline(position, markColors[mark], .22, 1.12);
-      if (id === selectedId || multi.includes(id) || id === connection?.originId || id === connection?.targetId) this.outline(position, teal, .2);
-      else if (id === this.hoverId) this.outline(position, sky, .12);
+      if (mark && mark !== "dimmed") this.outline(position, this.colors.marks[mark], .22, 1.12);
+      if (id === selectedId || multi.includes(id) || id === connection?.originId || id === connection?.targetId) this.outline(position, this.colors.accent, .2);
+      else if (id === this.hoverId) this.outline(position, this.colors.hover, .12);
     }
     this.syncBase(objects);
     this.syncPlates(places);
@@ -215,7 +254,7 @@ export class WorldAdapter {
     this.area = { left: x0, right: x1, top: z0, bottom: z1 };
     clear(this.base);
     const width = x1 - x0, depth = z1 - z0, span = this.view.span = Math.max(width, depth), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-    const slab = new Mesh(new BoxGeometry(width, .3, depth), new MeshStandardMaterial({ color: 0x272d37, roughness: .95 }));
+    const slab = new Mesh(new BoxGeometry(width, .3, depth), new MeshStandardMaterial({ color: this.colors.slab, roughness: .95 }));
     slab.position.set(cx, -.16, cz);
     slab.receiveShadow = true;
     const lines = (from: number[], to: number[], step: number, y: number, color: number, opacity: number) => {
@@ -227,7 +266,7 @@ export class WorldAdapter {
     };
     // Very large areas get wider steps, so the number of lines stays small.
     const step = Math.max(1, Math.ceil(span / 160)), far = Math.ceil((span * 1.5 + 30) / step) * step;
-    this.base.add(slab, lines([x0, z0], [x1, z1], step, -.004, 0x7c8899, .34), lines([x0 - far, z0 - far], [x1 + far, z1 + far], step * 2, -.312, 0x5a6473, .22));
+    this.base.add(slab, lines([x0, z0], [x1, z1], step, -.004, this.colors.grid, this.colors.gridOpacity), lines([x0 - far, z0 - far], [x1 + far, z1 + far], step * 2, -.312, this.colors.farGrid, this.colors.farGridOpacity));
     const reach = span / 2 + 2, camera = this.sun.shadow.camera;
     this.sun.position.set(cx - reach * .55, reach * 1.7 + 4, cz + reach * .85);
     this.sun.target.position.set(cx, 0, cz);
@@ -254,14 +293,14 @@ export class WorldAdapter {
       const area = groupArea(group);
       if (!area) continue;
       const { left, right, top, bottom } = area, width = right - left, depth = bottom - top, x = (left + right) / 2, z = (top + bottom) / 2;
-      add(new BoxGeometry(width, .008, depth), 0x6fa3dc, group.collapsed ? .34 : .13, x, .002, z);
-      for (const [w, d, dx, dz] of [[width, .035, 0, -depth / 2], [width, .035, 0, depth / 2], [.035, depth, -width / 2, 0], [.035, depth, width / 2, 0]] as const) add(new BoxGeometry(w, .012, d), 0x8fbdf0, .8, x + dx, .004, z + dz);
+      add(new BoxGeometry(width, .008, depth), this.colors.groupFill, group.collapsed ? .34 : .13, x, .002, z);
+      for (const [w, d, dx, dz] of [[width, .035, 0, -depth / 2], [width, .035, 0, depth / 2], [.035, depth, -width / 2, 0], [.035, depth, width / 2, 0]] as const) add(new BoxGeometry(w, .012, d), this.colors.groupLine, .8, x + dx, .004, z + dz);
     }
     for (const { position, target, inbound } of boundary) {
       const inner = target && places.get(target);
       if (!inner) continue;
       const path = linkPath(inbound ? position : inner, inbound ? inner : position, undefined, 0);
-      add(linkGeometry(path, "dash", .02), amber, .95, path[0]!.x, path[0]!.y, path[0]!.z);
+      add(linkGeometry(path, "dash", .02), this.colors.boundary, .95, path[0]!.x, path[0]!.y, path[0]!.z);
     }
   }
 
@@ -274,12 +313,12 @@ export class WorldAdapter {
       const forward = link.source < link.target, pair = forward ? `${link.source} ${link.target}` : `${link.target} ${link.source}`, count = seen.get(pair) ?? 0;
       seen.set(pair, count + 1);
       const lane = Math.ceil(count / 2) * (count % 2 ? 1 : -1) * (forward ? 1 : -1);
-      const strong = link.id === this.scene.selectedEdge || link.id === this.hoverEdge, { color, pattern } = relationshipStyle(link.kind);
+      const strong = link.id === this.scene.selectedEdge || link.id === this.hoverEdge, { color: shared, pattern } = relationshipStyle(link.kind), color = this.colors.links[shared] ?? shared;
       const key = JSON.stringify([from.x, from.y, to.x, to.y, link.route, lane, link.kind, strong]);
       let drawn = this.links.get(link.id);
       if (drawn?.key !== key) {
         this.removeLink(link.id);
-        const path = linkPath(from, to, link.route, lane), mesh = new Mesh(linkGeometry(path, pattern, strong ? .042 : .024), this.paint(strong ? new Color(color).lerp(new Color(0xffffff), .45).getHex() : color));
+        const path = linkPath(from, to, link.route, lane), mesh = new Mesh(linkGeometry(path, pattern, strong ? .042 : .024), this.paint(strong ? new Color(color).lerp(new Color(this.colors.emphasis), .45).getHex() : color));
         mesh.position.copy(path[0]!);
         drawn = { key, mesh, path };
         this.links.set(link.id, drawn);
@@ -301,7 +340,7 @@ export class WorldAdapter {
     const model = this.shop.build(placement.skin, false, true);
     model.position.set(at.x, .14, at.y);
     this.ghost.add(model);
-    this.outline(at, teal, .25);
+    this.outline(at, this.colors.accent, .25);
   }
 
   // --- Camera -----------------------------------------------------------------------------------------------------
@@ -315,6 +354,8 @@ export class WorldAdapter {
     if (!wanted) {
       for (const { positions } of this.scene.groups) for (const { x, y } of positions) corner(x, y, .7, .2);
       for (const { position } of this.scene.boundary) corner(position.x, position.y, 1.6, .2);
+      const away = this.replay?.frame().outside.length ?? 0;
+      for (const { x, y } of this.replayOutside(away)) corner(x, y, 1.4, .2);
     }
     if (!points.length) { if (wanted) return; corner(0, 0, 2.6, .5); }
     this.goal = this.frameAll(points, this.goal);
@@ -418,7 +459,7 @@ export class WorldAdapter {
     context.textBaseline = "middle";
     for (const { object, strong, at } of spots) {
       if (object.iconHash && scale > 34) this.drawIcon(context, object);
-      if (scale < 30 && !strong) continue;
+      // Names show at every distance. Where they would overlap, the selected and the nearest ones win.
       const detail = object.kind !== object.name && (scale >= 86 || strong) ? short(object.kind, 32) : "", inside = object.interior && (scale >= 56 || strong) ? `Opens · ${object.publicPorts} public${object.unmapped ? ` · ${object.unmapped} unmapped` : ""}` : "";
       const lines = [detail, inside].filter(Boolean), name = short(object.name);
       context.font = `600 12px ${font}`;
@@ -430,21 +471,21 @@ export class WorldAdapter {
       taken.push(box);
       this.labels.push({ id: object.id, box });
       context.globalAlpha = object.mark === "dimmed" && !strong ? .45 : 1;
-      pill(context, box, 6, css(0x171b22, .92), css(strong ? teal : 0x4a5462, strong ? 1 : .8));
-      context.fillStyle = "#eef2f7"; context.font = `600 12px ${font}`;
+      pill(context, box, 6, css(this.colors.label, .92), css(strong ? this.colors.accent : this.colors.labelLine, strong ? 1 : .8));
+      context.fillStyle = css(this.colors.text); context.font = `600 12px ${font}`;
       context.fillText(name, at.x, box.top + 10.5);
       context.font = `10px ${font}`;
-      lines.forEach((line, index) => { context.fillStyle = line === inside ? css(amber) : "#a9b4c2"; context.fillText(line, at.x, box.top + 24 + index * 13); });
+      lines.forEach((line, index) => { context.fillStyle = css(line === inside ? this.colors.boundary : this.colors.muted); context.fillText(line, at.x, box.top + 24 + index * 13); });
       context.globalAlpha = 1;
     }
     for (const marker of this.scene.boundary) {
-      const at = this.screen(marker.position.x, .05, marker.position.y), color = css(marker.target ? amber : 0x9aa5b5), name = short(marker.name);
+      const at = this.screen(marker.position.x, .05, marker.position.y), color = css(marker.target ? this.colors.boundary : this.colors.idle), name = short(marker.name);
       if (outside(at.x, at.y, at.depth)) continue;
       context.font = `600 12px ${font}`;
       const wide = Math.max(context.measureText(name).width, 108);
-      pill(context, { left: at.x - wide / 2 - 12, right: at.x + wide / 2 + 12, top: at.y - 17, bottom: at.y + 17 }, 17, css(0x171b22, .95), color);
+      pill(context, { left: at.x - wide / 2 - 12, right: at.x + wide / 2 + 12, top: at.y - 17, bottom: at.y + 17 }, 17, css(this.colors.label, .95), color);
       context.fillStyle = color; context.fillText(name, at.x, at.y - 5);
-      context.fillStyle = "#a9b4c2"; context.font = `9px ${font}`; context.fillText(marker.detail, at.x, at.y + 8);
+      context.fillStyle = css(this.colors.muted); context.font = `9px ${font}`; context.fillText(marker.detail, at.x, at.y + 8);
     }
     for (const group of this.scene.groups) {
       const area = groupArea(group);
@@ -453,8 +494,8 @@ export class WorldAdapter {
       if (outside(at.x, at.y, at.depth)) continue;
       context.font = `600 11px ${font}`;
       const text = short(group.name + (group.collapsed ? " · collapsed" : ""), 40), wide = context.measureText(text).width;
-      pill(context, { left: at.x - wide / 2 - 8, right: at.x + wide / 2 + 8, top: at.y - 22, bottom: at.y - 4 }, 5, css(0x22364f, .95), css(0x8fbdf0, .8));
-      context.fillStyle = "#d5e7fb"; context.fillText(text, at.x, at.y - 12.5);
+      pill(context, { left: at.x - wide / 2 - 8, right: at.x + wide / 2 + 8, top: at.y - 22, bottom: at.y - 4 }, 5, css(this.colors.groupLabel, .95), css(this.colors.groupLine, .8));
+      context.fillStyle = css(this.colors.groupText); context.fillText(text, at.x, at.y - 12.5);
     }
     for (const link of this.scene.links) {
       const drawn = this.links.get(link.id), strong = link.id === selectedEdge || link.id === this.hoverEdge;
@@ -465,16 +506,80 @@ export class WorldAdapter {
       const wide = context.measureText(text).width, box = { left: at.x - wide / 2 - 6, right: at.x + wide / 2 + 6, top: at.y - 9, bottom: at.y + 9 };
       if (!strong && taken.some((other) => clash(box, other))) continue;
       taken.push(box);
-      const color = relationshipStyle(link.kind).color;
-      pill(context, box, 9, css(0x171b22, .9), css(color, strong ? 1 : .55));
-      context.fillStyle = css(new Color(color).lerp(new Color(0xffffff), .4).getHex()); context.fillText(text, at.x, at.y + .5);
+      const shared = relationshipStyle(link.kind).color, color = this.colors.links[shared] ?? shared;
+      pill(context, box, 9, css(this.colors.label, .9), css(color, strong ? 1 : .55));
+      context.fillStyle = css(new Color(color).lerp(new Color(this.colors.emphasis), .4).getHex()); context.fillText(text, at.x, at.y + .5);
     }
+    if (this.replay) this.drawReplay(context, this.replay.frame());
     this.drawWire(context);
     const area = this.drag?.action === "area" && this.drag.moved ? this.drag : undefined;
     if (area) {
       const { start, last } = area;
       context.beginPath(); context.rect(Math.min(start.x, last.x), Math.min(start.y, last.y), Math.abs(last.x - start.x), Math.abs(last.y - start.y));
-      context.fillStyle = css(teal, .12); context.strokeStyle = css(teal); context.lineWidth = 1.2; context.fill(); context.stroke();
+      context.fillStyle = css(this.colors.accent, .12); context.strokeStyle = css(this.colors.accent); context.lineWidth = 1.2; context.fill(); context.stroke();
+    }
+  }
+  private replayOutside(count: number) {
+    return outsideSpots([...this.placed().map(({ position }) => position), ...this.scene.boundary.map(({ position }) => position)], count, 3, 1.8);
+  }
+  private drawReplay(context: CanvasRenderingContext2D, frame: ReplayFrame) {
+    const places = new Map<string, Point>(this.placed().map(({ id, position }) => [id, position]));
+    const spots = this.replayOutside(frame.outside.length);
+    frame.outside.forEach(({ id }, index) => places.set(id, spots[index]!));
+    // A dot follows the drawn line. Where the model has no line between two components, it takes a straight way.
+    const ways = new Map<string, Vector3[] | undefined>();
+    const way = (from: string, to: string) => {
+      const key = `${from} ${to}`;
+      if (!ways.has(key)) {
+        const link = this.scene.links.find(({ source, target }) => source === from && target === to) ?? this.scene.links.find(({ source, target }) => source === to && target === from);
+        const drawn = link && this.links.get(link.id)?.path, a = places.get(from), b = places.get(to);
+        ways.set(key, drawn ? (link.source === from ? drawn : [...drawn].reverse()) : a && b ? linkPath(a, b, undefined, 0) : undefined);
+      }
+      return ways.get(key);
+    };
+    const stroke = (path: Vector3[], color: string, width: number, dash: number[] = []) => {
+      context.strokeStyle = color; context.lineWidth = width; context.setLineDash(dash); context.beginPath();
+      path.forEach(({ x, y, z }, index) => { const at = this.screen(x, y, z); if (index) context.lineTo(at.x, at.y); else context.moveTo(at.x, at.y); });
+      context.stroke(); context.setLineDash([]);
+    };
+    // The way to a marker outside has no line of its own.
+    for (const { id } of frame.outside) for (const move of [...frame.dots, ...frame.lines]) {
+      const path = (move.from === id || move.to === id) && way(move.from, move.to);
+      if (path) stroke(path, css(this.colors.hover, .4), 1.5, [4, 4]);
+    }
+    for (const { from, to, tone } of frame.lines) {
+      const path = way(from, to);
+      if (!path) continue;
+      stroke(path, css(this.colors.tones[tone]), 4);
+      // A head shows the direction, as no dot moves.
+      const end = path.at(-1)!, before = path.at(-2)!, a = this.screen(end.x, end.y, end.z), b = this.screen(before.x, before.y, before.z), angle = Math.atan2(a.y - b.y, a.x - b.x);
+      context.fillStyle = css(this.colors.tones[tone]); context.beginPath(); context.moveTo(a.x, a.y);
+      for (const side of [-.45, .45]) context.lineTo(a.x - Math.cos(angle + side) * 14, a.y - Math.sin(angle + side) * 14);
+      context.fill();
+    }
+    context.textAlign = "center"; context.textBaseline = "middle";
+    frame.outside.forEach(({ name }, index) => {
+      const spot = spots[index]!, at = this.screen(spot.x, .05, spot.y);
+      context.font = `600 12px ${font}`;
+      const text = short(name), wide = Math.max(context.measureText(text).width, 96);
+      pill(context, { left: at.x - wide / 2 - 10, right: at.x + wide / 2 + 10, top: at.y - 17, bottom: at.y + 17 }, 8, css(this.colors.label, .96), css(this.colors.hover, .8));
+      context.fillStyle = css(this.colors.text); context.fillText(text, at.x, at.y - 5);
+      context.fillStyle = css(this.colors.muted); context.font = `9px ${font}`; context.fillText("On another level", at.x, at.y + 8);
+    });
+    for (const { from, to, share, tone } of frame.dots) {
+      const path = way(from, to);
+      if (!path) continue;
+      const spot = along(path, share), at = this.screen(spot.x, spot.y + .12, spot.z);
+      drawDot(context, at.x, at.y, tone, this.colors);
+    }
+    for (const { id, tone, text } of frame.states) {
+      const object = this.placed().find((entry) => entry.id === id), spot = object?.position ?? places.get(id);
+      if (!spot) continue;
+      const at = this.screen(spot.x, (object?.skin.height ?? .2) + .3, spot.y);
+      context.font = `700 11px ${font}`;
+      const wide = context.measureText(text).width;
+      pill(context, { left: at.x - wide / 2 - 8, right: at.x + wide / 2 + 8, top: at.y - 20, bottom: at.y - 2 }, 9, css(this.colors.mark, .95), css(this.colors.tones[tone]));
+      context.fillStyle = css(this.colors.tones[tone]); context.fillText(text, at.x, at.y - 10.5);
     }
   }
   private drawIcon(context: CanvasRenderingContext2D, { iconHash, position, skin }: WorldObject) {
@@ -495,7 +600,7 @@ export class WorldAdapter {
     if (!origin || !other) return;
     const [from, to] = connection.direction === "out" ? [origin, other] : [other, origin], angle = Math.atan2(to.y - from.y, to.x - from.x);
     if (distance(from, to) < 2) return;
-    context.strokeStyle = context.fillStyle = "#9fffe9"; context.lineWidth = 2.5;
+    context.strokeStyle = context.fillStyle = css(this.colors.wire); context.lineWidth = 2.5;
     context.setLineDash([9, 5]); context.beginPath(); context.moveTo(from.x, from.y); context.lineTo(to.x, to.y); context.stroke(); context.setLineDash([]);
     context.beginPath(); context.moveTo(to.x, to.y);
     for (const side of [-.42, .42]) context.lineTo(to.x - Math.cos(angle + side) * 13, to.y - Math.sin(angle + side) * 13);
@@ -510,11 +615,11 @@ export class WorldAdapter {
     if (canvas.width !== Math.round(size * ratio)) canvas.width = canvas.height = Math.round(size * ratio);
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, size, size);
-    context.beginPath(); context.arc(middle, middle, middle - 1, 0, Math.PI * 2); context.fillStyle = css(0x1a1e26, .82); context.fill();
+    context.beginPath(); context.arc(middle, middle, middle - 1, 0, Math.PI * 2); context.fillStyle = css(this.colors.gizmo, .82); context.fill();
     const ends = [
-      { axis: [1, 0, 0], name: "X", color: 0xff7a85, yaw: Math.PI / 2, pitch: .12 }, { axis: [-1, 0, 0], name: "", color: 0xff7a85, yaw: -Math.PI / 2, pitch: .12 },
-      { axis: [0, 0, 1], name: "Y", color: 0x8ddb6e, yaw: 0, pitch: .12 }, { axis: [0, 0, -1], name: "", color: 0x8ddb6e, yaw: Math.PI, pitch: .12 },
-      { axis: [0, 1, 0], name: "Z", color: 0x6fa8ff, yaw: presets.top.yaw, pitch: presets.top.pitch },
+      { axis: [1, 0, 0], name: "X", color: this.colors.x, yaw: Math.PI / 2, pitch: .12 }, { axis: [-1, 0, 0], name: "", color: this.colors.x, yaw: -Math.PI / 2, pitch: .12 },
+      { axis: [0, 0, 1], name: "Y", color: this.colors.y, yaw: 0, pitch: .12 }, { axis: [0, 0, -1], name: "", color: this.colors.y, yaw: Math.PI, pitch: .12 },
+      { axis: [0, 1, 0], name: "Z", color: this.colors.z, yaw: presets.top.yaw, pitch: presets.top.pitch },
     ].map(({ axis: [x, y, z], ...end }) => ({
       ...end, x: middle + (x! * Math.cos(yaw) - z! * Math.sin(yaw)) * reach,
       y: middle - (y! * Math.cos(pitch) - (x! * Math.sin(yaw) + z! * Math.cos(yaw)) * Math.sin(pitch)) * reach, near: y! * Math.sin(pitch) + (x! * Math.sin(yaw) + z! * Math.cos(yaw)) * Math.cos(pitch),
@@ -524,8 +629,8 @@ export class WorldAdapter {
       context.globalAlpha = .62 + (near + 1) * .19;
       if (name) { context.beginPath(); context.moveTo(middle, middle); context.lineTo(x, y); context.strokeStyle = css(color); context.stroke(); }
       context.beginPath(); context.arc(x, y, name ? 8.5 : 6, 0, Math.PI * 2);
-      context.fillStyle = name ? css(color) : css(0x262c36); context.fill();
-      if (name) { context.fillStyle = "#12151b"; context.fillText(name, x, y + .5); } else { context.strokeStyle = css(color, .8); context.stroke(); }
+      context.fillStyle = css(name ? color : this.colors.gizmoEnd); context.fill();
+      if (name) { context.fillStyle = css(this.colors.gizmoText); context.fillText(name, x, y + .5); } else { context.strokeStyle = css(color, .8); context.stroke(); }
     }
     context.globalAlpha = 1;
     this.gizmoTips = ends.reverse();
@@ -563,13 +668,13 @@ export class WorldAdapter {
     this.miniMap = { x, y, scale };
     const trace = (points: Point[]) => { context.beginPath(); points.forEach((point, index) => index ? context.lineTo(x + point.x * scale, y + point.y * scale) : context.moveTo(x + point.x * scale, y + point.y * scale)); };
     context.clearRect(0, 0, canvas.width, canvas.height);
-    context.fillStyle = "#101318"; context.fillRect(0, 0, canvas.width, canvas.height);
-    trace(slab); context.closePath(); context.fillStyle = "#222833"; context.fill();
-    context.strokeStyle = "#56657a"; context.lineWidth = 1;
+    context.fillStyle = css(this.colors.mapBack); context.fillRect(0, 0, canvas.width, canvas.height);
+    trace(slab); context.closePath(); context.fillStyle = css(this.colors.mapSlab); context.fill();
+    context.strokeStyle = css(this.colors.mapLine); context.lineWidth = 1;
     for (const { path } of this.links.values()) { trace(path.map((point) => flat(point.x, point.z))); context.stroke(); }
     for (const { id, position, skin } of this.placed()) {
       const at = flat(position.x, position.y), strong = id === this.scene.selectedId || this.scene.multi.includes(id), size = strong ? 4 : 3;
-      context.fillStyle = strong ? "#ffffff" : css(skin.accent);
+      context.fillStyle = css(strong ? this.colors.mapStrong : skin.accent);
       context.fillRect(x + at.x * scale - size, y + at.y * scale - size, size * 2, size * 2);
     }
     const { width, height, pose } = this.view, reach = pose.distance * 2.5;
@@ -580,7 +685,7 @@ export class WorldAdapter {
       const ray = this.sight({ x: px!, y: py! }).direction, length = Math.hypot(ray.x, ray.z) || 1;
       return flat(pose.x + ray.x / length * reach, pose.z + ray.z / length * reach);
     });
-    trace(seen); context.closePath(); context.fillStyle = "rgba(94,234,212,.09)"; context.fill(); context.strokeStyle = "#7fd8ca"; context.lineWidth = 1.5; context.stroke();
+    trace(seen); context.closePath(); context.fillStyle = css(this.colors.mapView, .09); context.fill(); context.strokeStyle = css(this.colors.mapViewLine); context.lineWidth = 1.5; context.stroke();
   }
   private readonly miniClick = (event: MouseEvent) => {
     const canvas = this.parts.mini, map = this.miniMap;
@@ -804,6 +909,7 @@ export class WorldAdapter {
   destroy() {
     if (this.disposed) return;
     this.disposed = true;
+    this.stopReplay?.();
     if (this.frame) cancelAnimationFrame(this.frame);
     this.observer?.disconnect();
     if (!this.renderer) return;

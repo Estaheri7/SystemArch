@@ -183,7 +183,7 @@ function Comparison({ projectId, ids }: { projectId: string; ids: string[] }) {
             <ul>
               {run.semanticHash !== first.semanticHash && <li>The model differs: “{run.revisionLabel}” instead of “{first.revisionLabel}”.</li>}
               {changes.map(({ pointer, path, before, after }) => <li key={pointer}>{path.slice(1).join(" › ")}: {JSON.stringify(before) ?? "not set"} → {JSON.stringify(after) ?? "not set"}</li>)}
-              {!changes.length && run.semanticHash === first.semanticHash && <li>None. {run.resultHash === first.resultHash ? "The results are identical." : "The results differ, which should not happen."}</li>}
+              {!changes.length && run.semanticHash === first.semanticHash && <li>None. {run.resultHash === first.resultHash ? "The results are identical." : run.result.engineVersion !== first.result.engineVersion ? "Only the engine version differs, so the results are recorded differently." : "The results differ, which should not happen."}</li>}
             </ul>
           </div>
         );

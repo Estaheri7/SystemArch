@@ -1,7 +1,7 @@
 import type { Branch, Project } from "@systemarch/local-http";
 import { agentLimits, grantModes } from "@systemarch/local-http/agent";
 import type { AgentGrant, AgentOverview, GrantMode } from "@systemarch/local-http/agent";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { EmptyState } from "../../components/ToolShell.js";
 import { UiIcon } from "../../components/UiIcon.js";
 import { errorMessage } from "../projects/api.js";
@@ -24,6 +24,31 @@ function Command({ title, text }: { title: string; text: string }) {
   return <div className={styles.agentCommand}><div><strong>{title}</strong><CopyButton text={text} label="Copy" /></div><pre tabIndex={0} aria-label={title}>{text}</pre></div>;
 }
 
+/** How to add SystemArch to Claude or Codex, once the token is saved in a file. */
+function AgentSetup({ overview }: { overview: AgentOverview }) {
+  const [everywhere, setEverywhere] = useState(false), group = useId();
+  const commands = setupCommands(overview.adapterPath, overview.endpoint);
+  return (
+    <>
+      <p>Use the file path that you chose for the token. SystemArch has to run while you work with the agent. Start a new session in the agent after you add it.</p>
+      <h5>Claude</h5>
+      <fieldset className={styles.agentChoices}>
+        <legend>Where Claude Code can use SystemArch</legend>
+        <label><input type="radio" name={group} checked={!everywhere} onChange={() => setEverywhere(false)} /><span><strong>In one folder</strong><small>Run the command in that folder.</small></span></label>
+        <label><input type="radio" name={group} checked={everywhere} onChange={() => setEverywhere(true)} /><span><strong>In every folder</strong><small>For all your work on this computer.</small></span></label>
+      </fieldset>
+      <Command title="Claude Code, in a terminal or in the Claude desktop app" text={everywhere ? commands.claudeEverywhere : commands.claude} />
+      <Command title="Chat in the Claude desktop app" text={commands.claudeDesktop} />
+      <p>In the Claude desktop app, open <strong>Settings → Developer → Edit Config</strong> and add this to the file. If the file already has <code>mcpServers</code>, add only the <code>systemarch</code> part to it. Then quit Claude and open it again.</p>
+      <h5>Codex</h5>
+      <Command title="Codex, in a terminal" text={commands.codex} />
+      <p>This works in every folder. The Codex command line, its editor extension and the ChatGPT desktop app share the setting, so you add it once.</p>
+      <Command title="Without the Codex command" text={commands.codexConfig} />
+      <p>Add this to the file <code>.codex/config.toml</code> in your user folder. Then restart the ChatGPT desktop app or your editor.</p>
+    </>
+  );
+}
+
 /** The token lives only in this component's memory, and is gone once it closes. */
 function NewToken({ issued, overview, done }: { issued: { grant: AgentGrant; token: string }; overview: AgentOverview; done: () => void }) {
   const [shown, setShown] = useState(false), heading = useRef<HTMLHeadingElement>(null);
@@ -43,8 +68,7 @@ function NewToken({ issued, overview, done }: { issued: { grant: AgentGrant; tok
       <Command title="Save the token" text={commands.save} />
       <Command title="Test the connection" text={commands.check} />
       <h4>2. Add SystemArch to your agent</h4>
-      <Command title="Claude Code" text={commands.claude} />
-      <Command title="Codex" text={commands.codex} />
+      <AgentSetup overview={overview} />
       <div className={styles.editorActions}><button type="button" className={styles.primaryAction} onClick={done}>I saved the token</button></div>
     </section>
   );
@@ -127,6 +151,7 @@ export function ConnectionsPage({ project, branch, overview, reload }: { project
       {!overview.enabled && active.length > 0 && <p className={styles.agentWarning} role="status">External agents are turned off, so these connections do not work now.</p>}
       {active.map(card)}
       {!active.length && !issued && <EmptyState icon="plug" title="No active connection">Create one below. It can only read until you decide otherwise.</EmptyState>}
+      {!issued && active.length > 0 && <details className={styles.toolCard}><summary><strong>Add SystemArch to Claude or Codex</strong></summary><AgentSetup overview={overview} /></details>}
       {!issued && <details className={styles.toolCard} open={!active.length || undefined}><summary><strong>New connection</strong></summary>
         <CreateConnection project={project} branch={branch} overview={overview} created={(next) => { setFeedback(undefined); setIssued(next); void reload(); }} />
       </details>}

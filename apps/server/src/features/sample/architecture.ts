@@ -148,7 +148,7 @@ export function interiors(design: SampleBuilder) {
 }
 
 /** A service behind the front door that also uses the storage layer. */
-function serviceLinks(design: SampleBuilder, key: string, label: string) {
+export function serviceLinks(design: SampleBuilder, key: string, label: string) {
   design.port(`${key}:http`, "Requests", "in", "sync-request", web);
   design.port(`${key}:storage`, "Storage functions", "out", "sync-request", inProcess);
   design.link("boundary:routes", `${key}:http`, "routes-to", label);

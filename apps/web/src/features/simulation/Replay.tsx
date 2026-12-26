@@ -8,6 +8,7 @@ import { errorMessage } from "../projects/api.js";
 import styles from "../projects/projects.module.css";
 import { readTrace } from "./api.js";
 import { milliseconds } from "./RunsPage.js";
+import { runSpec } from "./playback/spec.js";
 import type { SimulationProps } from "./SimulationPanel.js";
 
 const wholeRunMs = 20_000;
@@ -23,7 +24,7 @@ function after<T>(entries: readonly T[], time: number, read: (entry: T) => numbe
   return low;
 }
 
-export function Replay({ project, run, result, commands: { working }, semanticHash, navigate, showOverlay }: SimulationProps & { run: RunDetail; result: SimulationResult }) {
+export function Replay({ project, run, result, commands: { working }, semanticHash, navigate, showOverlay, showReplay }: SimulationProps & { run: RunDetail; result: SimulationResult }) {
   const [trace, setTrace] = useState<TraceEvent[]>(), [error, setError] = useState("");
   const [time, setTime] = useState(0), [playing, setPlaying] = useState(false), [speed, setSpeed] = useState(1);
   const position = useRef(0);
@@ -49,7 +50,15 @@ export function Replay({ project, run, result, commands: { working }, semanticHa
   function load() {
     void readTrace(project.id, run.id).then(setTrace).catch((cause: unknown) => setError(errorMessage(cause)));
   }
-  if (!trace) return <p><button type="button" onClick={load}>Load replay</button> {error && <span role="alert">{error}</span>}</p>;
+  const current = run.semanticHash === semanticHash;
+  async function play() {
+    try {
+      const events = trace ?? await readTrace(project.id, run.id);
+      showReplay(runSpec(working.state, semanticHash, run, result, events));
+    } catch (cause) { setError(errorMessage(cause)); }
+  }
+  const onCanvas = <button type="button" className={styles.primaryAction} disabled={!current} title={current ? undefined : "The model changed after this run"} onClick={() => void play()}>Play on canvas</button>;
+  if (!trace) return <p className={styles.editorActions}>{onCanvas}<button type="button" onClick={load}>Load event list</button> {error && <span role="alert">{error}</span>}</p>;
 
   const state = (entry: ResourceMetrics) => {
     const [, running = 0, waiting = 0] = entry.timeline[after(entry.timeline, time, ([at]) => at) - 1] ?? [];
@@ -68,7 +77,9 @@ export function Replay({ project, run, result, commands: { working }, semanticHa
   return (
     <>
       <h4>Replay</h4>
+      {error && <p role="alert">{error}</p>}
       <div className={styles.editorActions}>
+        {onCanvas}
         <button type="button" onClick={() => { if (!playing && time >= endUs) move(0); setPlaying(!playing); }}>{playing ? "Pause" : "Play"}</button>
         <label>Speed<select value={speed} onChange={(event) => setSpeed(Number(event.target.value))}><option value={0.25}>Slow</option><option value={1}>Normal: whole run in 20 seconds</option><option value={4}>Fast</option></select></label>
         <label style={{ flex: 1 }}>Virtual time: {milliseconds(Math.round(time))}<input type="range" min={0} max={endUs} step={Math.max(1, Math.round(endUs / 2_000))} value={time} onChange={(event) => { setPlaying(false); move(event.target.valueAsNumber); }} /></label>

@@ -52,6 +52,15 @@ export class SampleBuilder {
     return builder;
   }
 
+  /** Continue a design that was saved before. */
+  static from(resolve: Resolve, rootKey: string, { semantic: { rootScopeId: _root, definitions = [], ...semantic }, presentation }: ArchitectureDocument) {
+    const { state } = SampleBuilder.create(resolve, rootKey, "");
+    return new SampleBuilder(resolve, rootKey, structuredClone({
+      semantic: { ...state.semantic, ...semantic as Partial<State["semantic"]> }, presentation: { ...state.presentation, ...presentation as Partial<State["presentation"]> },
+      pins: Object.fromEntries(definitions.map((pin) => [`${pin.definition.id}@${pin.definition.version}`, pin])),
+    }));
+  }
+
   /** An independent copy, used to start a branch from an earlier stage. */
   copy() { return new SampleBuilder(this.resolve, this.rootKey, structuredClone(this.state)); }
 
@@ -138,9 +147,10 @@ export class SampleBuilder {
     };
   }
 
-  /** Change part of an artifact body that already exists. */
-  reviseBody(key: string, changes: object) {
+  /** Change part of an artifact body that already exists. A function gets the current body, to add to its lists. */
+  reviseBody(key: string, change: object | ((body: never) => object)) {
     const { artifacts } = this.state.semantic, current = artifacts[id(key)] as Artifact;
+    const changes = typeof change === "function" ? (change as (body: object) => object)(current.body) : change;
     artifacts[id(key)] = { ...current, body: { ...current.body, ...changes } };
   }
 
@@ -156,12 +166,13 @@ export class SampleBuilder {
     this.arrange(key, Object.fromEntries(Object.entries(steps).map(([name, { at }]) => [`${key}/${name}`, at])), [270, 150]);
   }
 
-  /** The main arrangement of a diagram, or an extra named one. */
+  /** The main arrangement of a diagram, or an extra named one. A later call adds places to it. */
   arrange(artifactKey: string, places: Record<string, readonly [number, number]>, [width, height]: readonly [number, number] = [300, 200], named?: string) {
     const layout = Object.fromEntries(Object.entries(places).map(([entry, [x, y]]) => [id(entry), { x: x * width, y: y * height }]));
-    if (!named) { this.state.presentation.engineeringLayouts[id(artifactKey)] = layout; return; }
-    const viewId = id(`${artifactKey} layout ${named}`);
-    this.state.presentation.engineeringViews[viewId] = { id: viewId, artifactId: id(artifactKey), name: named, layoutByNodeId: layout };
+    const { engineeringLayouts, engineeringViews } = this.state.presentation;
+    if (!named) { engineeringLayouts[id(artifactKey)] = { ...engineeringLayouts[id(artifactKey)], ...layout }; return; }
+    const viewId = id(`${artifactKey} layout ${named}`), current = engineeringViews[viewId] as { layoutByNodeId: Entries } | undefined;
+    engineeringViews[viewId] = { id: viewId, artifactId: id(artifactKey), name: named, layoutByNodeId: { ...current?.layoutByNodeId, ...layout } };
   }
 
   trace(from: TraceRef, to: TraceRef, kind: TraceLink["kind"], note = "", customKind?: string) {
