@@ -2,8 +2,10 @@ import { sampleProjectId } from "@systemarch/local-http";
 import type { Preferences, Project } from "@systemarch/local-http";
 import { useEffect, useState } from "react";
 import type { FormEvent, MouseEvent } from "react";
+import { ConnectAgent } from "../agents/ConnectAgent.js";
 import { ImportForm } from "../exchange/ImportForm.js";
 import { RestoreForm } from "../exchange/RestoreForm.js";
+import { GitHubImport } from "../imports/GitHubImport.js";
 import { createProject, errorMessage, listProjects, openSampleProject, projectPage, savePreferences } from "./api.js";
 import { skinOf } from "@systemarch/interchange/render";
 import { skinImage } from "../../components/ComponentArt.js";
@@ -21,7 +23,8 @@ export function ProjectList() {
   const [name, setName] = useState(""), [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [panel, setPanel] = useState<"create" | "open" | "none">();
+  const [panel, setPanel] = useState<"create" | "open" | "github" | "none">();
+  const [connections, setConnections] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -89,7 +92,7 @@ export function ProjectList() {
     <button type="button" onClick={() => { setState({ kind: "loading" }); setAttempt((current) => current + 1); }}>Retry</button></div>;
 
   const archived = state.projects.filter((project) => project.archived).length, empty = !state.projects.length, first = state.projects.every(({ id }) => id === sampleProjectId), creating = panel === "create" || empty && !panel;
-  const toggle = (next: "create" | "open") => setPanel(panel === next ? "none" : next);
+  const toggle = (next: "create" | "open" | "github") => setPanel(panel === next ? "none" : next);
   return (
     <section aria-labelledby="projects-heading">
       <div className={styles.hero}>
@@ -101,6 +104,7 @@ export function ProjectList() {
           <button type="button" className={styles.primary} aria-expanded={creating} onClick={() => empty && !panel ? setPanel("none") : toggle("create")}><UiIcon name="plus" size={16} /> New project</button>
           <button type="button" disabled={busy} onClick={() => void openSample()}><UiIcon name="box" size={16} /> Open the sample</button>
           <button type="button" aria-expanded={panel === "open"} onClick={() => toggle("open")}><UiIcon name="upload" size={16} /> Open a file</button>
+          <button type="button" aria-expanded={panel === "github"} onClick={() => toggle("github")}><UiIcon name="code" size={16} /> From GitHub</button>
         </div>
       </div>
       {error && <p role="alert">{error}</p>}
@@ -118,6 +122,8 @@ export function ProjectList() {
           <div className={styles.card}><h2>Restore a backup</h2><p>Brings back a project with its whole history. Nothing here is replaced.</p><RestoreForm /></div>
         </div>
       )}
+      <GitHubImport form={panel === "github"} connections={connections} changed={() => setAttempt((current) => current + 1)} />
+      <ConnectAgent changed={() => setConnections((current) => current + 1)} />
       {!empty && !visible.length && <p>All projects are archived.</p>}
       <ul className={styles.grid}>
         {visible.map((project) => (

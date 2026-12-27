@@ -1,8 +1,8 @@
 import { branchListSchema } from "@systemarch/local-http";
 import {
-  activitySchema, agentAdminPath, agentOverviewSchema, branchVersionSchema, grantSchema, newGrantSchema, proposalListSchema, proposalPageSchema, proposalSchema,
+  activitySchema, agentAdminPath, agentOverviewSchema, agentSetupListSchema, agentSetupSchema, branchVersionSchema, grantSchema, newGrantSchema, proposalListSchema, proposalPageSchema, proposalSchema,
 } from "@systemarch/local-http/agent";
-import type { CreateGrant, ProposalState } from "@systemarch/local-http/agent";
+import type { CreateGrant, ProposalState, SetupAgent } from "@systemarch/local-http/agent";
 import { branchPath, projectPath, request } from "../projects/api.js";
 
 const post = (body?: object) => ({ method: "POST" as const, ...(body && { body }) });
@@ -12,6 +12,9 @@ const search = (values: Record<string, string | number | undefined>) =>
 export type Decision = "approve" | "deny" | "approve-and-apply";
 export const readAgents = (signal?: AbortSignal) => request(agentAdminPath, agentOverviewSchema, signal);
 export const setAgentsEnabled = (enabled: boolean) => request(agentAdminPath, agentOverviewSchema, undefined, { method: "PATCH", body: { enabled } });
+export const readAgentSetups = (signal?: AbortSignal) => request(`${agentAdminPath}/setup`, agentSetupListSchema, signal);
+export const connectAgent = (agent: SetupAgent, projects: boolean) => request(`${agentAdminPath}/setup/${agent}`, agentSetupSchema, undefined, post({ projects }));
+export const disconnectAgent = (agent: SetupAgent) => request(`${agentAdminPath}/setup/${agent}/remove`, agentSetupSchema, undefined, post());
 export const createGrant = (grant: CreateGrant) => request(`${agentAdminPath}/grants`, newGrantSchema, undefined, post(grant));
 export const rotateGrant = (id: string) => request(`${agentAdminPath}/grants/${id}/rotate`, newGrantSchema, undefined, post());
 export const revokeGrant = (id: string) => request(`${agentAdminPath}/grants/${id}/revoke`, grantSchema, undefined, post());

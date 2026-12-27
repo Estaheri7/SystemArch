@@ -61,6 +61,9 @@ export function agentRepository(db: Database.Database) {
       const add = db.prepare("INSERT INTO agent_grant_contexts (grant_id, project_id, branch_id) VALUES (?, ?, ?)");
       for (const { projectId, branchId } of items) add.run(row.id, projectId, branchId);
     },
+    /** Access to one branch, given and taken back by an import. */
+    addContext: (grantId: string, projectId: string, branchId: string) => { db.prepare("INSERT OR IGNORE INTO agent_grant_contexts (grant_id, project_id, branch_id) VALUES (?, ?, ?)").run(grantId, projectId, branchId); },
+    removeContext: (grantId: string, branchId: string) => { db.prepare("DELETE FROM agent_grant_contexts WHERE grant_id = ? AND branch_id = ?").run(grantId, branchId); },
     rotate: (id: string, hash: string) => { db.prepare("UPDATE agent_grants SET token_hash = ?, generation = generation + 1, last_used_at = NULL WHERE id = ?").run(hash, id); },
     revoke: (id: string, now: number) => { db.prepare("UPDATE agent_grants SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").run(now, id); },
     used: (id: string, now: number) => { db.prepare("UPDATE agent_grants SET last_used_at = ? WHERE id = ?").run(now, id); },
@@ -79,6 +82,9 @@ export function agentRepository(db: Database.Database) {
     /** Open proposals lose their approval when the token or access of their connection changes, or for all of them (null) when the feature is turned off. */
     denyOpen: (grantId: string | null, note: string, now: number) =>
       db.prepare(`UPDATE agent_proposals SET state = 'denied', decision_note = @note, decided_at = @now WHERE (@grant IS NULL OR grant_id = @grant) AND ${open}`).run({ note, now, grant: grantId }).changes,
+    /** Open proposals of one branch lose their approval when the access to it ends. */
+    denyBranch: (grantId: string, branchId: string, note: string, now: number) =>
+      db.prepare(`UPDATE agent_proposals SET state = 'denied', decision_note = @note, decided_at = @now WHERE grant_id = @grant AND branch_id = @branch AND ${open}`).run({ note, now, grant: grantId, branch: branchId }).changes,
     /** One page for the reviewer. The state is worked out as in `effectiveState`. */
     proposals(filter: ProposalFilter, policy: string, now: number, offset: number, limit: number): { items: ProposalHead[]; total: number } {
       const source = `FROM agent_proposals JOIN branches ON branches.id = branch_id

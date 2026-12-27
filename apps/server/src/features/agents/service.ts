@@ -1,11 +1,14 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { canonicalJson } from "@systemarch/domain";
-import { agentPath, agentTools } from "@systemarch/local-http/agent";
-import type { AgentActivity, AgentKind, AgentOverview, AgentRef, AgentToolPath, createGrantSchema } from "@systemarch/local-http/agent";
+import { agentLimits, agentPath, agentTools, setupAgents } from "@systemarch/local-http/agent";
+import type { AgentActivity, AgentKind, AgentOverview, AgentRef, AgentSetup, AgentToolPath, createGrantSchema, SetupAgent } from "@systemarch/local-http/agent";
 import type { z } from "zod";
 import { ProjectProblem } from "../../infra/db/project-problem.js";
 import type { Storage } from "../exchange/exchange.js";
+import { importService } from "../imports/service.js";
+import type { Fetcher } from "../imports/github.js";
+import { agentConfigs } from "./agent-config.js";
 import { agentMetrics } from "./metrics.js";
 import { cursorSigner } from "./paging.js";
 import { agentPolicy } from "./policy.js";
@@ -26,17 +29,74 @@ function unversioned(input: { kinds?: AgentKind[]; refs?: AgentRef[]; parent?: A
 const idPattern = /^[0-9a-f-]{36}$/;
 const loggedDenials = new Set(["not_allowed", "context_not_found", "rate_limited"]);
 
-interface Options { host: string; workspaceRoot: string; clock?: () => number }
+interface Options { host: string; workspaceRoot: string; clock?: () => number; fetcher?: Fetcher | undefined; agentHome?: string | undefined }
+const agentNames: Record<SetupAgent, string> = { codex: "Codex", claude: "Claude Code" };
 
 /** Everything behind the agent routes. Both the gateway and the web app's administration go through this one object. */
-export function agentService(storage: Storage, { host, workspaceRoot, clock = Date.now }: Options) {
+export function agentService(storage: Storage, { host, workspaceRoot, clock = Date.now, fetcher, agentHome }: Options) {
   const { agents, repository } = storage;
   const policy = agentPolicy(agents, clock), snapshots = snapshotReader(repository, clock), cursors = cursorSigner(clock), metrics = agentMetrics(clock);
-  const reads = agentReads(storage, agents, snapshots, cursors), proposals = agentProposals(storage, agents, policy, snapshots, cursors, clock);
+  const imports = importService(storage, policy, { clock, fetcher });
+  const reads = agentReads(storage, agents, snapshots, cursors), proposals = agentProposals(storage, agents, policy, snapshots, cursors, clock, imports.unattended);
   const answers = new BoundedCache<string>({ entries: 200, size: 4 * 1024 * 1024, age: 5 * 60_000 }, clock);
   const forget = () => { answers.clear(); snapshots.clear(); };
   const adapterPath = join(workspaceRoot, "packages", "mcp", "dist", "main.js");
   const loopbackOnly = /^127\.0\.0\.1(:\d+)?$/.test(host);
+  const configs = agentConfigs(agentHome);
+
+  function setEnabled(enabled: boolean) {
+    if (enabled && !loopbackOnly) throw new ProjectProblem(409, "not_local", "External agents need SystemArch to listen on 127.0.0.1 only.");
+    if (enabled !== agents.enabled()) {
+      agents.transact(() => {
+        agents.setEnabled(enabled);
+        // Turning it on again must not bring an old approval back.
+        const denied = enabled ? 0 : agents.denyOpen(null, "External agents were turned off.", clock());
+        agents.audit({ event: enabled ? "integration.enable" : "integration.disable", outcome: "ok", ...(!enabled && { detail: `${denied} open proposal(s) denied` }) }, clock());
+      });
+    }
+    forget();
+  }
+
+  const connectionOf = async (agent: SetupAgent) => policy.find(await configs.token(agent) ?? "");
+  async function setup(agent: SetupAgent): Promise<AgentSetup> {
+    const grant = await connectionOf(agent);
+    return {
+      agent, found: await configs.found(agent), file: configs.file(agent),
+      connection: grant ? { grantId: grant.id, label: grant.label, lastUsedAt: grant.lastUsedAt, expiresAt: grant.expiresAt } : null,
+    };
+  }
+
+  /** Makes a connection, saves its token and adds SystemArch to the agent's settings, all from one request of the person. */
+  async function connect(agent: SetupAgent, projects: boolean) {
+    if (!loopbackOnly) throw new ProjectProblem(409, "not_local", "External agents need SystemArch to listen on 127.0.0.1 only.");
+    if (!existsSync(adapterPath)) throw new ProjectProblem(409, "adapter_missing", "The connector is not built yet. Run npm run build, then start SystemArch again.");
+    const save = await configs.prepare(agent, adapterPath), current = await connectionOf(agent);
+    const contexts = !projects ? [] : repository.list().filter((project) => !project.archived).slice(0, agentLimits.grantContexts)
+      .map((project) => ({ projectId: project.id, branchId: repository.branches(project.id)[0]!.id }));
+    setEnabled(true);
+    // Connecting again keeps the connection, with what it may read and what it is working on, under a new token.
+    const { grant, token } = current ? policy.rotate(current.id) : policy.create({ label: agentNames[agent], mode: "review", contexts, expiresInDays: 90 });
+    if (current) for (const { projectId, branchId } of contexts) {
+      if (agents.contexts(grant.id).length < agentLimits.grantContexts) agents.addContext(grant.id, projectId, branchId);
+    }
+    try {
+      await save(`http://${host}`, token);
+    } catch (error) {
+      policy.revoke(grant.id);
+      if (error instanceof ProjectProblem) throw error;
+      throw new ProjectProblem(500, "config_not_saved", "The settings file could not be written. Nothing is connected.");
+    }
+    forget();
+    return setup(agent);
+  }
+
+  async function disconnect(agent: SetupAgent) {
+    const current = await connectionOf(agent);
+    if (current) policy.revoke(current.id);
+    await configs.remove(agent);
+    forget();
+    return setup(agent);
+  }
 
   function answer(caller: Caller, path: AgentToolPath, input: unknown, deadline: Deadline): { body: string; cached: boolean } {
     // Counted first, so that invalid requests are limited too.
@@ -47,6 +107,11 @@ export function agentService(storage: Storage, { host, workspaceRoot, clock = Da
     if (path === "context" || path === "schema") {
       if (context.projectId && context.branchId) policy.authorize(caller, context as Context); else policy.requireCurrent(caller);
       return { body: JSON.stringify(path === "context" ? reads.context(caller, data) : readSchemas(data)), cached: false };
+    }
+    // An import names no branch: the connection has at most one, and the job checks the access itself.
+    if (path === "import" || path === "source") {
+      policy.requireCurrent(caller);
+      return { body: JSON.stringify(path === "import" ? imports.job(caller, data) : imports.read(caller, data, deadline)), cached: false };
     }
     const place = { projectId: context.projectId!, branchId: context.branchId! };
     // Permission comes before every cached answer, stored proposal and receipt.
@@ -98,18 +163,10 @@ export function agentService(storage: Storage, { host, workspaceRoot, clock = Da
   }
 
   return {
-    authenticate: policy.authenticate, enter: policy.enter, call, overview, proposals,
+    authenticate: policy.authenticate, enter: policy.enter, call, overview, proposals, imports, connect, disconnect,
+    setups: () => Promise.all(setupAgents.map(setup)),
     setEnabled(enabled: boolean) {
-      if (enabled && !loopbackOnly) throw new ProjectProblem(409, "not_local", "External agents need SystemArch to listen on 127.0.0.1 only.");
-      if (enabled !== agents.enabled()) {
-        agents.transact(() => {
-          agents.setEnabled(enabled);
-          // Turning it on again must not bring an old approval back.
-          const denied = enabled ? 0 : agents.denyOpen(null, "External agents were turned off.", clock());
-          agents.audit({ event: enabled ? "integration.enable" : "integration.disable", outcome: "ok", ...(!enabled && { detail: `${denied} open proposal(s) denied` }) }, clock());
-        });
-      }
-      forget();
+      setEnabled(enabled);
       return overview();
     },
     createGrant(input: z.output<typeof createGrantSchema>) {

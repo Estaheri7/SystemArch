@@ -39,7 +39,7 @@ The web app uses `@systemarch/interchange/zip`, `/render` and `/pdf`. The main e
 - Equal input gives equal output for exports, reviews and simulations. Do not use the clock, random values or insertion order in them.
 - Never drop unknown data silently. Refuse the file or list the loss.
 - Files that people open are untrusted. Check sizes, paths and references before you use them. Do not run scripts, expressions or SQL from them.
-- Do not add network requests, telemetry or accounts.
+- Do not add telemetry, accounts or network requests. The one exception is the GitHub import that a person starts, in `apps/server/src/features/imports/github.ts`.
 - External agents use the same commands and checks as the web app. After you add a command, add it to `apps/server/src/features/agents/registry.ts` or list the reason to leave it out. A test checks this.
 - Tests use their own temporary data folder, never `.systemarch`.
 

@@ -22,8 +22,18 @@ export function checkPath(path: string) {
   return path;
 }
 
+/**
+ * For archives that SystemArch did not write, such as a source download. With this, an entry that cannot be kept
+ * is left out instead of refusing the whole archive. Damage to the archive itself is still refused.
+ */
+export interface ZipSelect {
+  /** Says whether an entry is wanted, before it is decompressed. */
+  keep(path: string, size: number): boolean;
+  skipped?(path: string, reason: string): void;
+}
+
 /** Read into memory only. Entries never touch the filesystem. */
-export function readZip(input: Uint8Array, limits: ArchiveLimits = archiveLimits): Map<string, Uint8Array> {
+export function readZip(input: Uint8Array, limits: ArchiveLimits = archiveLimits, select?: ZipSelect): Map<string, Uint8Array> {
   if (input.length > limits.compressedBytes) fail("The archive is larger than the supported size.");
   const bytes = Buffer.from(input.buffer, input.byteOffset, input.byteLength);
   let end = -1;
@@ -40,6 +50,12 @@ export function readZip(input: Uint8Array, limits: ArchiveLimits = archiveLimits
   const files = new Map<string, Uint8Array>(), folded = new Set<string>();
   const ranges: [number, number][] = [];
   const decoder = new TextDecoder("utf-8", { fatal: true });
+  /** A problem with one entry: fatal for our own files, otherwise the entry is left out. */
+  const leaveOut = (path: string, reason: string, message: string) => {
+    if (!select) fail(message);
+    select?.skipped?.(path, reason);
+  };
+  const safe = (path: string) => { try { checkPath(path); return true; } catch { return false; } };
   let position = start, total = 0;
   for (let index = 0; index < count; index += 1) {
     if (position + 46 > start + size || bytes.readUInt32LE(position) !== 0x02014b50) fail("The archive directory is damaged.");
@@ -54,20 +70,23 @@ export function readZip(input: Uint8Array, limits: ArchiveLimits = archiveLimits
     try { path = decoder.decode(nameBytes); } catch { fail("An archive path is not valid UTF-8."); }
     if (flags & 0x2041) fail("Encrypted archives are not supported.");
     const fileType = madeBy === 3 ? (attributes >>> 16) & 0xf000 : 0;
-    if (fileType !== 0 && fileType !== 0x8000 && fileType !== 0x4000) fail("The archive contains a link or special file.");
+    if (fileType !== 0 && fileType !== 0x8000 && fileType !== 0x4000) { leaveOut(path, "link", "The archive contains a link or special file."); continue; }
     if (path.endsWith("/")) {
-      checkPath(path.slice(0, -1));
+      if (!select) checkPath(path.slice(0, -1));
       if (expanded !== 0) fail("An archive folder entry contains data.");
       continue;
     }
+    if (select && !safe(path)) { select.skipped?.(path, "unsafe path"); continue; }
     checkPath(path);
+    if (select && !select.keep(path, expanded)) continue;
     const key = path.normalize("NFC").toLowerCase();
-    if (folded.has(key)) fail(`The archive repeats the path ${JSON.stringify(path)}.`);
+    if (folded.has(key)) { leaveOut(path, "repeated path", `The archive repeats the path ${JSON.stringify(path)}.`); continue; }
     folded.add(key);
+    if (expanded > limits.entryBytes) { leaveOut(path, "too large", "The archive expands beyond the supported size."); continue; }
     total += expanded;
-    if (expanded > limits.entryBytes || total > limits.totalBytes) fail("The archive expands beyond the supported size.");
-    if (expanded > 1024 * 1024 && expanded > compressed * limits.ratio) fail("The archive has an unsafe compression ratio.");
-    if (method !== 0 && method !== 8) fail("The archive uses an unsupported compression method.");
+    if (total > limits.totalBytes) fail("The archive expands beyond the supported size.");
+    if (expanded > 1024 * 1024 && expanded > compressed * limits.ratio) { leaveOut(path, "compression ratio", "The archive has an unsafe compression ratio."); continue; }
+    if (method !== 0 && method !== 8) { leaveOut(path, "compression method", "The archive uses an unsupported compression method."); continue; }
     if (offset + 30 > start || bytes.readUInt32LE(offset) !== 0x04034b50) fail("An archive entry is damaged.");
     const localName = bytes.readUInt16LE(offset + 26);
     const dataStart = offset + 30 + localName + bytes.readUInt16LE(offset + 28), dataEnd = dataStart + compressed;

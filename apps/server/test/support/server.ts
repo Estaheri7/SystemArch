@@ -44,10 +44,10 @@ export const send = (port: number, path: string, headers: Record<string, string>
 });
 
 /** The real server on a real loopback socket, with an isolated database. */
-export async function startServer(options: { dataDirectory?: string; port?: number } = {}) {
+export async function startServer(options: { dataDirectory?: string; port?: number; fetcher?: typeof fetch } = {}) {
   const own = options.dataDirectory === undefined ? await temporaryDirectory() : undefined, dataDirectory = options.dataDirectory ?? own!.path;
   const port = options.port ?? await freePort(), host = `127.0.0.1:${port}`, url = `http://${host}`;
-  const app = await createServer({ host, origin: url, version: "0.1.0", workspaceRoot, dataDirectory });
+  const app = await createServer({ host, origin: url, version: "0.1.0", workspaceRoot, dataDirectory, fetcher: options.fetcher, agentHome: join(dataDirectory, "home") });
   await app.listen({ host: "127.0.0.1", port });
   const session = (await read(await fetch(url + sessionPath))).body.token as string;
 

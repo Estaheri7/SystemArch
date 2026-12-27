@@ -137,15 +137,15 @@ test("the migration from version 7 is backed up and keeps every row", async () =
   const [branch] = storage.repository.branches(project.id);
   storage.close();
   const file = (await readdir(own.path)).find((name) => name.endsWith(".sqlite"))!, path = join(own.path, file), old = new Database(path);
-  const added = ["agent_audit", "agent_proposals", "agent_grant_contexts", "agent_grants", "agent_settings", "branch_changes"];
+  const added = ["import_jobs", "agent_audit", "agent_proposals", "agent_grant_contexts", "agent_grants", "agent_settings", "branch_changes"];
   for (const table of added) old.exec(`DROP TABLE ${table}`);
-  old.exec("DELETE FROM schema_migrations WHERE version = 8");
+  old.exec("DELETE FROM schema_migrations WHERE version >= 8");
   old.pragma("user_version = 7");
   const tables = old.prepare<[], { name: string }>("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'schema_migrations'").all().map(({ name }) => name);
   const rows = () => tables.map((name) => [name, old.prepare(`SELECT * FROM "${name}"`).all()]);
   const before = rows();
   await migrateDatabase(old, path, own.path);
-  assert.equal(old.pragma("user_version", { simple: true }), 8);
+  assert.equal(old.pragma("user_version", { simple: true }), 9);
   assert.deepEqual(rows(), before);
   assert.equal(old.prepare<[], { enabled: number }>("SELECT enabled FROM agent_settings").get()?.enabled, 0);
   old.close();

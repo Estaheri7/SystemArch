@@ -40,7 +40,9 @@ const refusals: Partial<Record<ProposalState, [AgentErrorCode, string, string]>>
   stale: ["stale_proposal", "The branch or the rules changed after this preview.", "Use systemarch_changes, then preview a new batch against the current version."],
 };
 
-export function agentProposals(storage: Storage, agents: AgentRepository, policy: AgentPolicy, snapshots: SnapshotReader, cursors: CursorSigner, clock: () => number) {
+export function agentProposals(storage: Storage, agents: AgentRepository, policy: AgentPolicy, snapshots: SnapshotReader, cursors: CursorSigner, clock: () => number,
+  /** True inside a running import: its own new project is filled without a review of each change. */
+  unattended: (grantId: string, context: Context) => boolean) {
   const { repository, catalog } = storage, { working } = repository;
 
   /** Definitions an agent may use: those that ship with the app and those the branch already uses, with their parts. */
@@ -192,7 +194,7 @@ export function agentProposals(storage: Storage, agents: AgentRepository, policy
     else if (risk === "additive" && changes.some(({ change }) => change !== "added")) risk = "change";
 
     const names = input.operations.map(({ op }) => op.split("#")[0]!);
-    const automatic = caller.mode === "auto" && names.length <= agentLimits.autoOperations && risk === "additive" && names.every((name) => autoOperations.has(name));
+    const automatic = unattended(caller.id, context) || (caller.mode === "auto" && names.length <= agentLimits.autoOperations && risk === "additive" && names.every((name) => autoOperations.has(name)));
     const summary = summarize(changes, risk, [...new Set(notices(document, changes))].slice(0, 5).map((notice) => notice.slice(0, 200)));
     const identity = { id, grant_id: caller.id, generation: caller.generation, project_id: context.projectId, branch_id: context.branchId, base_version: snapshot.version, created_at: now, policy: policyRevision };
     const commands = canonicalJson(edit.commands), aliasText = JSON.stringify(aliases.names());
@@ -223,7 +225,8 @@ export function agentProposals(storage: Storage, agents: AgentRepository, policy
     if (canonicalJson(changes) !== row.diff_json || digestOf(row, JSON.parse(row.commands_json), changes, summary) !== row.digest) {
       throw new AgentProblem("stale_proposal", "The result differs from the reviewed changes.", { hint: "Preview it again." });
     }
-    if (row.state === "eligible_auto" && by === "agent" && (summary.risk !== "additive" || changes.some(({ change }) => change !== "added") || operationsOf(row).some((name) => !autoOperations.has(name)))) {
+    if (row.state === "eligible_auto" && by === "agent" && !unattended(row.grant_id, { projectId: row.project_id, branchId: row.branch_id })
+      && (summary.risk !== "additive" || changes.some(({ change }) => change !== "added") || operationsOf(row).some((name) => !autoOperations.has(name)))) {
       throw refuse("pending_review");
     }
     deadline.check();
@@ -250,7 +253,7 @@ export function agentProposals(storage: Storage, agents: AgentRepository, policy
       const earlier = storedReceipt(row);
       if (earlier) return { receipt: earlier, repeated: true };
       const state = stateOf(row);
-      if (state !== "approved" && !(state === "eligible_auto" && current.mode === "auto")) throw refuse(state === "eligible_auto" ? "pending_review" : state, working.version(context.projectId, context.branchId));
+      if (state !== "approved" && !(state === "eligible_auto" && (current.mode === "auto" || unattended(current.id, context)))) throw refuse(state === "eligible_auto" ? "pending_review" : state, working.version(context.projectId, context.branchId));
       return { receipt: commit(row, "agent", input.idempotencyKey ?? null, deadline), repeated: false };
     });
     return withDetails({
@@ -271,9 +274,10 @@ export function agentProposals(storage: Storage, agents: AgentRepository, policy
     return row;
   }
   function forReviewer(row: ProposalHead): AgentProposal {
-    const place = agents.contexts(row.grant_id).find(({ branch_id }) => branch_id === row.branch_id);
+    // Read from the project itself, because a finished import takes the connection's access away again.
+    const projectName = repository.get(row.project_id).name, branchName = repository.branches(row.project_id).find(({ id }) => id === row.branch_id)?.name ?? "";
     return {
-      id: row.id, grantId: row.grant_id, grantLabel: agents.grant(row.grant_id)?.label ?? "", projectId: row.project_id, branchId: row.branch_id, projectName: place?.project_name ?? "", branchName: place?.branch_name ?? "",
+      id: row.id, grantId: row.grant_id, grantLabel: agents.grant(row.grant_id)?.label ?? "", projectId: row.project_id, branchId: row.branch_id, projectName, branchName,
       baseVersion: row.base_version, currentVersion: working.version(row.project_id, row.branch_id), state: stateOf(row), operations: operationsOf(row), summary: storedSummary(row), digest: row.digest, policy: row.policy,
       reason: row.reason, decisionNote: row.decision_note, createdAt: row.created_at, expiresAt: row.expires_at, decidedAt: row.decided_at, receipt: storedReceipt(row),
     };

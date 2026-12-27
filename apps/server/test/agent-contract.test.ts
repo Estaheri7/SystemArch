@@ -7,8 +7,8 @@ import { commerceCommands, uuid } from "./support/commerce.js";
 
 const context = { projectId: uuid(1), branchId: uuid(2) };
 
-test("the public tool list has exactly eight names and stays small", () => {
-  assert.deepEqual(agentTools.map(({ name }) => name), ["systemarch_context", "systemarch_query", "systemarch_get", "systemarch_changes", "systemarch_schema", "systemarch_preview", "systemarch_proposal", "systemarch_apply"]);
+test("the public tool list has exactly ten names and stays small", () => {
+  assert.deepEqual(agentTools.map(({ name }) => name), ["systemarch_context", "systemarch_query", "systemarch_get", "systemarch_changes", "systemarch_schema", "systemarch_preview", "systemarch_proposal", "systemarch_apply", "systemarch_import", "systemarch_source"]);
   const list = agentTools.map(({ name, description, input }) => ({ name, description, inputSchema: z.toJSONSchema(input, { io: "input" }) }));
   assert.ok(Buffer.byteLength(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { tools: list } })) <= 16 * 1024);
   assert.ok(agentInstructions.length < 1_000);

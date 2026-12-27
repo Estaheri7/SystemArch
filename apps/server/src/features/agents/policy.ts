@@ -6,7 +6,7 @@ import { ProjectProblem } from "../../infra/db/project-problem.js";
 import { AgentProblem } from "./problem.js";
 
 /** Changes whenever the meaning of an approval changes, which makes earlier approvals stale. */
-export const agentPolicyVersion = 1;
+export const agentPolicyVersion = 2;
 
 export interface Caller { id: string; label: string; mode: GrantMode; generation: number }
 export interface Context { projectId: string; branchId: string }
@@ -109,6 +109,11 @@ export function agentPolicy(agents: AgentRepository, clock: () => number) {
     },
 
     list: () => agents.grants().map(describe),
+    /** The working connection of a token that a settings file on this computer names. It counts as no request. */
+    find(token: string): AgentGrant | undefined {
+      const row = agentTokenPattern.test(token) ? agents.grantByHash(hashToken(token)) : undefined;
+      return row && grantStatus(row, clock()) === "active" ? describe(row) : undefined;
+    },
     create(input: Required<Pick<CreateGrant, "label" | "contexts">> & { mode: GrantMode; expiresInDays: number }) {
       return agents.transact(() => {
         if (agents.grants().filter((row) => grantStatus(row, clock()) === "active").length >= agentLimits.grants) throw new ProjectProblem(409, "connection_limit", `SystemArch keeps up to ${agentLimits.grants} active connections. Revoke one first.`);

@@ -214,6 +214,23 @@ const migrations = [
       detail TEXT NOT NULL
     ) STRICT;
   `,
+  `
+    CREATE TABLE import_jobs (
+      id TEXT PRIMARY KEY NOT NULL,
+      grant_id TEXT NOT NULL REFERENCES agent_grants(id) ON DELETE CASCADE,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      branch_id TEXT NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+      state TEXT NOT NULL CHECK (state IN ('waiting', 'running', 'review', 'kept', 'discarded', 'failed')),
+      stage TEXT,
+      note TEXT NOT NULL,
+      source_json TEXT NOT NULL CHECK (json_valid(source_json)),
+      created_at INTEGER NOT NULL,
+      started_at INTEGER,
+      finished_at INTEGER
+    ) STRICT;
+    CREATE INDEX import_jobs_by_grant ON import_jobs(grant_id, state);
+    CREATE INDEX import_jobs_by_branch ON import_jobs(branch_id, state);
+  `,
 ];
 
 function checkDatabase(db: Database.Database) {
