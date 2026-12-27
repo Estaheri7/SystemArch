@@ -1,9 +1,11 @@
 import {
-  activityQuery, agentAdminPath, agentIdParams, agentPath, agentSettingsSchema, agentTools, createGrantSchema, decisionSchema, proposalListQuery, proposalPageQuery,
+  activityQuery, agentAdminPath, agentIdParams, agentPath, agentSettingsSchema, agentTools, connectAgentSchema, createGrantSchema, decisionSchema, proposalListQuery, proposalPageQuery, setupAgentParams,
 } from "@systemarch/local-http/agent";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { ProjectProblem } from "../../infra/db/project-problem.js";
 import type { openStorage } from "../../infra/db/storage.js";
+import type { Fetcher } from "../imports/github.js";
+import { registerImports } from "../imports/routes.js";
 import { sendError } from "../../infra/http/response.js";
 import { parse } from "../projects/routes.js";
 import type { Caller } from "./policy.js";
@@ -64,6 +66,9 @@ function registerAdministration(app: FastifyInstance, service: AgentService | un
     };
     routes.get(agentAdminPath, async () => use().overview());
     routes.patch(agentAdminPath, async (request) => use().setEnabled(parse(agentSettingsSchema, request.body).enabled));
+    routes.get(`${agentAdminPath}/setup`, async () => use().setups());
+    routes.post(`${agentAdminPath}/setup/:agent`, async (request) => use().connect(parse(setupAgentParams, request.params).agent, parse(connectAgentSchema, request.body).projects));
+    routes.post(`${agentAdminPath}/setup/:agent/remove`, async (request) => use().disconnect(parse(setupAgentParams, request.params).agent));
     routes.post(`${agentAdminPath}/grants`, async (request, reply) => reply.code(201).send(use().createGrant(parse(createGrantSchema, request.body))));
     routes.post(`${agentAdminPath}/grants/:id/rotate`, async (request) => use().rotate(parse(agentIdParams, request.params).id));
     routes.post(`${agentAdminPath}/grants/:id/revoke`, async (request) => use().revoke(parse(agentIdParams, request.params).id));
@@ -78,9 +83,10 @@ function registerAdministration(app: FastifyInstance, service: AgentService | un
   });
 }
 
-export function registerAgents(app: FastifyInstance, storage: Awaited<ReturnType<typeof openStorage>> | undefined, options: { host: string; workspaceRoot: string }) {
+export function registerAgents(app: FastifyInstance, storage: Awaited<ReturnType<typeof openStorage>> | undefined, options: { host: string; workspaceRoot: string; fetcher?: Fetcher | undefined; agentHome?: string | undefined }) {
   const service = storage && agentService(storage, options);
   registerGateway(app, service);
   registerAdministration(app, service);
+  registerImports(app, service?.imports);
   return service;
 }

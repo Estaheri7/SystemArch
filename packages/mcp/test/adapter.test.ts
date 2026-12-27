@@ -59,7 +59,7 @@ async function connect(more: Partial<CreateGrant> = {}, options: { url?: string;
   };
 }
 
-test("a client finds exactly the eight tools, with honest hints and short static text", async () => {
+test("a client finds exactly the ten tools, with honest hints and short static text", async () => {
   const { client, errors } = await connect(), { tools } = await client.listTools();
   assert.deepEqual(tools.map(({ name }) => name).sort(), agentTools.map(({ name }) => name).sort());
   assert.ok(Buffer.byteLength(JSON.stringify(tools)) <= 16 * 1024, String(Buffer.byteLength(JSON.stringify(tools))));

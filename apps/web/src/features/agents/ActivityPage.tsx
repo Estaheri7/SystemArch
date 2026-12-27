@@ -13,6 +13,8 @@ const events: Record<string, string> = {
   "connection.create": "Connection created", "connection.rotate": "New token", "connection.revoke": "Connection revoked",
   connect: "Refused an old token", preview: "Proposed changes", apply: "Applied changes", review: "Your decision",
   context: "Read", query: "Read", get: "Read", changes: "Read", schema: "Read", proposal: "Read a proposal",
+  "import.create": "Import started", "import.start": "Agent began an import", "import.finish": "Import ready for review", "import.fail": "Import stopped", "import.keep": "Import kept", "import.discard": "Import discarded",
+  import: "Import step", source: "Read repository files",
 };
 const outcome = (text: string) => text === "ok" ? "Done" : text.replaceAll("_", " ");
 

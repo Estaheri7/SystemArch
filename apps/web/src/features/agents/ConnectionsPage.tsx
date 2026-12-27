@@ -133,7 +133,7 @@ export function ConnectionsPage({ project, branch, overview, reload }: { project
       <h3><UiIcon name="plug" size={18} /> {grant.label} <span className={styles.countPill}>{grantStates[grant.status]}</span></h3>
       <dl className={styles.agentDetails}>
         <dt>Allowed</dt><dd>{modes[grant.mode].label}</dd>
-        <dt>Branches</dt><dd>{grant.contexts.map(({ branchId, projectName, branchName }) => <span key={branchId}>{projectName} / {branchName}</span>)}{!grant.contexts.length && "None left. The branch or project was deleted."}</dd>
+        <dt>Branches</dt><dd>{grant.contexts.map(({ branchId, projectName, branchName }) => <span key={branchId}>{projectName} / {branchName}</span>)}{!grant.contexts.length && "None yet. A GitHub import adds its own."}</dd>
         <dt>Last request</dt><dd>{grant.lastUsedAt === null ? "Not used yet" : when(grant.lastUsedAt)}</dd>
         <dt>{grant.status === "active" ? "Ends" : "Ended"}</dt><dd>{when(grant.revokedAt ?? grant.expiresAt)}</dd>
       </dl>

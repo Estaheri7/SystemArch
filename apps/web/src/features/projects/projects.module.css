@@ -1186,3 +1186,18 @@
 .diagramReplay { position:absolute; left:0; top:0; width:1px; height:1px; overflow:visible; pointer-events:none; z-index:5; }
 .themeSwitch { display:flex; gap:6px; }
 .workbenchPage .themeSwitch button { min-width:72px; justify-content:center; }
+.playPicker { width:min(440px,calc(100% - 32px)); margin-top:12vh; padding:16px; color:var(--sa-text); background:var(--sa-panel); border:1px solid var(--sa-line-strong); border-radius:var(--sa-radius-panel); box-shadow:0 20px 60px light-dark(#1a223366, #000a); }
+.playPicker::backdrop { background:light-dark(#1a22335c, #0009); }
+.playPicker h2 { margin:0 0 10px; font-size:1rem; }
+.playPicker p { margin:10px 0 0; color:var(--sa-muted); font-size:.8rem; }
+.playPicker p[role=alert] { color:var(--sa-danger); }
+.playPicker ul { display:grid; gap:4px; max-height:min(340px,48vh); margin:0; padding:2px; overflow:auto; list-style:none; }
+.playPicker li label { display:flex; align-items:center; gap:10px; margin:0; padding:8px 10px; border:1px solid var(--sa-line); border-radius:var(--sa-radius-item); cursor:pointer; }
+.playPicker li label:has(input:checked) { border-color:var(--sa-accent); background:var(--sa-active); }
+.workbenchPage .playPicker input[type=radio] { flex:none; width:16px; height:16px; min-height:0; margin:0; padding:0; }
+.playPicker li svg { flex:none; color:var(--sa-muted); }
+.playPicker li span { display:grid; flex:1; min-width:0; overflow-wrap:anywhere; }
+.playPicker li strong { color:var(--sa-text); }
+.playPicker li small { color:var(--sa-muted); }
+.playPicker form>div { justify-content:flex-end; margin:14px 0 0; }
+.playPicker button[type=submit] { display:inline-flex; align-items:center; gap:6px; }

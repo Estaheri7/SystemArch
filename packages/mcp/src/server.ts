@@ -4,7 +4,7 @@ import type { z } from "zod";
 import { callGateway } from "./gateway.js";
 import type { Grant } from "./grant-file.js";
 
-/** The eight tools. Every decision about access and content is made by the gateway; this process only forwards. */
+/** The ten tools. Every decision about access and content is made by the gateway; this process only forwards. */
 export function createMcpServer(grant: Grant, version: string): McpServer {
   const server = new McpServer({ name: "systemarch", version }, { capabilities: { tools: {} }, instructions: agentInstructions });
   for (const { name, path, input, readOnly, description } of agentTools) {

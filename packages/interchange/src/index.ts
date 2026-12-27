@@ -1,5 +1,6 @@
 export { InterchangeError } from "./errors.js";
 export { archiveLimits, readZip } from "./zip-read.js";
+export type { ArchiveLimits, ZipSelect } from "./zip-read.js";
 export { writeZip } from "./zip-write.js";
 export type { FileMap } from "./zip-write.js";
 export { sha256, sniffImage } from "./package-files.js";

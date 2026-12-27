@@ -22,6 +22,7 @@ import { ThemeSwitch } from "../../components/ThemeSwitch.js";
 import { currentTheme, setTheme } from "../../lib/theme.js";
 import { contentHash } from "@systemarch/domain";
 import { Playback } from "../simulation/playback/playback.js";
+import { PlayPicker } from "../simulation/playback/PlayPicker.js";
 import type { ReplaySpec } from "../simulation/playback/playback.js";
 import type { CanvasOverlay } from "./canvas-overlay.js";
 import { FilesPanel } from "../exchange/FilesPanel.js";
@@ -140,7 +141,7 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
   const [tool,setTool]=useState<WorkspaceTool>();
   const [overlay,setOverlay]=useState<CanvasOverlay>();
   const openTool=(next:WorkspaceTool|undefined)=>{if(next===tool&&!engineering||!mayDiscardDraft())return;setEngineering(undefined);setTool(next);};
-  const [replay,setReplay]=useState<Playback>(),[replayEnded,setReplayEnded]=useState(false);
+  const [replay,setReplay]=useState<Playback>(),[replayEnded,setReplayEnded]=useState(false),[picking,setPicking]=useState(false);
   const branchCommands = useBranchCommands(project.id, branch.id, opened.working);
   const commands = { ...branchCommands,
     dispatch: (intent:Parameters<typeof branchCommands.dispatch>[0]) => mode==="build"?branchCommands.dispatch(intent):undefined,
@@ -211,7 +212,8 @@ function ProjectDetails({ opened }: { opened: OpenProject }) {
         openTour={tour?()=>setTouring(true):undefined}/>}
       {touring&&tour?.kind==="documentation"&&<SampleTour title={tour.title} text={tour.body.markdown} close={()=>setTouring(false)}/>}
       {replayEnded&&<div className={styles.externalNotice} role="status"><span>The replay ended because the design changed.</span><button type="button" onClick={()=>setReplayEnded(false)}>Dismiss</button></div>}
-      <StructuralEditor replay={replay} stopReplay={()=>setReplay(undefined)} jump={jump} commands={commands} mode={mode} setMode={setMode} engineering={engineering} setEngineering={(focus)=>{setTool(undefined);setEngineering(focus);}}
+      {picking&&<PlayPicker projectId={project.id} branchId={branch.id} working={working} showReplay={showReplay} openScenarios={()=>openTool("simulation")} close={()=>setPicking(false)}/>}
+      <StructuralEditor replay={replay} stopReplay={()=>setReplay(undefined)} playSimulation={revision?undefined:()=>setPicking(true)} jump={jump} commands={commands} mode={mode} setMode={setMode} engineering={engineering} setEngineering={(focus)=>{setTool(undefined);setEngineering(focus);}}
         overlay={overlay} clearOverlay={()=>setOverlay(undefined)}
         tool={ToolPanel&&((navigate)=><ToolPanel project={project} branch={branch} commands={branchCommands} agents={agents} close={()=>openTool(undefined)} navigate={navigate}
           createFlow={()=>{setTool(undefined);setEngineering({page:"flow"});}}

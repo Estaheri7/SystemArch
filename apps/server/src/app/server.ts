@@ -11,6 +11,7 @@ import {
 import type { HealthResponse, SessionResponse } from "@systemarch/local-http";
 import Fastify from "fastify";
 import { registerAgents } from "../features/agents/routes.js";
+import type { Fetcher } from "../features/imports/github.js";
 import { registerProjects } from "../features/projects/routes.js";
 import { LimitsProblem } from "../infra/db/limits.js";
 import { openStorage } from "../infra/db/storage.js";
@@ -25,9 +26,13 @@ interface ServerOptions {
   webDist?: string;
   workspaceRoot: string;
   dataDirectory?: string;
+  /** Replaces the network for the GitHub import. Tests use it, so that they never leave the computer. */
+  fetcher?: Fetcher | undefined;
+  /** Replaces the user's home folder, where the agents keep their settings. Tests use it, so that they never touch the real ones. */
+  agentHome?: string | undefined;
 }
 
-export async function createServer({ host, origin, version, webDist, workspaceRoot, dataDirectory }: ServerOptions) {
+export async function createServer({ host, origin, version, webDist, workspaceRoot, dataDirectory, fetcher, agentHome }: ServerOptions) {
   // Avoid logging request headers or session responses.
   const app = Fastify({ logger: false, trustProxy: false, bodyLimit: 1024 * 1024 });
   const token = registerLocalBoundary(app, host, origin);
@@ -85,7 +90,7 @@ export async function createServer({ host, origin, version, webDist, workspaceRo
   });
   if (storage) app.addHook("onClose", async () => { storage.close(); });
   registerProjects(app, storage);
-  registerAgents(app, storage, { host, workspaceRoot });
+  registerAgents(app, storage, { host, workspaceRoot, fetcher, agentHome });
   app.get(catalogPath, (_request, reply) => {
     if (!storage) return sendError(reply, 503, "storage_unavailable", "Local catalog storage is unavailable.");
     return storage.catalog.list();

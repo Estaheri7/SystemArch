@@ -64,6 +64,8 @@ async function main(): Promise<void> {
   process.once("SIGINT", leave).once("SIGTERM", leave);
   process.stdout.on("error", leave);
   serveStdio(() => createMcpServer(grant, version), { onerror: (error) => say(`SystemArch MCP: ${error.name}`) });
+  // One small request, so that SystemArch can show the person that the agent has arrived. A failure shows up with the first real call.
+  void callGateway(grant, "context", {}, new AbortController().signal, 5_000);
 }
 
 main().catch((error: unknown) => {

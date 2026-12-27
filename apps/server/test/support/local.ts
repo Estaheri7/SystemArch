@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { branchCommandSchema } from "@systemarch/domain";
 import type { BranchCommand } from "@systemarch/domain";
 import type { AgentToolPath, CreateGrant } from "@systemarch/local-http/agent";
@@ -11,11 +12,11 @@ import { temporaryDirectory, workspaceRoot } from "./server.js";
 import type { Json } from "./server.js";
 
 /** The service without HTTP and with a clock that a test can move. */
-export async function openLocal(directory?: string) {
+export async function openLocal(directory?: string, fetcher?: typeof fetch) {
   const own = directory === undefined ? await temporaryDirectory() : undefined, path = directory ?? own!.path;
   const storage = await openStorage(workspaceRoot, path, "0.1.0");
   const time = { now: Date.now() };
-  const service: AgentService = agentService(storage, { host: "127.0.0.1:4174", workspaceRoot, clock: () => time.now });
+  const service: AgentService = agentService(storage, { host: "127.0.0.1:4174", workspaceRoot, clock: () => time.now, fetcher, agentHome: join(path, "home") });
   const { repository } = storage;
   const project = (name = "Shop") => {
     const created = repository.create(name, ""), [branch] = repository.branches(created.id);

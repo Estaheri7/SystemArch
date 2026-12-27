@@ -46,7 +46,7 @@ import type { WorldLink } from "./world/routes.js";
 import type { DefinitionRef, WorldPosition } from "@systemarch/domain";
 import { CanvasHelp, WorldCanvas } from "./world/WorldCanvas.js";
 
-export function StructuralEditor({ commands, mode, setMode, engineering, setEngineering, tool, overlay, clearOverlay, jump, replay, stopReplay }: { replay?:Playback|undefined; stopReplay:()=>void; jump?:{ref:TraceRef;request:number}; tool?:(navigate:(ref:TraceRef)=>void)=>ReactNode; overlay?:CanvasOverlay; clearOverlay:()=>void; commands: Commands; mode:"build"|"explore"; setMode:(mode:"build"|"explore")=>void; engineering?:EngineeringFocus; setEngineering:(focus:EngineeringFocus|undefined)=>void }) {
+export function StructuralEditor({ commands, mode, setMode, engineering, setEngineering, tool, overlay, clearOverlay, jump, replay, stopReplay, playSimulation }: { replay?:Playback|undefined; stopReplay:()=>void; playSimulation?:(()=>void)|undefined; jump?:{ref:TraceRef;request:number}; tool?:(navigate:(ref:TraceRef)=>void)=>ReactNode; overlay?:CanvasOverlay; clearOverlay:()=>void; commands: Commands; mode:"build"|"explore"; setMode:(mode:"build"|"explore")=>void; engineering?:EngineeringFocus; setEngineering:(focus:EngineeringFocus|undefined)=>void }) {
   const { working, status, dispatch } = commands;
   const document = working.state;
   const { scopes, rootScopeId } = document.semantic;
@@ -272,6 +272,10 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     <button type="button" title="Go back up one level" aria-label="Up one level" disabled={!parentScope} onClick={()=>parentScope&&enter(parentScope)}><UiIcon name="arrowUp" size={16}/></button>
     <button type="button" title={`Undo (${historyKeys.undo.label})`} aria-label="Undo" aria-keyshortcuts={historyKeys.undo.aria} disabled={blocked||!working.history.canUndo} onClick={()=>void dispatch({kind:"undo",payload:{}})}><UiIcon name="undo" size={16}/></button>
     <button type="button" title={`Redo (${historyKeys.redo.label})`} aria-label="Redo" aria-keyshortcuts={historyKeys.redo.aria} disabled={blocked||!working.history.canRedo} onClick={()=>void dispatch({kind:"redo",payload:{}})}><UiIcon name="redo" size={16}/></button>
+    {playSimulation&&<>
+      <span className={styles.toolDivider} aria-hidden="true"/>
+      <button type="button" title="Play a simulation" aria-label="Play a simulation" aria-haspopup="dialog" onClick={playSimulation}><UiIcon name="play" size={16}/></button>
+    </>}
   </>;
   return (
     <div className={styles.workbenchGrid} style={{"--left-rail":leftWidth+"px","--right-rail":rightWidth+"px"} as CSSProperties} data-left-collapsed={leftCollapsed} data-right-collapsed={rightCollapsed} aria-label="Architecture workbench">

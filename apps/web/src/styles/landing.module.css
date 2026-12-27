@@ -40,6 +40,24 @@ form.card { grid-template-columns: 1fr 1.4fr auto; align-items: end; }
 .card label { display: grid; gap: 6px; font-size: .85rem; }
 .card input:not([type="checkbox"]) { width: 100%; min-width: 0; min-height: 42px; padding: 9px 12px; border: 1px solid var(--sa-line-strong); border-radius: var(--sa-radius-item); background: var(--sa-canvas); color: var(--ink); font: inherit; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+form.card.stack { grid-template-columns: minmax(0, 1fr); align-items: start; }
+.card select { width: 100%; min-width: 0; min-height: 42px; padding: 9px 12px; border: 1px solid var(--sa-line-strong); border-radius: var(--sa-radius-item); background: var(--sa-canvas); color: var(--ink); font: inherit; }
+.card h2 { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.card .warning { color: var(--sa-danger); }
+.prompt { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.prompt code { padding: 9px 14px; border: 1px dashed var(--sa-line-strong); border-radius: var(--sa-radius-item); background: var(--sa-canvas); user-select: all; }
+.connect { display: grid; gap: 12px; margin-bottom: 24px; padding: 18px 20px; border: 1px solid var(--sa-line-strong); border-radius: var(--sa-radius-item); }
+.connect h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 1rem; }
+.connect p { margin: 4px 0 0; font-size: .9rem; }
+.connect ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.connect li { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 14px; border: 1px solid var(--sa-line-strong); border-radius: var(--sa-radius-item); background: var(--sa-canvas); }
+.connect li div { display: grid; gap: 2px; min-width: 0; }
+.connect li strong::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--sa-line-strong); }
+.connect li[data-state="waiting"] strong::before { background: #e0a83a; }
+.connect li[data-state="on"] strong::before { background: var(--accent); }
+.connect li button { flex: none; }
+.connect label { display: flex; align-items: flex-start; gap: 8px; font-size: .85rem; }
+.open { display: inline-flex; align-items: center; min-height: 42px; padding: 0 16px; color: var(--accent); font-size: .9rem; font-weight: 600; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
 .project { position: relative; display: flex; flex-direction: column; height: 100%; overflow: hidden; border: 1px solid var(--line); border-radius: var(--sa-radius-panel); background: var(--panel); color: var(--ink); text-decoration: none; transition: border-color .15s, transform .15s; }
