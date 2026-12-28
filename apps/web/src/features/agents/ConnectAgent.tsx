@@ -56,7 +56,7 @@ export function ConnectAgent({ changed }: { changed: () => void }) {
     <section className={styles.connect} aria-labelledby="connect-heading">
       <div>
         <h2 id="connect-heading"><UiIcon name="plug" size={17} /> Your coding agent</h2>
-        <p>Connect one, and ask it about your designs or let it build one from GitHub.</p>
+        <p>Connect one, and ask it about your designs or let it build one from your code.</p>
       </div>
       <ul>
         {setups.map(({ agent, found, file, connection }) => (
