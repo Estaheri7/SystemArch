@@ -45,6 +45,7 @@ import { WorldPositionEditor, RouteEditor } from "./world/WorldTools.js";
 import type { WorldLink } from "./world/routes.js";
 import type { DefinitionRef, WorldPosition } from "@systemarch/domain";
 import { CanvasHelp, WorldCanvas } from "./world/WorldCanvas.js";
+import { levelView } from "./level-view.js";
 
 export function StructuralEditor({ commands, mode, setMode, engineering, setEngineering, tool, overlay, clearOverlay, jump, replay, stopReplay, playSimulation }: { replay?:Playback|undefined; stopReplay:()=>void; playSimulation?:(()=>void)|undefined; jump?:{ref:TraceRef;request:number}; tool?:(navigate:(ref:TraceRef)=>void)=>ReactNode; overlay?:CanvasOverlay; clearOverlay:()=>void; commands: Commands; mode:"build"|"explore"; setMode:(mode:"build"|"explore")=>void; engineering?:EngineeringFocus; setEngineering:(focus:EngineeringFocus|undefined)=>void }) {
   const { working, status, dispatch } = commands;
@@ -80,13 +81,21 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
   const scopedViews = Object.values(document.presentation.views ?? {})
     .filter((view) => view.scopeId === scopeId).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   const preferred = viewChoices[scopeId];
-  const savedView = preferred === null ? undefined : scopedViews.find(({ id }) => id === preferred) ?? scopedViews.find(v=>v.kind==="world") ?? scopedViews[0];
-  const view = useMemo(()=>savedView?completeViewLayout(document,savedView):undefined,[document,savedView]);
+  // A level without the kind of view in use shows one before, or without, it being saved.
+  const [draft,setDraft]=useState<View>();
+  const unsaved = draft && draft.id===preferred && draft.scopeId===scopeId && !scopedViews.some(({ id }) => id === draft.id) ? draft : undefined;
+  const savedView = unsaved || preferred === null ? undefined : scopedViews.find(({ id }) => id === preferred) ?? scopedViews.find(v=>v.kind==="world") ?? scopedViews[0];
+  const shownView = unsaved ?? savedView;
+  const view = useMemo(()=>shownView?completeViewLayout(document,shownView):undefined,[document,shownView]);
+  /** What commands about a view may name. */
+  const storedView = unsaved ? undefined : view;
   const selectedId = selection[scopeId] ?? "";
   const openedEdge = edgeSelection[scopeId] ?? "";
   const build=mode==="build";
   const blocked = !build || status.kind === "saving" || status.kind === "loading" || status.kind === "conflict" ||
     (status.kind === "error" && status.retryable);
+  // Nothing can be placed or moved in a view that is not stored.
+  const layoutBlocked = blocked || !!unsaved;
   const components = useMemo(()=>Object.values(document.semantic.components).filter(entry=>entry.scopeId===scopeId),[document.semantic.components,scopeId]);
   const selected = components.find(({ id }) => id === selectedId);
   const deleteTarget = deleteChoice && resolveTraceRef(document, deleteChoice) ? deleteChoice : undefined;
@@ -166,8 +175,8 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
   const changeFilters=(f:Filters)=>{setRevealed(undefined);setFilterChoices(prev=>({...prev,[filterKey]:f}));localSet("systemarch.filters."+filterKey,f);};
   const revealSearch=(c:Component)=>{
     const candidates=Object.values(document.presentation.views??{}).filter(v=>v.scopeId===c.scopeId);
-    const target=candidates.find(v=>v.id===view?.id)??candidates.find(v=>v.kind===view?.kind)??candidates[0];
-    const key=target?.id??c.scopeId;enter(c.scopeId);setRightCollapsed(false);setRightPanel("component");setSelection(prev=>({...prev,[c.scopeId]:c.id}));
+    const target=candidates.find(v=>v.id===view?.id)??candidates.find(v=>v.kind===view?.kind)??(view?undefined:candidates[0]);
+    const opened=enter(c.scopeId),key=target?.id??opened??c.scopeId;setRightCollapsed(false);setRightPanel("component");setSelection(prev=>({...prev,[c.scopeId]:c.id}));
     if(target)setViewChoices(prev=>({...prev,[c.scopeId]:target.id}));
     setFilterChoices(prev=>({...prev,[key]:emptyFilters}));localSet("systemarch.filters."+key,emptyFilters);
     setRevealed({viewId:key,id:c.id});setFocusRequest(n=>n+1);
@@ -184,24 +193,32 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     .map(edge=>({id:edge.id,label:edge.label||relationshipName(document,edge)}));
   const activePlacement=placement?.viewId===view?.id?placement:undefined;
   const placeWorld=async(position:{x:number;y:number})=>{
-    if(blocked||view?.kind!=="world"||!activePlacement)return;
+    if(layoutBlocked||view?.kind!=="world"||!activePlacement)return;
     const id=crypto.randomUUID();
     const result=await dispatch({kind:"component.create",payload:{id,scopeId,viewId:view.id,definitionRef:activePlacement.definitionRef,position,values:activePlacement.values}});
     if(result?.state.semantic.components[id]){select(id);setPlacement(undefined);}
   };
   /** One command for the whole selection, so that one undo restores it. */
   const moveWorld=async(positions:ReadonlyMap<string,WorldPosition>)=>{
-    if(blocked||view?.kind!=="world"||!positions.size)return false;
+    if(layoutBlocked||view?.kind!=="world"||!positions.size)return false;
     return !!(await dispatch({kind:"view.layout",payload:{id:view.id,placements:[...positions].map(([componentId,position])=>({componentId,position}))}}));
   };
-  function enter(id: string) {
+  const saveView=({id,scopeId,kind,name}:View)=>dispatch({kind:"view.create",payload:{id,scopeId,kind,name}});
+  /** Chooses the view of another level. `save` is false when the app opens a level by itself: that changes nothing. */
+  function keepKind(target: string, save: boolean) {
+    if(!view||target===scopeId)return view?.id;
+    const next=levelView(document.presentation.views,target,view.kind,viewChoices[target]);
+    setViewChoices(previous=>({...previous,[target]:next.view.id}));
+    if(!next.saved){setDraft(next.view);if(save&&!blocked)void saveView(next.view);}
+    return next.view.id;
+  }
+  function enter(id: string, save = true) {
     setPlacement(undefined);setConnection(undefined);setViewMenu(false);
+    const opened=keepKind(id,save);
     // Entering a just-created scope may precede the next render with its saved state.
-    if (!scopes[id]) {
-      setTrail([...scopePath(document, scopeId).map((entry) => entry.id), id]);
-      return;
-    }
-    setTrail(scopePath(document, id).map((entry) => entry.id));
+    if (!scopes[id]) setTrail([...scopePath(document, scopeId).map((entry) => entry.id), id]);
+    else setTrail(scopePath(document, id).map((entry) => entry.id));
+    return opened;
   }
 
   function enterComponent(id:string){ const child=Object.values(scopes).find(s=>s.ownerComponentId===id);if(child)enter(child.id); }
@@ -241,7 +258,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
     const drawn=new Set(Object.values(document.presentation.views??{}).map(entry=>entry.scopeId));
     const best=bestScope(document,moves,Object.keys(scopes).filter(id=>drawn.has(id)));
     setConnection(undefined);setPlacement(undefined);setViewMenu(false);
-    if(best&&best!==scopeId)enter(best);
+    if(best&&best!==scopeId)enter(best,false);
   },[replay]);
   // Nothing keeps moving behind a full page.
   const covered=!!engineering||!!tool;
@@ -251,9 +268,10 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
   if (!scope) return null;
   const chooseView=(id:string|null)=>{setPlacement(undefined);setConnection(undefined);setViewChoices(previous=>({...previous,[scopeId]:id}));setViewMenu(false);};
   const openKind=async(kind:View["kind"])=>{
-    const saved=view?.kind===kind?view:scopedViews.find(v=>v.kind===kind);
+    const saved=savedView?.kind===kind?savedView:scopedViews.find(v=>v.kind===kind);
     if(saved){chooseView(saved.id);return;}
     if(blocked)return;
+    if(unsaved?.kind===kind){await saveView(unsaved);return;}
     const id=crypto.randomUUID();
     const result=await dispatch({kind:"view.create",payload:{id,scopeId,kind,name:kind==="world"?"World":"Structure"}});
     if(result?.state.presentation.views?.[id])chooseView(id);
@@ -288,8 +306,8 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
         </div>
         <div className={styles.railScroll} hidden={leftCollapsed}>
           <div hidden={leftPanel!=="catalog"}>
-            <CatalogBrowser key={catalogRevision} document={document} placementMode={view?.kind==="world"} editable={build} disabled={blocked||!view} onAdd={view ? async ({definition:entry},values)=>{
-              if(blocked)return;
+            <CatalogBrowser key={catalogRevision} document={document} placementMode={view?.kind==="world"} editable={build} disabled={layoutBlocked||!view} onAdd={view ? async ({definition:entry},values)=>{
+              if(layoutBlocked)return;
               setConnection(undefined);
               if(view.kind==="world"){setPlacement({viewId:view.id,name:entry.name,definition:entry,definitionRef:{definitionId:entry.id,version:entry.version},values});return;}
               const id=crypto.randomUUID();
@@ -311,8 +329,8 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
           <ScopeBreadcrumb document={document} scopeId={scopeId} enter={enter}/>
           <span className={styles.sceneCounts}>{components.length} components · {connections} connections</span>
           <div className={styles.sceneTabs} role="group" aria-label="Representation">
-            <button type="button" aria-pressed={view?.kind==="world"} disabled={blocked&&!scopedViews.some(v=>v.kind==="world")} onClick={()=>void openKind("world")}><UiIcon name="box" size={15}/> 3D world</button>
-            <button type="button" aria-pressed={view?.kind==="structural"} disabled={blocked&&!scopedViews.some(v=>v.kind==="structural")} onClick={()=>void openKind("structural")}><UiIcon name="architecture" size={15}/> Diagram</button>
+            <button type="button" aria-pressed={view?.kind==="world"} disabled={blocked&&view?.kind!=="world"&&!scopedViews.some(v=>v.kind==="world")} onClick={()=>void openKind("world")}><UiIcon name="box" size={15}/> 3D world</button>
+            <button type="button" aria-pressed={view?.kind==="structural"} disabled={blocked&&view?.kind!=="structural"&&!scopedViews.some(v=>v.kind==="structural")} onClick={()=>void openKind("structural")}><UiIcon name="architecture" size={15}/> Diagram</button>
             <button type="button" aria-expanded={viewMenu} onClick={()=>setViewMenu(!viewMenu)}>Views <UiIcon name="chevron" size={13}/></button>
           </div>
           <div className={styles.modeSwitch} role="group" aria-label="Architecture mode">
@@ -321,7 +339,7 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
           </div>
         </div>
         {viewMenu&&<div className={styles.viewsMenu}>
-          <ViewManager key={scopeId} scope={scope} views={scopedViews} active={view} commands={commands} blocked={blocked} choose={chooseView}/>
+          <ViewManager key={scopeId} scope={scope} views={scopedViews} active={storedView} commands={commands} blocked={blocked} choose={chooseView}/>
           <button type="button" onClick={()=>setViewMenu(false)}>Done</button>
         </div>}
         {(visible.length!==components.length||autoPlaced>0)&&<div className={styles.sceneNotice} role="status">
@@ -330,17 +348,18 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
           {autoPlaced>0&&view&&<><span>{autoPlaced} automatically positioned</span>{mode==="build"&&<button type="button" disabled={blocked} onClick={()=>void dispatch({kind:"view.reveal",payload:{id:view.id}})}>Save layout</button>}</>}
           {visible.length!==components.length&&<button type="button" onClick={()=>{setLeftCollapsed(false);setLeftPanel("navigator");}}>Change filters</button>}
         </div>}
+        {unsaved&&!blocked&&<div className={styles.sceneNotice} role="status"><span>This level has no saved {unsaved.kind==="world"?"3D layout":"diagram"} yet.</span><button type="button" onClick={()=>void saveView(unsaved)}>Save it</button></div>}
         {marks&&<div className={styles.sceneNotice} role="status"><span>{overlay?.label} · version {overlay?.workingVersion}</span><button type="button" onClick={clearOverlay}>Clear marks</button></div>}
         <div className={styles.canvasArea}>
           {view?.kind==="world" ? <WorldCanvas key={view.id+theme} replay={replayLayer} replayKey={replay} marks={marks} toolbar={canvasActions} view={view} components={visible} document={document} groups={groups} multi={multi} focusRequest={focusRequest}
             selectedId={selectedId} select={toggleSelected} selectArea={selectArea} selectEdge={selectEdge}
-            enter={enterComponent} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} build={build} editable={!blocked} workingVersion={working.workingVersion} placement={activePlacement} place={placeWorld} move={moveWorld} cancel={()=>{setPlacement(undefined);setConnection(undefined);}} links={worldLinks} selectedEdge={openedEdge}
+            enter={enterComponent} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} build={build} editable={!layoutBlocked} workingVersion={working.workingVersion} placement={activePlacement} place={placeWorld} move={moveWorld} cancel={()=>{setPlacement(undefined);setConnection(undefined);}} links={worldLinks} selectedEdge={openedEdge}
             fallback={<StructuralCanvas replay={replayLayer} replayKey={replay} marks={marks} toolbar={canvasActions} view={{...view,kind:"structural",layoutByEntityId:Object.fromEntries(Object.entries(view.layoutByEntityId).map(([id,p])=>[id,{x:p.x*210,y:p.y*95}])),
               routeByRelationshipId:Object.fromEntries(Object.entries(view.routeByRelationshipId??{}).map(([id,route])=>[id,{...route,waypoints:route.waypoints.map(p=>({x:p.x*210+92,y:p.y*95+35}))}]))}}
               components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId} select={toggleSelected} selectArea={selectArea} document={document} openedEdge={openedEdge}
               selectEdge={selectEdge} enter={enterComponent} build={build} blocked={true} layoutReadOnly connectionBlocked={blocked} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} workingVersion={working.workingVersion} move={async()=>undefined}/>}
             /> : view?.kind==="structural" ? <StructuralCanvas replay={replayLayer} replayKey={replay} marks={marks} toolbar={canvasActions} key={view.id} view={view} components={visible} groups={groups} multi={multi} focusRequest={focusRequest} selectedId={selectedId}
-              select={toggleSelected} selectArea={selectArea} document={document} openedEdge={openedEdge} selectEdge={selectEdge} enter={enterComponent} build={build} blocked={blocked} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} workingVersion={working.workingVersion}
+              select={toggleSelected} selectArea={selectArea} document={document} openedEdge={openedEdge} selectEdge={selectEdge} enter={enterComponent} build={build} blocked={layoutBlocked} connectionBlocked={blocked} connection={activeConnection} beginConnection={beginConnection} pickConnectionTarget={pickConnectionTarget} workingVersion={working.workingVersion}
               move={positions=>dispatch({kind:"view.layout",payload:{id:view.id,placements:[...positions].map(([componentId,position])=>({componentId,position}))}})}/>
             : <div className={styles.emptyStage}>
                 <div className={styles.emptyArt} aria-hidden="true">{["mobile-client","service","relational-db"].map(slug=><img key={slug} src={skinImage(skinOf({category:"",definitionId:`systemarch.core/${slug}`}))} alt="" width={104} height={104}/>)}</div>
@@ -374,16 +393,16 @@ export function StructuralEditor({ commands, mode, setMode, engineering, setEngi
         <div className={styles.railScroll} hidden={rightCollapsed}>
           <div hidden={rightPanel!=="component"}>
             <InteriorBoundary document={document} scopeId={scopeId} select={select}/>
-            {selected ? <ComponentInspector key={selected.id} component={selected} definition={definition} view={view} commands={commands} blocked={blocked} enter={enter} portFocus={portFocus} openArtifact={id=>openEngineering({id})} showConnections={()=>setRightPanel("links")} onDelete={()=>setDeleteChoice({kind:"component",id:selected.id})} onCatalogSaved={()=>{setCatalogRevision(n=>n+1);setLeftPanel("catalog");}}/>
+            {selected ? <ComponentInspector key={selected.id} component={selected} definition={definition} view={storedView} commands={commands} blocked={blocked} enter={enter} portFocus={portFocus} openArtifact={id=>openEngineering({id})} showConnections={()=>setRightPanel("links")} onDelete={()=>setDeleteChoice({kind:"component",id:selected.id})} onCatalogSaved={()=>{setCatalogRevision(n=>n+1);setLeftPanel("catalog");}}/>
               :<div className={styles.inspectorEmpty}><span aria-hidden="true"><UiIcon name="cursor" size={22}/></span><h3>Nothing selected</h3><p>Click a component or a line to see and change its details here.</p></div>}
           </div>
           <div hidden={rightPanel!=="links"}>
             <RelationshipEditor key={scopeId} scopeId={scopeId} commands={commands} components={components} selectedId={selectedId} openedEdge={openedEdge} setOpenedEdge={selectEdge} selectComponent={select} blocked={blocked} openArtifact={id=>openEngineering({id})}/>
-            {view&&<RouteEditor key={view.id} view={view} links={routeLinks} selected={openedEdge} commands={commands} blocked={blocked}/>}
+            {storedView&&<RouteEditor key={storedView.id} view={storedView} links={routeLinks} selected={openedEdge} commands={commands} blocked={blocked}/>}
           </div>
           <div hidden={rightPanel!=="groups"}>
-            <GroupManager key={scopeId} groups={groups} components={components} view={view} scopeId={scopeId} commands={commands} blocked={blocked} selectedIds={multi} selectIds={setMulti}/>
-            <BulkSelection key={scopeId} components={components} ids={multi} setIds={setMulti} view={view} commands={commands} blocked={blocked}/>
+            <GroupManager key={scopeId} groups={groups} components={components} view={storedView} scopeId={scopeId} commands={commands} blocked={blocked} selectedIds={multi} selectIds={setMulti}/>
+            <BulkSelection key={scopeId} components={components} ids={multi} setIds={setMulti} view={storedView} commands={commands} blocked={blocked}/>
           </div>
           <RelatedArtifacts document={document} ref={contextRef} open={id=>openEngineering({id})} create={()=>openEngineering({owner:contextRef})} blocked={blocked}/>
         </div>
