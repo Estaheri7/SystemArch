@@ -54,3 +54,7 @@ Add one only when it replaces a meaningful amount of code. Pin the exact version
 ## Interface
 
 Every action must work with the keyboard. The structural view and the lists must offer everything that the world view does. Use text or shape in addition to color, and respect the reduced motion setting.
+
+## License of contributions
+
+SystemArch uses the [Sustainable Use License](LICENSE.md). By opening a pull request, you confirm that you may share the work, and you offer it under that license. You also allow the project owner to use, change and license your contribution as part of SystemArch, under these or other terms. You keep the copyright to your work.
