@@ -1,17 +1,14 @@
 import { InterchangeError, readZip } from "@systemarch/interchange";
 import type { ArchiveLimits } from "@systemarch/interchange";
+import { excludedByPath, selectSource, sourceLimits } from "@systemarch/interchange/source";
+import { writeZip } from "@systemarch/interchange/zip";
 import { ProjectProblem } from "../../infra/db/project-problem.js";
 import { downloadLimit } from "./github.js";
 
-/** The readable files of one downloaded commit, held in memory. Nothing is ever written out or run. */
+/** The readable files of one download or folder, held in memory. Nothing is ever written out or run. */
 export interface Source { files: Map<string, string>; skipped: number }
 
-const limits: ArchiveLimits = { compressedBytes: downloadLimit, totalBytes: 100 * 1024 * 1024, entryBytes: 256 * 1024, entries: 20_000, ratio: 200 };
-const maxFiles = 5_000;
-/** Third-party and generated code says little about the design. */
-const ignoredFolders = new Set([".git", "node_modules", "vendor", "dist", "build", "out", "coverage", "target", "__pycache__", ".next", ".venv", "venv"]);
-const ignoredFiles = new Set(["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "cargo.lock", "poetry.lock", "composer.lock", "gemfile.lock", "go.sum"]);
-const binary = /\.(png|jpe?g|gif|webp|ico|bmp|tiff?|psd|pdf|zip|gz|tgz|bz2|xz|7z|rar|jar|war|class|exe|dll|so|dylib|a|o|lib|bin|wasm|pyc|woff2?|ttf|eot|otf|mp[34]|mov|avi|webm|wav|flac|ogg|sqlite|db|parquet|onnx|pt|h5|npy|min\.js|min\.css|map)$/i;
+const limits: ArchiveLimits = { compressedBytes: downloadLimit, totalBytes: 100 * 1024 * 1024, entryBytes: sourceLimits.entryBytes, entries: 20_000, ratio: 200 };
 
 export function readSource(zip: Uint8Array): Source {
   const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -20,16 +17,16 @@ export function readSource(zip: Uint8Array): Source {
   try {
     entries = readZip(zip, limits, {
       keep(path) {
-        // The first folder is the one that GitHub adds around the repository.
-        const parts = path.split("/").slice(1), name = parts.at(-1)?.toLowerCase();
-        const wanted = name !== undefined && !parts.slice(0, -1).some((part) => ignoredFolders.has(part.toLowerCase())) && !ignoredFiles.has(name) && !binary.test(name) && kept < maxFiles;
+        // The first folder is the one around the repository or the chosen folder.
+        const inside = path.slice(path.indexOf("/") + 1);
+        const wanted = path.includes("/") && !excludedByPath(inside) && kept < sourceLimits.files;
         if (wanted) kept += 1; else skipped += 1;
         return wanted;
       },
       skipped: () => { skipped += 1; },
     });
   } catch (error) {
-    if (error instanceof InterchangeError) throw new ProjectProblem(422, "repository_unreadable", `This repository cannot be imported. ${error.message}`);
+    if (error instanceof InterchangeError) throw new ProjectProblem(422, "source_unreadable", `This code cannot be imported. ${error.message}`);
     throw error;
   }
   const files = new Map<string, string>();
@@ -41,4 +38,27 @@ export function readSource(zip: Uint8Array): Source {
     } catch { skipped += 1; }
   }
   return { files, skipped };
+}
+
+/**
+ * A folder that the browser sent. The rules for private code are applied here again, and only what passes them
+ * is stored for the agent.
+ */
+export async function readFolder(upload: Uint8Array) {
+  const unreadable = (detail: string) => new ProjectProblem(422, "source_unreadable", `This folder cannot be imported. ${detail}`);
+  let entries: Map<string, Uint8Array>;
+  try {
+    entries = readZip(upload, limits, { keep: (_path, size) => size <= sourceLimits.entryBytes });
+  } catch (error) {
+    if (error instanceof InterchangeError) throw unreadable(error.message);
+    throw error;
+  }
+  const roots = new Set([...entries.keys()].map((path) => path.includes("/") ? path.slice(0, path.indexOf("/")) : ""));
+  const [name] = roots;
+  if (!entries.size) throw unreadable("It has no readable files.");
+  if (roots.size !== 1 || !name) throw unreadable("Choose one folder.");
+  const { files, leftOut } = await selectSource([...entries].map(([path, content]) => ({ path: path.slice(name.length + 1), size: content.length, read: async () => content })));
+  if (!files.size) throw unreadable("It has no readable files.");
+  const zip = writeZip(new Map([...files].map(([path, content]) => [`source/${path}`, content])));
+  return { name, zip, leftOut: leftOut.length };
 }

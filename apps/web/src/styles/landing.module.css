@@ -38,7 +38,13 @@ form.card { grid-template-columns: 1fr 1.4fr auto; align-items: end; }
 .card h2 { font-size: 1.05rem; }
 .card p, .card small { color: var(--secondary); font-size: .85rem; }
 .card label { display: grid; gap: 6px; font-size: .85rem; }
-.card input:not([type="checkbox"]) { width: 100%; min-width: 0; min-height: 42px; padding: 9px 12px; border: 1px solid var(--sa-line-strong); border-radius: var(--sa-radius-item); background: var(--sa-canvas); color: var(--ink); font: inherit; }
+.card input:not([type="checkbox"], [type="radio"]) { width: 100%; min-width: 0; min-height: 42px; padding: 9px 12px; border: 1px solid var(--sa-line-strong); border-radius: var(--sa-radius-item); background: var(--sa-canvas); color: var(--ink); font: inherit; }
+.choice { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; padding: 0; border: 0; font-size: .85rem; }
+.choice legend { margin-bottom: 6px; padding: 0; }
+.card .choice label { display: flex; align-items: center; gap: 8px; }
+.review { display: grid; gap: 8px; min-width: 0; padding: 14px; border: 1px solid var(--sa-line-strong); border-radius: var(--sa-radius-item); background: var(--sa-canvas); font-size: .85rem; }
+.review summary { cursor: pointer; }
+.paths { max-height: 200px; margin: 8px 0; padding-left: 20px; overflow: auto; color: var(--secondary); overflow-wrap: anywhere; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 form.card.stack { grid-template-columns: minmax(0, 1fr); align-items: start; }
 .card select { width: 100%; min-width: 0; min-height: 42px; padding: 9px 12px; border: 1px solid var(--sa-line-strong); border-radius: var(--sa-radius-item); background: var(--sa-canvas); color: var(--ink); font: inherit; }

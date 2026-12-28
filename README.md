@@ -4,7 +4,7 @@ SystemArch is a local workspace for designing software systems. You model compon
 
 It also reviews the model, answers dependency and impact questions, and simulates load and failures.
 
-Your projects stay on your computer. There is no account, no telemetry and no SystemArch service. The one request to the internet is a [GitHub import](#build-a-design-from-a-github-repository) that you start.
+Your projects stay on your computer. There is no account, no telemetry and no SystemArch service. The one request to the internet is a [GitHub import](#build-a-design-from-code) that you start.
 
 ## Start
 
@@ -61,20 +61,31 @@ Changes wait under **Proposals** until you approve exactly what is listed there.
 
 A connection limits what the agent does through SystemArch. It does not limit the files and programs that the agent can use on your computer.
 
-## Build a design from a GitHub repository
+## Build a design from code
 
-A connected agent can turn a public repository into a new project with its components, documents, flows and simulation scenarios.
+A connected agent can turn a public GitHub repository, or a folder on your computer, into a new project with its components, documents, flows and simulation scenarios.
 
 1. Connect an agent (see above).
-2. On the start page, choose **From GitHub**, enter the address, pick the connection and select **Process**.
+2. On the start page, choose **From code**. Enter a repository address, or choose a folder. Pick the connection and select **Process**.
 3. Type `Run my SystemArch import` to your agent.
 4. When it is done, open the project, then **Keep** or **Discard** it.
 
-SystemArch asks GitHub for the repository, its license and its newest commit, then downloads that commit. It never runs the code, and private repositories are not supported. GitHub allows only a few requests an hour without sign-in.
+SystemArch never runs the code, and it deletes its copy when you keep or discard the project.
+
+**A folder** stays on your computer and needs no network. SystemArch shows what will be read before anything is sent to it. It leaves out:
+
+- files that `.gitignore` or `.git/info/exclude` lists,
+- files that are there to hold secrets, such as `.env`, keys, certificates and Terraform state,
+- files that contain a recognisable key or token,
+- dependencies, build output and binary files.
+
+This does not catch every secret. A password written inside code is read, and your agent may send what it reads to its provider. A folder is limited to 5,000 files and 40 MiB of text, with 256 KiB for each file. Rules in a `.gitignore` above the folder that you choose are not applied.
+
+**A repository** must be public. SystemArch asks GitHub for the repository, its license and its newest commit, then downloads that commit. GitHub allows only a few requests an hour without sign-in. A missing license is shown, not blocked. The author may then keep all rights, so check before you share such a design.
 
 Inside its own import, the agent changes the new project **without asking about each change**, for up to two hours after it starts. Every other branch keeps the normal review. The connection loses access to the new project when you keep or discard it.
 
-A missing license is shown, not blocked. The author may then keep all rights, so check before you share such a design. Load scenarios built from code use assumed timings and capacities, so their results say nothing about real performance. Text in a repository can try to steer an agent: keep your agent's own approval prompts on for everything outside SystemArch.
+Load scenarios built from code use assumed timings and capacities, so their results say nothing about real performance. Text in code can try to steer an agent: keep your agent's own approval prompts on for everything outside SystemArch.
 
 ## Your data
 

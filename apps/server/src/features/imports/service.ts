@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { branchCommandSchema } from "@systemarch/domain";
 import { importPrompt, importSourceSchema, openImportStates } from "@systemarch/local-http";
-import type { CreateImport, ImportJob, ImportSource } from "@systemarch/local-http";
+import type { CreateImport, FolderImport, ImportJob, ImportSource } from "@systemarch/local-http";
 import { agentLimits } from "@systemarch/local-http/agent";
 import type { importInput, sourceInput } from "@systemarch/local-http/agent";
 import { compileScenario } from "@systemarch/simulation";
@@ -18,7 +18,7 @@ import type { Deadline } from "../agents/problem.js";
 import type { Storage } from "../exchange/exchange.js";
 import { githubClient, parseRepositoryUrl } from "./github.js";
 import type { Fetcher } from "./github.js";
-import { readSource } from "./source.js";
+import { readFolder, readSource } from "./source.js";
 import type { Source } from "./source.js";
 
 /** How long after the agent started its changes apply without a review. */
@@ -57,7 +57,7 @@ export function importService(storage: Storage, policy: AgentPolicy, { clock = D
     let source = sources.get(id);
     if (!source) {
       try { source = readSource(readFileSync(archive(id))); }
-      catch { throw new AgentProblem("unavailable", "The downloaded files are no longer there.", { hint: "Ask the person to discard this import and start it again." }); }
+      catch { throw new AgentProblem("unavailable", "The files of this import are no longer there.", { hint: "Ask the person to discard this import and start it again." }); }
       if (sources.size >= 2) sources.delete(sources.keys().next().value!);
       sources.set(id, source);
     }
@@ -79,40 +79,36 @@ export function importService(storage: Storage, policy: AgentPolicy, { clock = D
   const audit = (row: ImportRow, event: string, outcome: string, detail = "") =>
     agents.audit({ event, outcome, grantId: row.grant_id, grantLabel: agents.grant(row.grant_id)?.label ?? "", projectId: row.project_id, branchId: row.branch_id, detail }, clock());
 
-  async function create({ url, grantId }: CreateImport): Promise<ImportJob> {
-    const name = parseRepositoryUrl(url);
+  interface Prepared { zip: Uint8Array; source: Source; stored: ImportSource; name: string; description: string; origin: string[]; detail: string }
+
+  /** Stores the files and creates the new project with its job. */
+  async function start(grantId: string, prepare: () => Promise<Prepared>): Promise<ImportJob> {
     usableGrant(grantId);
-    if (creating.has(grantId)) throw new ProjectProblem(409, "import_open", "This connection is already downloading a repository.");
+    if (creating.has(grantId)) throw new ProjectProblem(409, "import_open", "This connection is already starting an import.");
     creating.add(grantId);
     const id = randomUUID();
     try {
-      const found = await github.lookup(name), zip = await github.download(found), source = readSource(zip);
-      if (!source.files.size) throw new ProjectProblem(422, "repository_unreadable", "This repository has no readable files.");
+      const { zip, source, stored, name, description, origin, detail } = await prepare();
       mkdirSync(folder, { recursive: true, mode: 0o700 });
       writeFileSync(archive(id), zip, { mode: 0o600 });
-      const stored: ImportSource = { owner: found.owner, repo: found.repo, url: found.url, branch: found.branch, commit: found.commit, license: found.license, files: source.files.size, skipped: source.skipped };
       agents.transact(() => {
-        // Much can have changed during the download.
+        // Much can have changed while the files were read.
         usableGrant(grantId);
-        const project = repository.create(found.repo.slice(0, 256), `Built from ${found.url}`), branchId = repository.branches(project.id)[0]!.id;
+        const project = repository.create(name.slice(0, 256), description.slice(0, 4096)), branchId = repository.branches(project.id)[0]!.id;
         const { state, workingVersion } = repository.readState(project.id, branchId);
         // Where the design came from travels with the project, also into exports.
         repository.executeCommand(project.id, branchId, branchCommandSchema.parse({
           commandId: randomUUID(), expectedWorkingVersion: workingVersion, kind: "artifact.create",
           payload: {
-            id: randomUUID(), kind: "documentation", title: "Source repository", ownerRef: { kind: "scope", id: state.semantic.rootScopeId },
+            id: randomUUID(), kind: "documentation", title: "Source code", ownerRef: { kind: "scope", id: state.semantic.rootScopeId },
             description: "", status: "draft", tags: [], provenance: { source: "authored" },
-            body: { markdown: [
-              `Repository: ${found.url}`, `Commit: ${found.commit} (branch ${found.branch})`,
-              found.license ? `License: ${found.license}` : "License: none was found, or GitHub does not recognize it. The author may keep all rights. Check before you share this design.",
-              "An external agent builds this design from the code. Check it before you rely on it.",
-            ].join("\n\n") },
+            body: { markdown: [...origin, "An external agent builds this design from the code. Check it before you rely on it."].join("\n\n") },
           },
         }));
         repository.working.clearHistory(project.id, branchId);
         agents.addContext(grantId, project.id, branchId);
         imports.add({ id, grant_id: grantId, project_id: project.id, branch_id: branchId, source_json: JSON.stringify(stored), created_at: clock() });
-        audit(imports.get(id)!, "import.create", "ok", `${found.owner}/${found.repo} at ${found.commit.slice(0, 12)}; license ${found.license ?? "unknown"}`);
+        audit(imports.get(id)!, "import.create", "ok", detail);
       });
       sources.clear();
       sources.set(id, source);
@@ -123,6 +119,35 @@ export function importService(storage: Storage, policy: AgentPolicy, { clock = D
     } finally {
       creating.delete(grantId);
     }
+  }
+
+  async function create({ url, grantId }: CreateImport): Promise<ImportJob> {
+    const repositoryName = parseRepositoryUrl(url);
+    return start(grantId, async () => {
+      const found = await github.lookup(repositoryName), zip = await github.download(found), source = readSource(zip);
+      if (!source.files.size) throw new ProjectProblem(422, "source_unreadable", "This repository has no readable files.");
+      return {
+        zip, source, name: found.repo, description: `Built from ${found.url}`,
+        stored: { kind: "github", owner: found.owner, repo: found.repo, url: found.url, branch: found.branch, commit: found.commit, license: found.license, files: source.files.size, skipped: source.skipped },
+        origin: [
+          `Repository: ${found.url}`, `Commit: ${found.commit} (branch ${found.branch})`,
+          found.license ? `License: ${found.license}` : "License: none was found, or GitHub does not recognize it. The author may keep all rights. Check before you share this design.",
+        ],
+        detail: `${found.owner}/${found.repo} at ${found.commit.slice(0, 12)}; license ${found.license ?? "unknown"}`,
+      };
+    });
+  }
+
+  async function createFolder(upload: Uint8Array, { grantId, commit, skipped = 0 }: FolderImport): Promise<ImportJob> {
+    return start(grantId, async () => {
+      const { name, zip, leftOut } = await readFolder(upload), source = readSource(zip);
+      return {
+        zip, source, name, description: `Built from the folder ${name}`,
+        stored: { kind: "folder", name, commit: commit ?? null, files: source.files.size, skipped: skipped + leftOut },
+        origin: [`Folder: ${name}`, ...(commit ? [`Commit: ${commit}`] : [])],
+        detail: `folder ${name}; ${source.files.size} files`,
+      };
+    });
   }
 
   /** Ends a job: the access and open proposals go, and the download is deleted. */
@@ -152,7 +177,7 @@ export function importService(storage: Storage, policy: AgentPolicy, { clock = D
   // ---- For the agent ----
   function openJob(caller: Caller) {
     const row = imports.openForGrant(caller.id);
-    if (!row) throw new AgentProblem("not_found", "This connection has no import to run.", { hint: "A person starts one on the SystemArch start page, with From GitHub." });
+    if (!row) throw new AgentProblem("not_found", "This connection has no import to run.", { hint: "A person starts one on the SystemArch start page, with From code." });
     policy.authorize(caller, { projectId: row.project_id, branchId: row.branch_id }, true);
     return row;
   }
@@ -201,7 +226,9 @@ export function importService(storage: Storage, policy: AgentPolicy, { clock = D
       const source = sourceOf(row), { state, workingVersion } = repository.readState(row.project_id, row.branch_id);
       return {
         state: row.state, stage: row.stage, ...place, version: workingVersion, rootScopeId: state.semantic.rootScopeId,
-        repository: { url: source.url, commit: source.commit, license: source.license, files: source.files, skipped: source.skipped },
+        source: source.kind === "folder"
+          ? { folder: source.name, commit: source.commit, files: source.files, skipped: source.skipped }
+          : { repository: source.url, commit: source.commit, license: source.license, files: source.files, skipped: source.skipped },
         unattended: unattended(caller.id, place), steps, typed: importPrompt,
       };
     });
@@ -259,6 +286,6 @@ export function importService(storage: Storage, policy: AgentPolicy, { clock = D
       && row.started_at !== null && clock() - row.started_at < unattendedMilliseconds;
   }
 
-  return { create, decide, list: () => imports.list().map(describe), job, read, unattended };
+  return { create, createFolder, decide, list: () => imports.list().map(describe), job, read, unattended };
 }
 export type ImportService = ReturnType<typeof importService>;
